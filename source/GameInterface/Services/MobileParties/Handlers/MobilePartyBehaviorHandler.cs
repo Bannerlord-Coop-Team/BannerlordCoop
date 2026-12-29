@@ -43,6 +43,7 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IPartyNavigationRepair partyNavigationRepair;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
     private readonly IPartyPositionAuthority positionAuthority;
+    private uint lastPointOrderSequence;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -94,6 +95,10 @@ internal class MobilePartyBehaviorHandler : IHandler
         if (ModInformation.IsClient)
         {
             data.OriginControllerId = controllerIdProvider.ControllerId;
+            if (!ModInformation.IsNavalEnabled && data.PartyMoveMode == MoveModeType.Point &&
+                !data.ForcePosition && !data.ResetMovementToHold)
+                data.PointOrderSequence = ++lastPointOrderSequence;
+
             latestPredictions[data.MobilePartyId] = data;
             messageBroker.Publish(this, new ControlledPartyBehaviorUpdated(data));
             return;
@@ -177,8 +182,9 @@ internal class MobilePartyBehaviorHandler : IHandler
 
                 if (ModInformation.IsClient)
                 {
-                    // TrySelectBehaviorUpdate kept the newest prediction. Only the original echo has the server's start.
-                    if (isSelfEcho && !data.ForcePosition && !data.ResetMovementToHold)
+                    // Two clicks on the same destination can have different starts.
+                    if (isSelfEcho && data.PointOrderSequence != 0 &&
+                        data.PointOrderSequence == obj.What.BehaviorUpdateData.PointOrderSequence)
                         ReconcilePredictedPath(party, obj.What.BehaviorUpdateData);
 
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
@@ -196,7 +202,13 @@ internal class MobilePartyBehaviorHandler : IHandler
 
             if (ModInformation.IsServer)
             {
-                PublishAuthoritativeBehavior(party, data.OriginControllerId, data.ForcePosition, data.ResetMovementToHold);
+                // Vanilla checks the target on the next movement tick, missing a detour ordered and cancelled between ticks.
+                if (data.PointOrderSequence != 0 && party._pathMode && party._pathLastPosition != party.MoveTargetPoint)
+                    party.ResetPath();
+
+                // On a repeat the cached route already started elsewhere.
+                PublishAuthoritativeBehavior(party, data.OriginControllerId, data.ForcePosition, data.ResetMovementToHold,
+                    party._pathMode ? 0u : data.PointOrderSequence);
 
                 // A player order is the moment a frozen server copy shows: free it before it is ticked.
                 partyNavigationRepair.TryRepairForOrder(party);
@@ -217,7 +229,7 @@ internal class MobilePartyBehaviorHandler : IHandler
 
     private static void ReconcilePredictedPath(MobileParty party, PartyBehaviorUpdateData echo)
     {
-        // A later click may already have replaced this order, or the party may have passed its first turn.
+        // The party may have passed its first turn by the time the reply arrives.
         var target = party.MoveTargetPoint;
         if (ModInformation.IsNavalEnabled || echo.ForcePosition || echo.ResetMovementToHold ||
             echo.PartyMoveMode != MoveModeType.Point || party.PartyMoveMode != MoveModeType.Point ||
@@ -261,7 +273,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         party.NextLongTermPathPoint = party.NextTargetPosition;
     }
 
-    private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition, bool resetMovementToHold)
+    private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition,
+        bool resetMovementToHold, uint pointOrderSequence = 0)
     {
         if (!mobilePartyBehaviorSnapshot.TryCreate(
                 party,
@@ -272,6 +285,7 @@ internal class MobilePartyBehaviorHandler : IHandler
         }
 
         authoritativeData.OriginControllerId = originControllerId;
+        authoritativeData.PointOrderSequence = pointOrderSequence;
         authoritativeData.ForcePosition = forcePosition;
         authoritativeData.ResetMovementToHold = resetMovementToHold;
         messageBroker.Publish(this, new PartyBehaviorUpdated(ref authoritativeData));

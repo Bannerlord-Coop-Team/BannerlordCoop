@@ -1,9 +1,12 @@
 ﻿using Autofac;
 using Common.Util;
+using Coop.Api.Messaging;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MobileParties;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Villages.Interfaces;
 using Moq;
 using TaleWorlds.CampaignSystem;
@@ -242,60 +245,21 @@ public class MobilePartyMovementTests : SyncTestBase
         }
     }
 
+    private static readonly Vec2 DetourStart = new(647.9784f, 387.62967f);
+    private static readonly Vec2 DirectStart = new(648.0408f, 387.76523f);
+    private static readonly Vec2 AtEcho = new(647.96814f, 387.6063f);
+    private static readonly Vec2 Destination = new(648.1498f, 306.83392f);
+    private static readonly Vec2 CommonCorner = new(641.17395f, 372.7378f);
+    private static readonly Vec2 ExtraCorner = new(643.94495f, 379.96472f);
+
     [Theory]
     [InlineData(643.94495f, 379.96472f, true)]
     [InlineData(647.973f, 387.618f, false)] // The client crossed the turn before the reply arrived.
     public void MainParty_MoveEcho_JoinsServerRouteOnlyWhenFirstCornerIsAhead(float x, float y, bool ahead)
     {
         var owner = Clients.First();
-        var player = CreatePlayer(owner, "MovingPlayer");
-        var serverStart = new Vec2(647.9784f, 387.62967f);
-        var click = new Vec2(648.0408f, 387.76523f);
-        var atEcho = new Vec2(647.96814f, 387.6063f);
-        var target = new Vec2(648.1498f, 306.83392f);
         var extra = new Vec2(x, y);
-        var common = new Vec2(641.17395f, 372.7378f);
-
-        // The two starts in #5540 share a face. Only the server's start takes the extra corner.
-        var scene = new Mock<IMapScene>();
-        scene.Setup(s => s.GetFaceIndex(in It.Ref<CampaignVec2>.IsAny))
-            .Returns(new InvocationFunc(call => new PathFaceRecord(
-                ((CampaignVec2)call.Arguments[0]).ToVec2() == target ? 6983 : 13630, 1, 9)));
-        scene.Setup(s => s.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Plain);
-        scene.Setup(s => s.GetPathBetweenAIFaces(It.IsAny<PathFaceRecord>(), It.IsAny<PathFaceRecord>(),
-                It.IsAny<Vec2>(), target, 0.3f, It.IsAny<NavigationPath>(), It.IsAny<int[]>(), 2f, It.IsAny<int>(), It.IsAny<int>()))
-            .Returns(new InvocationFunc(call =>
-            {
-                var path = (NavigationPath)call.Arguments[5];
-                path.Size = 0;
-                if ((Vec2)call.Arguments[2] == serverStart)
-                    path.PathPoints[path.Size++] = extra;
-                path.PathPoints[path.Size++] = common;
-                path.PathPoints[path.Size++] = new Vec2(649.4271f, 321.9626f);
-                path.PathPoints[path.Size++] = target;
-                return true;
-            }));
-        scene.Setup(s => s.IsLineToPointClear(It.IsAny<PathFaceRecord>(), atEcho, extra, 0.3f)).Returns(true);
-        scene.Setup(s => s.GetLastPointOnNavigationMeshFromPositionToDestination(
-            It.IsAny<PathFaceRecord>(), atEcho, extra, It.IsAny<int[]>())).Returns(extra);
-
-        Server.Call(() =>
-        {
-            Campaign.Current._mapSceneWrapper = scene.Object;
-            Server.GetRegisteredObject<MobileParty>(player.MobilePartyId)._position = new CampaignVec2(serverStart, true);
-        });
-        owner.Call(() =>
-        {
-            Campaign.Current._mapSceneWrapper = scene.Object;
-            var party = MobileParty.MainParty;
-            party._position = new CampaignVec2(click, true);
-            party.SetMoveGoToPoint(new CampaignVec2(target, true), MobileParty.NavigationType.All);
-            party.Ai.CheckPartyNeedsUpdate();
-            var movement = new MobileParty.CachedPartyVariables { CurrentPosition = party.Position };
-            party.DoAiPathMode(ref movement);
-            Assert.Equal(common, party.NextTargetPosition.ToVec2());
-            party._position = new CampaignVec2(atEcho, true);
-        });
+        var partyId = BeginPointOrder(owner, DetourStart, extra);
 
         TestEnvironment.PumpAndFlush();
 
@@ -303,16 +267,133 @@ public class MobilePartyMovementTests : SyncTestBase
         {
             instance.Call(() =>
             {
-                var party = instance.GetRegisteredObject<MobileParty>(player.MobilePartyId);
-                var movement = new MobileParty.CachedPartyVariables { CurrentPosition = party.Position };
-                party.DoAiPathMode(ref movement);
-                Assert.Equal(instance == owner ? atEcho : serverStart, party.Position.ToVec2());
+                var party = instance.GetRegisteredObject<MobileParty>(partyId);
                 bool takesTurn = instance == Server || ahead;
-                Assert.Equal(takesTurn ? extra : common, party.NextTargetPosition.ToVec2());
-                Assert.Equal(common, party.Path[takesTurn ? 1 : 0]);
-                Assert.Equal(target, party.MoveTargetPoint.ToVec2());
+                AssertNextCorner(party, takesTurn ? extra : CommonCorner);
+                Assert.Equal(instance == owner ? AtEcho : DetourStart, party.Position.ToVec2());
+                Assert.Equal(CommonCorner, party.Path[takesTurn ? 1 : 0]);
+                Assert.Equal(Destination, party.MoveTargetPoint.ToVec2());
             });
         }
+    }
+
+    [Fact]
+    public void MainParty_ReturnToSameTarget_OnlyLatestEchoCanChangeRoute()
+    {
+        var owner = Clients.First();
+        var router = Server.Resolve<TestNetworkRouter>();
+        var step = TimeSpan.FromMilliseconds(50);
+        router.SetLatency(Server.NetPeer, owner.NetPeer, step + step);
+        BeginPointOrder(owner, DetourStart, ExtraCorner);
+        TestEnvironment.PumpAndFlush();
+
+        router.AdvanceBy(step);
+        owner.Call(RedirectBackToTarget);
+        TestEnvironment.PumpAndFlush();
+
+        // The first reply also names the current destination.
+        router.AdvanceBy(step);
+        owner.PumpGameThread();
+        Assert.Single(owner.InternalMessages.GetMessages<UpdatePartyBehavior>(),
+            m => m.BehaviorUpdateData.OriginControllerId == "MovingPlayer");
+        owner.Call(() => AssertNextCorner(MobileParty.MainParty, CommonCorner));
+
+        router.AdvanceBy(step);
+        owner.PumpGameThread();
+        owner.Call(() => AssertNextCorner(MobileParty.MainParty, ExtraCorner));
+    }
+
+    [Fact]
+    public void Server_ReturnToSameTargetBetweenTicks_ReplansOnceAndKeepsRouteOnRepeat()
+    {
+        var owner = Clients.First();
+        var partyId = BeginPointOrder(owner, DirectStart, ExtraCorner);
+        TestEnvironment.PumpAndFlush();
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            AssertNextCorner(party, CommonCorner);
+            party._position = new CampaignVec2(DetourStart, true);
+        });
+
+        owner.Call(RedirectBackToTarget);
+        TestEnvironment.PumpAndFlush();
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            AssertNextCorner(party, ExtraCorner);
+            party._position = new CampaignVec2(AtEcho, true);
+        });
+
+        // Resend the same order after moving past the spot that produced the extra corner.
+        owner.InternalMessages.Clear();
+        owner.Call(() => owner.Resolve<IMessageBroker>().Publish(this,
+            new PartyBehaviorChangeAttempted(MobileParty.MainParty)));
+        TestEnvironment.PumpAndFlush();
+        var reply = Assert.Single(owner.InternalMessages.GetMessages<UpdatePartyBehavior>());
+        Assert.Equal(0u, reply.BehaviorUpdateData.PointOrderSequence);
+        Server.Call(() => AssertNextCorner(Server.GetRegisteredObject<MobileParty>(partyId), ExtraCorner));
+    }
+
+    private static void RedirectBackToTarget()
+    {
+        var party = MobileParty.MainParty;
+        party.SetMoveGoToPoint(new CampaignVec2(new Vec2(644.077f, 327.41138f), true), MobileParty.NavigationType.All);
+        party.Ai.CheckPartyNeedsUpdate();
+        party.SetMoveGoToPoint(new CampaignVec2(Destination, true), MobileParty.NavigationType.All);
+        party.Ai.CheckPartyNeedsUpdate();
+    }
+
+    private static void AssertNextCorner(MobileParty party, Vec2 expected)
+    {
+        var movement = new MobileParty.CachedPartyVariables { CurrentPosition = party.Position };
+        party.DoAiPathMode(ref movement);
+        Assert.Equal(expected, party.NextTargetPosition.ToVec2());
+    }
+
+    private string BeginPointOrder(EnvironmentInstance owner, Vec2 origin, Vec2 extra)
+    {
+        var player = CreatePlayer(owner, "MovingPlayer");
+        // The two starts in #5540 share a face. Only one takes the extra corner.
+        var scene = new Mock<IMapScene>();
+        scene.Setup(s => s.GetFaceIndex(in It.Ref<CampaignVec2>.IsAny))
+            .Returns(new InvocationFunc(call => new PathFaceRecord(
+                ((CampaignVec2)call.Arguments[0]).ToVec2() == Destination ? 6983 : 13630, 1, 9)));
+        scene.Setup(s => s.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Plain);
+        scene.Setup(s => s.GetPathBetweenAIFaces(It.IsAny<PathFaceRecord>(), It.IsAny<PathFaceRecord>(),
+                It.IsAny<Vec2>(), Destination, 0.3f, It.IsAny<NavigationPath>(), It.IsAny<int[]>(), 2f, It.IsAny<int>(), It.IsAny<int>()))
+            .Returns(new InvocationFunc(call =>
+            {
+                var path = (NavigationPath)call.Arguments[5];
+                path.Size = 0;
+                if ((Vec2)call.Arguments[2] == DetourStart)
+                    path.PathPoints[path.Size++] = extra;
+                path.PathPoints[path.Size++] = CommonCorner;
+                path.PathPoints[path.Size++] = new Vec2(649.4271f, 321.9626f);
+                path.PathPoints[path.Size++] = Destination;
+                return true;
+            }));
+        scene.Setup(s => s.IsLineToPointClear(It.IsAny<PathFaceRecord>(), AtEcho, extra, 0.3f)).Returns(true);
+        scene.Setup(s => s.GetLastPointOnNavigationMeshFromPositionToDestination(
+            It.IsAny<PathFaceRecord>(), AtEcho, extra, It.IsAny<int[]>())).Returns(extra);
+
+        Server.Call(() =>
+        {
+            Campaign.Current._mapSceneWrapper = scene.Object;
+            Server.GetRegisteredObject<MobileParty>(player.MobilePartyId)._position = new CampaignVec2(origin, true);
+        });
+        owner.Call(() =>
+        {
+            Campaign.Current._mapSceneWrapper = scene.Object;
+            var party = MobileParty.MainParty;
+            party._position = new CampaignVec2(DirectStart, true);
+            party.SetMoveGoToPoint(new CampaignVec2(Destination, true), MobileParty.NavigationType.All);
+            party.Ai.CheckPartyNeedsUpdate();
+            AssertNextCorner(party, CommonCorner);
+            party._position = new CampaignVec2(AtEcho, true);
+        });
+
+        return player.MobilePartyId;
     }
 
     [Fact]
