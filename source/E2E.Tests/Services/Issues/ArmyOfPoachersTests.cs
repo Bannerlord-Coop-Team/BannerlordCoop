@@ -132,6 +132,11 @@ public class ArmyOfPoachersTests : IDisposable
         if (partyAnnounced) AttachParty();
         Owner.Call(() => Assert.Equal(!partyAnnounced,
             new MerchantArmyOfPoachersIssueBehavior().poachers_menu_back_condition(null)));
+        if (partyAnnounced) return;
+
+        scenario.OpenVillageMenu("army_of_poachers_village");
+        Owner.Call(() => new MerchantArmyOfPoachersIssueBehavior().poachers_menu_back_consequence(null));
+        scenario.AssertOwnerLeftVillage();
     }
 
     [Fact]
@@ -542,6 +547,7 @@ public class ArmyOfPoachersTests : IDisposable
     public void WarUsesTheOwnersFactionAndVanillaReason(DeclareWarAction.DeclareWarDetail detail, IssueOutcome expected)
     {
         Accept();
+        scenario.OpenVillageMenu("army_of_poachers_village");
         var enemyClanId = environment.CreateRegisteredObject<Clan>();
         Server.Call(() =>
         {
@@ -556,6 +562,7 @@ public class ArmyOfPoachersTests : IDisposable
 
         Assert.Equal(expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        scenario.AssertOwnerLeftVillage();
     }
 
     [Theory]

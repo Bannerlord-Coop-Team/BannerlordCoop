@@ -1,12 +1,12 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MobileParties.Patches;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -83,8 +83,7 @@ internal class PoachersQuestEventPatches
         }
         else if (Campaign.Current.CurrentMenuContext?.GameMenu.StringId == "army_of_poachers_village")
         {
-            // Replay runs under AllowedThread, so forcing the player out would only move the client party.
-            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+            PlayerLeaveSettlementPatch.LeaveQuestVillage();
         }
 
         return false;

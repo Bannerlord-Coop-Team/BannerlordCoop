@@ -7,6 +7,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
+using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.UI.Messages;
@@ -15,7 +16,6 @@ using Serilog;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -250,6 +250,9 @@ internal sealed class RevenueFarmingStateHandler : IHandler
         return true;
     }
 
+    internal static bool IsRevenueMenu(Quest quest, string menu) =>
+        menu == "village_collect_revenue" || (menu != null && quest._currentVillageEvents.ContainsKey(menu));
+
     private void Present(RevenueFarmingSession session, NetworkRevenueFarmingState state, bool newPrompt, Settlement menuSettlement)
     {
         if (newPrompt)
@@ -265,12 +268,11 @@ internal sealed class RevenueFarmingStateHandler : IHandler
             return;
         }
         if (Settlement.CurrentSettlement == null || Settlement.CurrentSettlement != session.CollectionSettlement) return;
-        var isRevenueMenu = currentMenu == "village_collect_revenue" ||
-            (currentMenu != null && session.Quest._currentVillageEvents.ContainsKey(currentMenu));
+        var isRevenueMenu = IsRevenueMenu(session.Quest, currentMenu);
         if (state.FinishEncounter && isRevenueMenu)
         {
             if (state.Menu != null) GameMenu.SwitchToMenu(state.Menu);
-            PlayerEncounter.Finish();
+            PlayerLeaveSettlementPatch.LeaveQuestVillage();
         }
         else
         {
