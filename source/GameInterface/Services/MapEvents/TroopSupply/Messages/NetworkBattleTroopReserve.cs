@@ -75,7 +75,7 @@ public class NetworkBattleTroopReserve : IEvent
     [ProtoMember(8)]
     public readonly int BattleSize;
 
-    /// <summary>Who is reclaiming the dropped parties, including an army leader taking over offline members.</summary>
+    /// <summary>The player whose return triggered this refresh, so a departure can cancel the wait.</summary>
     [ProtoMember(9)]
     public readonly string ReturnerControllerId;
 

@@ -143,13 +143,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         public bool HasPlayerOwnedPartiesBefore;
     }
 
-    /// <summary>The troops handed back to one player, across all their parties on this side.</summary>
+    /// <summary>Troops handed back in one refresh. More than one player can reclaim parties in it.</summary>
     private sealed class ReturningReserve
     {
         // A failed load may send no leave. Allow the server's two-minute join window plus deployment.
         public readonly DateTime Deadline = DateTime.UtcNow.AddMinutes(2)
             .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
         public readonly HashSet<(string PartyId, int Seed)> Waiting = new();
+        public readonly HashSet<(string PartyId, int Seed)> Buffered = new();
+        public bool HasFielded;
     }
 
     private readonly object gate = new object();
@@ -278,7 +280,10 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
             // A second disconnect while loading can hand the party back before we get a mission departure.
             foreach (var pending in returns.Values)
+            {
                 pending.Waiting.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
+                pending.Buffered.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
+            }
 
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
             ReturningReserve returning = null;
@@ -306,20 +311,28 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         lock (gate)
         {
             foreach (var pending in returns.Values)
-                if (pending.Waiting.Count != 0 && now < pending.Deadline) return true;
+                if (now < pending.Deadline && (pending.Buffered.Count != 0
+                    || (!pending.HasFielded && pending.Waiting.Count != 0))) return true;
             return false;
         }
     }
 
-    internal void ObserveReturningTroop(string controllerId, string partyId, int seed, bool fielded,
-        IEnumerable<(string PartyId, int Seed)> livingPending)
+    internal void ObserveReturningTroop(string partyId, int seed, bool fielded, bool buffered = false)
     {
+        // The requester may have triggered another player's handoff too. Match the troop, whoever fields it.
+        var troop = (partyId, seed);
         lock (gate)
         {
-            if (!returns.TryGetValue(controllerId, out var pending) || !pending.Waiting.Remove((partyId, seed))) return;
-            // Once the first troop fields, only living puppets still waiting for a slot can delay defeat.
-            if (fielded) pending.Waiting.IntersectWith(livingPending);
-            if (pending.Waiting.Count == 0) returns.Remove(controllerId);
+            foreach (var pending in returns.Values)
+            {
+                // Keep the unreceived seeds after the first spawn. Later batches can still hit the render cap.
+                if (buffered)
+                {
+                    if (pending.Waiting.Remove(troop)) pending.Buffered.Add(troop);
+                }
+                else if (pending.Waiting.Remove(troop) || pending.Buffered.Remove(troop))
+                    pending.HasFielded |= fielded;
+            }
         }
     }
 

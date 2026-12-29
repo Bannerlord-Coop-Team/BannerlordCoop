@@ -248,19 +248,20 @@ public class CoopTroopSupplierTests
     {
         var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
         var adopted = new[] { Party("offline-member", 2) };
-        var noneBuffered = Array.Empty<(string, int)>();
         supplier.SetReserve(adopted, 2, 0, 1000);
         supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
-        supplier.ObserveReturningTroop("member", "offline-member", 500, true, noneBuffered);
+        supplier.ObserveReturningTroop("other-party", 700, fielded: true);
         Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
-        supplier.ObserveReturningTroop("leader", "offline-member", 500, true, noneBuffered);
+        supplier.ObserveReturningTroop("offline-member", 500, fielded: true);
         Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
 
         supplier.SetReserve(adopted, 2, 0, 1000);
         supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
-        supplier.ObserveReturningTroop("leader", "offline-member", 500, false, noneBuffered);
+        supplier.ObserveReturningTroop("offline-member", 500, fielded: false);
         Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
-        supplier.ObserveReturningTroop("leader", "offline-member", 501, false, noneBuffered);
+        supplier.ObserveReturningTroop("offline-member", 501, fielded: false, buffered: true);
+        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+        supplier.ObserveReturningTroop("offline-member", 501, fielded: false);
         Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
     }
 
