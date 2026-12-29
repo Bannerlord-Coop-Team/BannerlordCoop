@@ -72,6 +72,7 @@ internal sealed class WeatherGrid : IWeatherGrid
             var weather = (WeatherEvent)update.Events[i];
             if (cache[index] == weather) continue;
 
+            // Vanilla party speed checks this cell itself, so only the map node needs marking dirty.
             cache[index] = weather;
             // The cache is [y, x], but MapWeatherCampaignBehavior stores nodes as [x, y].
             int x = index % dimension;

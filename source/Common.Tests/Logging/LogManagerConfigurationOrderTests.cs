@@ -39,6 +39,7 @@ public class LogManagerConfigurationOrderTests
 
             logManager.GetMethod(nameof(LogManager.CloseAndFlush))!.Invoke(null, null);
             Assert.Equal(new[] { "last event", "[LOG REPEATED +1]" }, File.ReadAllLines(path));
+            // ReadAllLines succeeds on Linux while the sink still has the file open, so reopen it exclusively.
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
         });
     }
