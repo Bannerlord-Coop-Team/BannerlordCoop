@@ -221,8 +221,6 @@
     <Publicize Include="TaleWorlds.Localization" />
     <Publicize Include="TaleWorlds.ModuleManager" />
     <Publicize Include="TaleWorlds.MountAndBlade" />
-    <Publicize Include="TaleWorlds.MountAndBlade.GauntletUI:TaleWorlds.MountAndBlade.GauntletUI.SceneNotification.GauntletSceneNotification.Current" Condition="'$(Configuration)' == 'Debug'" />
-    <Publicize Include="TaleWorlds.MountAndBlade.GauntletUI:TaleWorlds.MountAndBlade.GauntletUI.SceneNotification.GauntletSceneNotification._isActive" Condition="'$(Configuration)' == 'Debug'" />
     <Publicize Include="TaleWorlds.MountAndBlade.Launcher.Library" />
     <Publicize Include="TaleWorlds.ObjectSystem" />
     <Publicize Include="TaleWorlds.SaveSystem" />

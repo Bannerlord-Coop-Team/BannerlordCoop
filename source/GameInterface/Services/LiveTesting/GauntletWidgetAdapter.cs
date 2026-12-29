@@ -7,7 +7,6 @@ using System.Numerics;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
-using TaleWorlds.MountAndBlade.GauntletUI.SceneNotification;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Party;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Quest;
@@ -122,7 +121,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         }
         if (selected >= 0)
             foreach (var item in result.Widgets)
-                item.Actions = item.Redacted ? Array.Empty<string>() : Actions((Widget)item.Native, (GauntletLayer)item.Layer, scoped: true);
+                item.Actions = item.Redacted ? Array.Empty<string>() : Actions((Widget)item.Native, scoped: true);
         result.DomainWidgets = result.Widgets.Count + domain.Widgets.Count;
         result.OcclusionWidgets = domain.Widgets;
         // Only complete context roots and relevant upper layers may enter unbudgeted native hit testing.
@@ -148,13 +147,13 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         enabled &= widget.IsEnabled;
         redacted |= widget is EditableTextWidget input && input.IsObfuscationEnabled;
         var point = Center(widget);
-        var actions = Actions(widget, layer);
+        var actions = Actions(widget);
         var label = redacted ? null : Label(widget);
         var value = redacted ? null : Value(widget);
         var item = new UiWidget
         {
             Native = widget, Layer = layer, Parent = parent, ChildIndex = childIndex,
-            // The global notification layer reuses its widget across successive scenes.
+            // The widget is reused across scenes. Keeping null during the delay invalidates early snapshots once clicks are allowed.
             NotificationScene = widget is SceneWidget scene && actions.Length > 0 ? scene.Scene : null,
             Id = Limit(widget.Id), Type = Limit(widget.GetType().Name), Redacted = redacted,
             Text = Limit(label), Value = Limit(value),
@@ -185,16 +184,14 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         }
     }
 
-    private bool SupportsClick(Widget widget, GauntletLayer layer)
+    private bool CanContinueScene(SceneWidget scene) =>
+        scene.GetType() == typeof(SceneWidget) && scene.Scene != null && scene.IsReady &&
+        scene._isInClickToContinueState && scene._isClickToContinueActive &&
+        scene.ClickToContinueTextWidget?.IsVisible == true;
+
+    private bool SupportsClick(Widget widget)
     {
-        if (widget is SceneWidget scene)
-        {
-            var notification = GauntletSceneNotification.Current;
-            return scene.GetType() == typeof(SceneWidget) && notification?.IsActive == true &&
-                ReferenceEquals(notification.Layer, layer) && scene.Scene != null && scene.IsReady &&
-                scene._isInClickToContinueState && scene._isClickToContinueActive &&
-                scene.ClickToContinueTextWidget?.IsVisible == true;
-        }
+        if (widget is SceneWidget scene) return CanContinueScene(scene);
 
         // The compiled journal generates a subclass for each quest row template.
         if (widget is QuestItemButtonWidget) return true;
@@ -205,9 +202,9 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             type == typeof(PartyHeaderToggleWidget);
     }
 
-    internal string[] Actions(Widget widget, GauntletLayer layer = null, bool scoped = false)
+    internal string[] Actions(Widget widget, bool scoped = false)
     {
-        if (SupportsClick(widget, layer))
+        if (SupportsClick(widget))
             return widget is ButtonWidget button && button.IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
@@ -226,7 +223,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     {
         var widget = (Widget)target.Native;
         var layer = (GauntletLayer)target.Layer;
-        if (!Actions(widget, layer, scoped).Contains(action))
+        if (!Actions(widget, scoped).Contains(action))
             throw new UiAutomationException("unsupported_action", "This concrete native control does not support that action in this scope.");
         var current = Read(scoped ? layer : null);
         if (current.Truncated || !current.ScopeComplete || !current.Widgets.Any(w =>
@@ -242,7 +239,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
                 if (value != 0 && value != 1) throw new UiAutomationException("invalid_parameters", "Toggle value must be zero or one.");
                 if (button.IsSelected == (value == 1)) return;
             }
-            ActivateClick(widget, layer);
+            ActivateClick(widget);
         }
         else if (action == "text")
         {
@@ -297,9 +294,10 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             throw new UiAutomationException("input_busy", "Release controller and on-screen keyboard input before automation.");
     }
 
-    internal void ActivateClick(Widget widget, GauntletLayer layer = null)
+    // Runs the control's own click behavior (HandleClick, or the scene's Close and reset) without pointer input.
+    internal void ActivateClick(Widget widget)
     {
-        if (!SupportsClick(widget, layer))
+        if (!SupportsClick(widget))
             throw new UiAutomationException("unsupported_action", "This native control does not support semantic activation.");
         var events = widget.EventManager;
         if (events._mouseIsDown || events._mouseAlternateIsDown || events.IsDragging || widget.IsPressed ||

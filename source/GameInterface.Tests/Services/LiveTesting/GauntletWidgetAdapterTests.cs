@@ -12,7 +12,6 @@ using GameInterface.Services.LiveTesting;
 using Moq;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
-using TaleWorlds.MountAndBlade.GauntletUI.SceneNotification;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Party;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Quest;
@@ -814,82 +813,58 @@ public class GauntletWidgetAdapterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SceneClickRequiresTheInspectedNotificationAndClosesBeforeReset(bool scoped)
+    public void EarlySceneSnapshotGoesStaleWhenTheDelayExpires(bool scoped)
     {
         var context = Context();
-        var scene = new SceneWidget(context)
+        using var scope = new SceneClickScope(context, adapter, scoped);
+        context.EventManager.Time = 1.99f;
+        var early = scope.Inspect();
+        Assert.Empty(scope.Target(early).Widget.Actions);
+
+        context.EventManager.Time = 2;
+        Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() => scope.Click(early)).Code);
+        Assert.Equal("click", Assert.Single(scope.Target(scope.Inspect()).Widget.Actions));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneClickRejectsASnapshotFromThePreviousScene(bool scoped)
+    {
+        var context = Context();
+        using var scope = new SceneClickScope(context, adapter, scoped);
+        context.EventManager.Time = 2;
+        var previous = scope.Inspect();
+        Assert.Equal("click", Assert.Single(scope.Target(previous).Widget.Actions));
+
+        scope.ShowScene();
+        context.EventManager.Time = 4;
+        Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() => scope.Click(previous)).Code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneClickFiresCloseBeforeReset(bool scoped)
+    {
+        var context = Context();
+        using var scope = new SceneClickScope(context, adapter, scoped);
+        context.EventManager.Time = 2;
+        var ready = scope.Inspect();
+        var events = new List<string>();
+        scope.Notification.EventFire += (_, name, _) =>
         {
-            Size = new Vector2(400, 200),
-            TitleTextWidget = new TextWidget(context),
-            ClickToContinueTextWidget = new RichTextWidget(context) { IsEnabled = false },
-            AffirmativeButton = new ButtonWidget(context),
-            CancelButton = new ButtonWidget(context),
-            DescriptionParentWidget = new Widget(context),
+            Assert.True(scope.Notification.IsReady);
+            events.Add(name);
         };
-        scene.AddChild(scene.ClickToContinueTextWidget);
-        context.Root.AddChild(scene);
-        context.Root.UpdatePosition();
-        using var screen = new TestScreenScope(context);
-        var ui = new LiveTestUi(adapter);
-        var previous = GauntletSceneNotification.Current;
-        var notification = (GauntletSceneNotification)FormatterServices.GetUninitializedObject(typeof(GauntletSceneNotification));
-        notification.Layer = screen.Layer;
 
-        void ShowScene()
-        {
-            scene.Scene = new object();
-            // Run the widget's own continue-state setup without ticking a renderer.
-            scene.IsOkShown = true;
-            scene.IsOkShown = false;
-            scene.IsReady = true;
-        }
+        scope.Click(ready);
 
-        UiSnapshot Inspect() => ui.Inspect(null, 0, scoped ? ui.Discover().Layers.Single().Layer : null);
-        UiElement Target(UiSnapshot page) => page.Elements.Single(e => e.Widget.Native == scene);
-
-        try
-        {
-            GauntletSceneNotification.Current = notification;
-            ShowScene();
-            context.EventManager.Time = 1.99f;
-            notification._isActive = true;
-            var early = Inspect();
-            Assert.Empty(Target(early).Widget.Actions);
-            context.EventManager.Time = 2;
-            Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() =>
-                ui.Act(early.Snapshot, Target(early).Reference, "click", null, null)).Code);
-
-            notification._isActive = false;
-            Assert.Empty(Target(Inspect()).Widget.Actions);
-            notification._isActive = true;
-            notification.Layer = null;
-            Assert.Empty(Target(Inspect()).Widget.Actions);
-            notification.Layer = screen.Layer;
-            var stale = Inspect();
-            Assert.Equal("click", Assert.Single(Target(stale).Widget.Actions));
-            ShowScene();
-            context.EventManager.Time = 4;
-            Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() =>
-                ui.Act(stale.Snapshot, Target(stale).Reference, "click", null, null)).Code);
-
-            var ready = Inspect();
-            var events = new List<string>();
-            scene.EventFire += (_, name, _) =>
-            {
-                Assert.True(scene.IsReady);
-                events.Add(name);
-            };
-            ui.Act(ready.Snapshot, Target(ready).Reference, "click", null, null);
-            Assert.Equal(new[] { "Close" }, events);
-            Assert.False(scene.IsReady);
-            Assert.True(scene.DoNotAcceptEvents);
-            Assert.False(context._uiInputContext._isMousePositionOverridden);
-            Assert.Empty(Target(Inspect()).Widget.Actions);
-        }
-        finally
-        {
-            GauntletSceneNotification.Current = previous;
-        }
+        Assert.Equal(new[] { "Close" }, events);
+        Assert.False(scope.Notification.IsReady);
+        Assert.True(scope.Notification.DoNotAcceptEvents);
+        Assert.False(context._uiInputContext._isMousePositionOverridden);
+        Assert.Empty(scope.Target(scope.Inspect()).Widget.Actions);
     }
 
     [Fact]
@@ -1051,6 +1026,49 @@ public class GauntletWidgetAdapterTests
             HitTests++;
             return false;
         }
+    }
+
+    /// <summary>Hosts a reusable notification widget without ticking a renderer.</summary>
+    private sealed class SceneClickScope : IDisposable
+    {
+        private readonly TestScreenScope screen;
+        private readonly LiveTestUi ui;
+        private readonly bool scoped;
+        public SceneWidget Notification { get; }
+
+        public SceneClickScope(UIContext context, GauntletWidgetAdapter adapter, bool scoped)
+        {
+            this.scoped = scoped;
+            ui = new LiveTestUi(adapter);
+            Notification = new SceneWidget(context)
+            {
+                Size = new Vector2(400, 200),
+                TitleTextWidget = new TextWidget(context),
+                ClickToContinueTextWidget = new RichTextWidget(context) { IsEnabled = false },
+                AffirmativeButton = new ButtonWidget(context),
+                CancelButton = new ButtonWidget(context),
+                DescriptionParentWidget = new Widget(context),
+            };
+            Notification.AddChild(Notification.ClickToContinueTextWidget);
+            context.Root.AddChild(Notification);
+            context.Root.UpdatePosition();
+            ShowScene();
+            screen = new TestScreenScope(context);
+        }
+
+        public void ShowScene()
+        {
+            Notification.Scene = new object();
+            // Toggle the button to run the widget's own continue-state setup.
+            Notification.IsOkShown = true;
+            Notification.IsOkShown = false;
+            Notification.IsReady = true;
+        }
+
+        public UiSnapshot Inspect() => ui.Inspect(null, 0, scoped ? ui.Discover().Layers.Single().Layer : null);
+        public UiElement Target(UiSnapshot page) => page.Elements.Single(e => e.Widget.Native == Notification);
+        public void Click(UiSnapshot page) => ui.Act(page.Snapshot, Target(page).Reference, "click", null, null);
+        public void Dispose() => screen.Dispose();
     }
 
     private sealed class TestScreen : ScreenBase { }
