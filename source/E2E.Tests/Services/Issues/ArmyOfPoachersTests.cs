@@ -135,23 +135,7 @@ public class ArmyOfPoachersTests : IDisposable
         string? aiId = null;
         Server.Call(() =>
         {
-            using (new AllowedThread())
-            {
-                var troop = Get<CharacterObject>(Server, troopId);
-                troop.StringId = "poacher";
-                Campaign.Current._characters = new MBList<CharacterObject> { troop };
-                MBObjectManager.Instance.RegisterPresumedObject(new ItemObject("leather"));
-
-                var bandits = Get<Clan>(Server, banditClanId);
-                bandits.IsBanditFaction = true;
-                bandits.Culture = troop.Culture;
-                Campaign.Current.CampaignObjectManager.AddClan(bandits);
-                var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
-                var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-                settlement.Culture = bandits.Culture;
-                settlement.SetSettlementComponent(hideout);
-                Campaign.Current._hideouts = new MBList<Hideout> { hideout };
-            }
+            SetUpPoacherHideout(banditClanId, troopId);
 
             // The test campaign has no navigation mesh. Leave the quest's party creation and AI calls intact.
             var harmony = new Harmony($"poachers-hideout-{Guid.NewGuid()}");
@@ -186,6 +170,27 @@ public class ArmyOfPoachersTests : IDisposable
                 message.GetType().Name == "MobilePartyAi__isDisabled_SetNetworkMessage");
             Assert.True(party.Ai.IsDisabled, $"Server disabled the poachers' AI and sent {sent} AI state updates.");
         });
+    }
+
+    private void SetUpPoacherHideout(string banditClanId, string troopId)
+    {
+        using (new AllowedThread())
+        {
+            var troop = Get<CharacterObject>(Server, troopId);
+            troop.StringId = "poacher";
+            Campaign.Current._characters = new MBList<CharacterObject> { troop };
+            MBObjectManager.Instance.RegisterPresumedObject(new ItemObject("leather"));
+
+            var bandits = Get<Clan>(Server, banditClanId);
+            bandits.IsBanditFaction = true;
+            bandits.Culture = troop.Culture;
+            Campaign.Current.CampaignObjectManager.AddClan(bandits);
+            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
+            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+            settlement.Culture = bandits.Culture;
+            settlement.SetSettlementComponent(hideout);
+            Campaign.Current._hideouts = new MBList<Hideout> { hideout };
+        }
     }
 
     private static bool FindPoacherHideout(ref Hideout __result)

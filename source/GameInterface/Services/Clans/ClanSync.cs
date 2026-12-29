@@ -22,6 +22,7 @@ internal class ClanSync : IAutoSync
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._tributeWallet)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._home)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._clanDebtToKingdom)));
+        AutoSyncRegistry.AddInlinableWriter(typeof(Clan), AccessTools.DeclaredPropertySetter(typeof(Clan), nameof(Clan.DebtToKingdom)));
 
         // Properties
         //AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.Name)));

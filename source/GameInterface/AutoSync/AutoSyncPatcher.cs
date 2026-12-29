@@ -9,9 +9,6 @@ using Serilog;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.AutoSync;
 
@@ -23,7 +20,7 @@ public interface IAutoSyncPatcher
     /// <summary>
     /// Detours synced property setters and small field writers before patched callers can inline them.
     /// </summary>
-    void DetourSetters();
+    void DetourSyncedWriters();
 
     /// <summary>Builds the generated assembly once, patches it in and binds its handlers.</summary>
     void PatchAll();
@@ -83,7 +80,7 @@ public class AutoSyncPatcher : IAutoSyncPatcher
     }
 
     /// <inheritdoc/>
-    public void DetourSetters()
+    public void DetourSyncedWriters()
     {
         if (!AutoSyncConfiguration.Enabled) return;
 
@@ -93,14 +90,10 @@ public class AutoSyncPatcher : IAutoSyncPatcher
             harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
         }
 
-        // These sync through fields, so the property loop misses them.
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(Kingdom), nameof(Kingdom.DeactivateKingdom)));
-        harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Clan), nameof(Clan.DebtToKingdom)));
-        harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Town), nameof(Town.Prosperity)));
-
-        // CreatePoachersParty can inline DisableAi, and the generated patch visits TickInternal before EnableAi.
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.DisableAi)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.EnableAi)));
+        foreach (var writer in autoSyncRegistry.Registrations.Values.SelectMany(item => item.InlinableWriters))
+        {
+            harmony.Patch(writer);
+        }
     }
 
     public void PatchAll()

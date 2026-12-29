@@ -106,8 +106,8 @@ public class GameInterface : IGameInterface
     private void PatchAllCore()
     {
         var step = Stopwatch.StartNew();
-        // First, because a method patched earlier can get a synced setter inlined, which skips the setter's sync patch.
-        autoSyncPatcher.DetourSetters();
+        // A caller patched first can inline the writer and skip its sync patch.
+        autoSyncPatcher.DetourSyncedWriters();
 
         patchInstaller.Install(harmony);
 

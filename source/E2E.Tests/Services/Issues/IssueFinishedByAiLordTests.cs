@@ -46,6 +46,7 @@ public class IssueFinishedByAiLordTests : IDisposable
                 Campaign.Current.GameStarted = true;
                 // The first roll is below the 1% chance for a visiting lord to solve the issue.
                 Game.Current.RandomGenerator = new MBFastRandom(9u);
+                // A direct call misses the listener patched first, which can inline CompleteIssueWithAiLord.
                 behavior.OnSettlementEntered(null, settlement, aiLord);
                 Assert.Null(notable.Issue);
             }

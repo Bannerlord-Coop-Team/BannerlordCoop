@@ -35,6 +35,7 @@ namespace GameInterface.Services.Kingdoms
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom.PoliticalStagnation)));
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom._aggressiveness)));
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom._isEliminated)));
+            autoSyncBuilder.AddInlinableWriter(typeof(Kingdom), AccessTools.DeclaredMethod(typeof(Kingdom), nameof(Kingdom.DeactivateKingdom)));
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom._kingdomBudgetWallet)));
             //autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom._kingdomMidSettlement)));
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Kingdom), nameof(Kingdom._rulingClan)));

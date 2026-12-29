@@ -138,6 +138,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 var kingdom = instance.GetRegisteredObject<Kingdom>(kingdomId);
                 Assert.False(kingdom.IsEliminated);
                 Assert.Same(instance.GetRegisteredObject<Clan>(ruler.ClanId), Assert.Single(kingdom.Clans));
+                // Abdication copies the ruling clan's banner, which the clan reads from its kingdom.
                 using (new AllowedThread())
                     kingdom.Banner = new Banner("1.2.3.1528.1528.764.764.0.0.0");
             });
@@ -159,8 +160,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             Assert.True(kingdom.IsEliminated);
             Assert.Empty(kingdom.Clans);
         });
-        var sent = Server.NetworkSentMessages.Count(message => message.GetType().Name == "Kingdom__isEliminated_SetNetworkMessage");
-        output.WriteLine($"Server sent {sent} kingdom elimination updates.");
         foreach (var observer in Clients)
         {
             observer.Call(() =>
@@ -197,8 +196,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         });
         TestEnvironment.PumpAndFlush();
 
-        var sent = Server.NetworkSentMessages.Count(message => message.GetType().Name == "Clan__clanDebtToKingdom_SetNetworkMessage");
-        output.WriteLine($"Server sent {sent} clan debt updates.");
         foreach (var client in Clients)
         {
             client.Call(() =>

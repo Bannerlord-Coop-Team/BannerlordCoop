@@ -14,6 +14,7 @@ internal class TownSync : IAutoSync
     {
         //// Fields
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._prosperity)));
+        AutoSyncRegistry.AddInlinableWriter(typeof(Town), AccessTools.DeclaredPropertySetter(typeof(Town), nameof(Town.Prosperity)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._isCastle)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town.GarrisonAutoRecruitmentIsEnabled)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._ownerClan)));

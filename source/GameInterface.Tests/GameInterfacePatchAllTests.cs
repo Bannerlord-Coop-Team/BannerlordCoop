@@ -46,18 +46,18 @@ public class GameInterfacePatchAllTests
         }
     }
 
-    // A method patched before the setters are detoured can have an unpatched setter inlined into it.
+    // A caller patched before the writers are detoured can inline an unpatched write.
     [Fact]
-    public void PatchAll_DetoursTheSyncedSettersBeforeInstallingAnyPatch()
+    public void PatchAll_DetoursSyncedWritersBeforeInstallingAnyPatch()
     {
-        Harmony harmony = CreateHarmony(nameof(PatchAll_DetoursTheSyncedSettersBeforeInstallingAnyPatch));
+        Harmony harmony = CreateHarmony(nameof(PatchAll_DetoursSyncedWritersBeforeInstallingAnyPatch));
         var steps = new List<string>();
-        autoSyncPatcher.Setup(p => p.DetourSetters()).Callback(() => steps.Add(nameof(IAutoSyncPatcher.DetourSetters)));
+        autoSyncPatcher.Setup(p => p.DetourSyncedWriters()).Callback(() => steps.Add(nameof(IAutoSyncPatcher.DetourSyncedWriters)));
         installer.Setup(i => i.Install(harmony)).Callback(() => steps.Add(nameof(IGameInterfacePatchInstaller.Install)));
 
         CreateGameInterface(harmony).PatchAll();
 
-        Assert.Equal(new[] { nameof(IAutoSyncPatcher.DetourSetters), nameof(IGameInterfacePatchInstaller.Install) }, steps);
+        Assert.Equal(new[] { nameof(IAutoSyncPatcher.DetourSyncedWriters), nameof(IGameInterfacePatchInstaller.Install) }, steps);
     }
 
     // Applied before AutoSync, a game start patch would have the unpatched setters inlined into its target.

@@ -11,7 +11,7 @@ using Xunit;
 
 namespace GameInterface.Tests.AutoSync;
 
-/// <summary>Covers that a synced setter's patch still runs when a method calling the setter was patched first.</summary>
+/// <summary>Covers that a synced writer's patch still runs when its caller was patched first.</summary>
 public class AutoSyncPatcherTests
 {
     private const string Source = @"
@@ -21,34 +21,53 @@ namespace SetterInlining
     {
         public int Position { get; set; }
 
-        public void Initialize() => Position = 1;
+        public bool Started;
+        public void Start() => Started = true;
+
+        public void Initialize()
+        {
+            Position = 1;
+            Start();
+        }
     }
 }";
 
-    private static int setterPrefixCalls;
+    private static int writerPrefixCalls;
 
-    // Harmony recompiles Initialize when it patches it, and without the detour inlines the setter that has no patch yet.
-    [Fact]
-    public void DetourSetters_SetterPatchRunsInAMethodPatchedEarlier()
+    // Harmony recompiles Initialize when it patches it, before the writer has its own patch.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetourSyncedWriters_WriterPatchRunsInAMethodPatchedEarlier(bool fieldWriter)
     {
         var harmony = new Harmony($"{nameof(AutoSyncPatcherTests)}.{Guid.NewGuid():N}");
         var battle = CompileOptimized(Source).GetType("SetterInlining.Battle", throwOnError: true)!;
         var initialize = AccessTools.Method(battle, "Initialize");
         var registry = new AutoSyncRegistry(Mock.Of<IAutoRegistryFactory>());
-        registry.AddProperty(battle.GetProperty("Position"));
-        setterPrefixCalls = 0;
+        MethodInfo writer;
+        if (fieldWriter)
+        {
+            writer = AccessTools.Method(battle, "Start");
+            registry.AddField(battle.GetField("Started"));
+            registry.AddInlinableWriter(battle, writer);
+        }
+        else
+        {
+            writer = AccessTools.PropertySetter(battle, "Position");
+            registry.AddProperty(battle.GetProperty("Position"));
+        }
+
+        writerPrefixCalls = 0;
 
         try
         {
-            new AutoSyncPatcher(harmony, null, null, null, registry).DetourSetters();
+            new AutoSyncPatcher(harmony, null, null, null, registry).DetourSyncedWriters();
             harmony.Patch(initialize, prefix: new HarmonyMethod(typeof(AutoSyncPatcherTests), nameof(InitializePrefix)));
-            harmony.Patch(
-                AccessTools.PropertySetter(battle, "Position"),
-                prefix: new HarmonyMethod(typeof(AutoSyncPatcherTests), nameof(SetterPrefix)));
+            harmony.Patch(writer, prefix: new HarmonyMethod(typeof(AutoSyncPatcherTests), nameof(WriterPrefix)));
 
             initialize.Invoke(Activator.CreateInstance(battle), null);
 
-            Assert.Equal(1, setterPrefixCalls);
+            Assert.Equal(1, writerPrefixCalls);
         }
         finally
         {
@@ -75,5 +94,5 @@ namespace SetterInlining
     {
     }
 
-    private static void SetterPrefix() => setterPrefixCalls++;
+    private static void WriterPrefix() => writerPrefixCalls++;
 }
