@@ -683,19 +683,6 @@ public class ArtisanOverpricedGoodsTests : IDisposable
             request => request.Operation != LordSolutionOperation.Start);
         Assert.Equal(acceptMerchant ? LordSolutionOperation.AcceptCounterOffer : LordSolutionOperation.RefuseCounterOffer, decision.Operation);
         Assert.Equal(0f, decision.Difficulty);
-        if (!acceptMerchant && leaveTown)
-        {
-            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-            Assert.Equal(100, Get<Clan>(Server, clanId).Influence);
-            Assert.True(ownerIssue.IsSolvingWithLordSolution);
-            Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-            Assert.Equal(10000, Get<Hero>(Server, scenario.OwnerHeroId).Gold);
-            Assert.Equal(1, ownerIssue.JournalEntries.Count);
-            Assert.Empty(observerIssue.JournalEntries);
-            ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
-            return;
-        }
         var outcome = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome;
         Assert.Equal(acceptMerchant ? IssueOutcome.LordAcceptedCounterOffer : IssueOutcome.LordRefusedCounterOffer, outcome);
         AssertFinished(acceptMerchant ? 2470 : 2530, acceptMerchant ? 10000 : 10900);
@@ -721,43 +708,25 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     }
 
     [Fact]
-    public void LordCounterOffer_StillRequiresInfluenceToKeepTheDecreeAfterLeavingTown()
+    public void LordCounterOffer_RejectedDecisionCanRetryWhenTheOwnerHasAPartyAgain()
     {
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
-        Server.Call(() =>
-        {
-            Get<MobileParty>(Server, scenario.OwnerPartyId).CurrentSettlement = null;
-            Get<Clan>(Server, clanId).Influence = 0;
-        });
-        environment.FlushCoalescer();
-        ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
-
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Single(Server.NetworkSentMessages.GetMessages<SendInformationMessage>());
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-        Server.Call(() =>
-        {
-            Assert.True(Get<Hero>(Server, scenario.NotableId).Issue.IsSolvingWithLordSolution);
-            Assert.Equal(10000, Get<Hero>(Server, scenario.OwnerHeroId).Gold);
-        });
-    }
-
-    [Fact]
-    public void LordCounterOffer_RejectedDecisionCanRetryAfterInfluenceIsRestored()
-    {
-        ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
-        Server.Call(() => Get<Clan>(Server, clanId).Influence = 0);
-        environment.FlushCoalescer();
+        Server.Call(() => Get<Hero>(Server, scenario.OwnerHeroId)._partyBelongedTo = null);
 
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
         environment.FlushCoalescer();
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
-
+        Assert.Single(ClientA.InternalMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Empty(ClientB.InternalMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Single(ClientA.InternalMessages.GetMessages<SendInformationMessage>(), message =>
+            message.Text.Contains("lord solution decision could not be applied"));
+        Assert.DoesNotContain(ClientB.InternalMessages.GetMessages<SendInformationMessage>(), message =>
+            message.Text.Contains("lord solution decision could not be applied"));
         ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>()
             .IsDecisionPending(Get<Hero>(ClientA, scenario.NotableId).Issue)));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
 
-        Server.Call(() => Get<Clan>(Server, clanId).Influence = 100);
+        Server.Call(() => Get<Hero>(Server, scenario.OwnerHeroId)._partyBelongedTo = Get<MobileParty>(Server, scenario.OwnerPartyId));
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
         environment.FlushCoalescer();
 
@@ -892,9 +861,8 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     public void CounterOfferDecision_DoesNotReopenTheMerchantConversationBeforeTheServerReplies()
     {
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
-        // The refusal leaves the owner's copy exactly as it is while a decision is in flight.
-        Server.Call(() => Get<Clan>(Server, clanId).Influence = 0);
-        environment.FlushCoalescer();
+        // The owner has lost their party, so the server will reject the pending decision.
+        Server.Call(() => Get<Hero>(Server, scenario.OwnerHeroId)._partyBelongedTo = null);
         // CampaignMapConversation.OpenConversation is small enough to be inlined, so record one level down.
         using var conversations = new MethodCallRecorder(
             AccessTools.Method(typeof(ConversationManager), nameof(ConversationManager.OpenMapConversation)));
