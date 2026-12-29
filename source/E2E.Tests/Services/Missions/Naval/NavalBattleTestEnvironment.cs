@@ -529,7 +529,11 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void RemovePeer(LiteNetLib.NetPeer peer) { }
 
-        public void MarkUpdateStreamIncomplete(string controllerId) => incompleteStreams.Add(controllerId);
+        public void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null)
+        {
+            if (!expectedGeneration.HasValue || expectedGeneration.Value == Generation)
+                incompleteStreams.Add(controllerId);
+        }
 
         public bool HasIncompleteUpdateStreams => incompleteStreams.Count > 0;
 

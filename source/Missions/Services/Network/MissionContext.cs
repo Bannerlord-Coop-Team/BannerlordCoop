@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.Messages;
 using LiteNetLib;
@@ -25,7 +25,7 @@ public interface IMissionContext : IDisposable
 
     bool HasIncompleteUpdateStreams { get; }
     /// <summary>Stops admitting this controller's updates until the local client leaves, and drops its direct peer mapping.</summary>
-    void MarkUpdateStreamIncomplete(string controllerId);
+    void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null);
     bool IsUpdateStreamIncomplete(string controllerId);
 
     /// <summary>
@@ -174,10 +174,12 @@ public class MissionContext : IMissionContext, IHandler
         }
     }
 
-    public void MarkUpdateStreamIncomplete(string controllerId)
+    public void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null)
     {
         lock (gate)
         {
+            if (expectedGeneration.HasValue && expectedGeneration.Value != generation) return;
+
             incompleteStreams.Add(controllerId);
             RemoveControllerMapping(controllerId);
         }

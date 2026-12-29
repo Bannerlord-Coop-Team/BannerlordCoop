@@ -624,15 +624,35 @@ public class LiteNetP2PClientTests
         link.AssertOrder("spawn");
     }
 
-    [Fact]
-    public void ExpiredRelay_FailsTheDirectRouteWithoutApplyingUpdatesPastTheMissingSpawn()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(60)]
+    public void ExpiredSpawn_RejectsDirectDeploymentEvenWhenTheRelayMarkerSurvives(int markerDelaySeconds)
     {
         using var link = new PromotionFixture(awaitingMembership: true);
         link.Promote();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.DeliverRelay();
+        link.DeliverFirstRelay();
         link.DeliverDirect();
-        link.ExpireHeldRelays();
+        var delay = TimeSpan.FromSeconds(markerDelaySeconds);
+        link.AdvanceRelayClock(delay);
+        link.DeliverRelay();
+        link.AdvanceRelayClock(HeldRelayPayloads.HoldTimeout - delay);
+
+        link.AnnounceSender();
+
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertOrder();
+    }
+
+    [Fact]
+    public void MissingRelayMarker_FailsTheDirectRouteAtTheDeadline()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
         link.AnnounceSender();
         link.Receiver.Update(TimeSpan.Zero);
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
@@ -708,7 +728,8 @@ public class LiteNetP2PClientTests
             {
                 var sent = Assert.IsType<RelayPacket>(packet);
                 Assert.Equal("receiver", sent.ControllerId);
-                forwarded.Enqueue(new RelayPacket(sent.DeliveryMethod, sent.InstanceId, "sender", sent.Payload));
+                var packetToForward = sent.ForwardedBy("sender", senderCredential);
+                forwarded.Enqueue(serializer.Deserialize<RelayPacket>(serializer.Serialize(packetToForward)));
             });
             var senderId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "sender");
             var receiverId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "receiver");
@@ -820,7 +841,7 @@ public class LiteNetP2PClientTests
                     serializer.Deserialize(packet.Payload) is not NetworkMissionDirectStreamEnded);
         }
 
-        public void ExpireHeldRelays() => now += HeldRelayPayloads.HoldTimeout;
+        public void AdvanceRelayClock(TimeSpan time) => now += time;
 
         public void AdvanceDirectWait(TimeSpan time) => timestamp += (long)(time.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
 

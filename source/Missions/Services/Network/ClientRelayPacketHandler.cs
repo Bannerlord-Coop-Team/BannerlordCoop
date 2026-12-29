@@ -125,11 +125,13 @@ public class ClientRelayPacketHandler : IPacketHandler
             fromMember = !held.IsHolding(relay.ControllerId) && missionContext.ControllersInMission.Contains(relay.ControllerId);
             // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
             // traffic is dropped, as on the mesh.
-            if (!fromMember && relay.DeliveryMethod.IsReliable())
-                held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
+            if (!fromMember && !held.IsConfirmed(relay, generation))
+            {
+                if (relay.DeliveryMethod.IsReliable())
+                    held.Hold(peer, relay, generation);
+                return;
+            }
         }
-
-        if (!fromMember) return;
 
         // Outside the lock, because dispatching publishes and re-enters handlers that take the gate.
         Dispatch(peer, relay.Payload);
@@ -154,11 +156,10 @@ public class ClientRelayPacketHandler : IPacketHandler
     private void Handle_MissionPeerEnteredLast(MessagePayload<NetworkMissionPeerEntered> payload)
     {
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
-        ReleaseHeld(payload.What.ControllerId, payload.What.InstanceId);
+        ReleaseHeld(payload.What);
     }
 
-    // Drops a sender's held payloads when it leaves. Its relays still in flight from before the leave can arrive after
-    // this, and are released if it re-enters the same instance within HoldTimeout.
+    // Drops a sender's held payloads when it leaves.
     private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
         DropDeparted(payload.What.ControllerId, "it left the mission");
 
@@ -176,12 +177,20 @@ public class ClientRelayPacketHandler : IPacketHandler
     }
 
     // Dispatches the sender's unexpired held payloads for this visit, so an expired or earlier visit's hold never applies.
-    private void ReleaseHeld(string sender, string instanceId)
+    private void ReleaseHeld(NetworkMissionPeerEntered entered)
     {
+        string sender = entered.ControllerId;
         HeldRelayPayloads.HeldPayload[] released;
         lock (gate)
         {
-            released = held.Take(sender, instanceId, missionContext.Generation);
+            int generation = missionContext.Generation;
+            released = held.Take(entered, generation, out bool incomplete);
+            if (incomplete)
+            {
+                missionContext.MarkUpdateStreamIncomplete(sender, generation);
+                logger.Warning("An ordered relay from {Sender} expired before its mission entry was confirmed", sender);
+                return;
+            }
         }
 
         foreach (var payload in released)
@@ -190,7 +199,7 @@ public class ClientRelayPacketHandler : IPacketHandler
 
             try
             {
-                Dispatch(payload.Peer, payload.Data);
+                Dispatch(payload.Peer, payload.Relay.Payload);
             }
             catch (Exception ex)
             {
