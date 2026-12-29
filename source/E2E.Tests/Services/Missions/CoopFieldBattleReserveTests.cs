@@ -230,6 +230,33 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
         }, MapEventDisabledMethods);
     }
 
+    [Fact]
+    public void DeploymentWithoutPlayer_LeavesTheCompanionGeneralInCommand()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        var companionId = CreateRegisteredObject<Hero>();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.PlayerTeam = mission.DefenderTeam;
+            var team = mission.PlayerTeam.Shell;
+            var companion = mission.SpawnAgent(new AgentBuildData(client.GetRegisteredObject<Hero>(companionId).CharacterObject)
+                .Team(team).Controller(AgentControllerType.AI));
+            team.GeneralAgent = companion;
+            // OnBattleSideSpawned already created the companion's general formation.
+            var logic = new GeneralsAndCaptainsAssignmentLogic(null, null)
+            {
+                Mission = mission.Shell,
+                _isPlayerTeamGeneralFormationSet = true,
+            };
+
+            Assert.Null(mission.Shell.InitialPlayerAgent);
+            logic.OnDeploymentFinished();
+            Assert.Same(companion, team.GeneralAgent);
+        });
+    }
+
     private void SetDefenderRoster(string battleId, int fitTroops)
     {
         var troopId = CreateRegisteredObject<CharacterObject>();

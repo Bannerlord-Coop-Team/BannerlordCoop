@@ -37,6 +37,20 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
         bool catchUpFirst, bool spawnedByHost, bool puppetSpawnedFirst,
         bool conflictingRefresh, bool conflictingRefreshFirst)
     {
+        ExerciseGrant(puppetSpawnedFirst, catchUpFirst, spawnedByHost, conflictingRefresh, conflictingRefreshFirst);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GrantAfterLeaderlessDeployment_ReturnsSoldierToAiAndRestoresCommand(bool puppetSpawnedFirst)
+    {
+        ExerciseGrant(puppetSpawnedFirst, afterDeployment: true);
+    }
+
+    private void ExerciseGrant(bool puppetSpawnedFirst, bool catchUpFirst = false, bool spawnedByHost = false,
+        bool conflictingRefresh = false, bool conflictingRefreshFirst = false, bool afterDeployment = false)
+    {
         using var fixture = new MissionEngineFixture();
         var (battleId, partyIds) = SetupCoopBattle("holder", "returner");
         var returner = Clients.Last();
@@ -98,6 +112,41 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
                 broker.Publish(this, new NetworkSpawnBattleAgents(new[] { previous }));
             if (!puppetSpawnedFirst) Assert.Empty(mission.Agents);
             Assert.Null(Mission.Current.InitialPlayerAgent);
+            if (afterDeployment)
+            {
+                NpcReleaseMockPatches.Apply();
+                mission.DeploymentInProgress = false;
+                var team = mission.DefenderTeam.Shell;
+                team.IsPlayerGeneral = true;
+                team._orderControllers = new List<OrderController>
+                {
+                    ObjectHelper.SkipConstructor<OrderController>(), ObjectHelper.SkipConstructor<OrderController>(),
+                };
+                var infantry = mission.DefenderTeam.GetFormation(FormationClass.Infantry).Shell;
+                var archers = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
+                team.FormationsIncludingEmpty = mission.DefenderTeam.Formations;
+                Assert.True(controller.Deployment.OnLocalDeploymentFinished());
+
+                var troop = returner.CreateRegisteredObject<CharacterObject>("spectated_troop");
+                var soldier = mission.SpawnAgent(new AgentBuildData(troop).Team(team).Controller(AgentControllerType.AI));
+                soldier.Formation = infantry;
+                soldier.Controller = AgentControllerType.Player;
+                mission.MainAgent = soldier;
+
+                broker.Publish(this, grant);
+                spawner.DrainPendingPuppets();
+
+                Assert.Equal(2, mission.Agents.Count);
+                Assert.Equal(AgentControllerType.AI, soldier.Controller);
+                Assert.Same(hero.CharacterObject, mission.MainAgent.Character);
+                Assert.Same(mission.MainAgent, mission.Shell.InitialPlayerAgent);
+                Assert.Equal(AgentControllerType.Player, mission.MainAgent.Controller);
+                Assert.Same(mission.MainAgent, team.PlayerOrderController.Owner);
+                Assert.Same(mission.MainAgent, infantry.PlayerOwner);
+                Assert.Same(mission.MainAgent, archers.PlayerOwner);
+                return;
+            }
+
             var refresh = new BattleAgentSpawnData(previous.AgentId, characterId, default, BattleSideEnum.Defender,
                 17, "successor", eventPartyId, 1141, new Equipment(), default, null, movementId: 7,
                 originalOwnerControllerId: "returner", movementScopeId: "returner:old", authorityRevision: 2);

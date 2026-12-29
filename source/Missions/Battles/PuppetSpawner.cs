@@ -561,7 +561,10 @@ public class PuppetSpawner : IPuppetSpawner
         buildData.Banner(origin.Banner);
         buildData.TroopOrigin(origin);
         buildData.MissionEquipment(missionEquipment);
-        buildData.Controller(isOwnHero ? AgentControllerType.Player
+        // Keep the spectator's soldier as MainAgent until PromoteReturnedPlayer can release it.
+        bool lateHandoff = isOwnHero && handoff != null && deployment.IsCommitted;
+        buildData.Controller(lateHandoff ? AgentControllerType.None
+            : isOwnHero ? AgentControllerType.Player
             : isOwnAgent ? AgentControllerType.AI
             : AgentControllerType.None);
         buildData.ClothingColor1(origin.FactionColor);
@@ -606,7 +609,7 @@ public class PuppetSpawner : IPuppetSpawner
         // Adopt our own hero as the controllable main agent of this mission.
         if (isOwnHero)
         {
-            Mission.Current.MainAgent = agent;
+            if (!lateHandoff) Mission.Current.MainAgent = agent;
         }
         else if (isOwnAgent)
         {
@@ -640,7 +643,10 @@ public class PuppetSpawner : IPuppetSpawner
         if (agentRegistered && handoff != null
             && data.OwnerControllerId == handoff.ReturningControllerId
             && data.AuthorityRevision == handoff.Previous.AuthorityRevision + 1)
+        {
+            if (lateHandoff) authorityMigrator.PromoteReturnedPlayer(agent);
             appliedPlayerHandoffs.Add(data.AgentId);
+        }
         if (!agentRegistered)
         {
             DiscardPendingFormations(data.AgentId);

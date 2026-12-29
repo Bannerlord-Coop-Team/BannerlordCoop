@@ -39,6 +39,7 @@ public interface IBattleAuthorityMigrator : IDisposable
     bool ApplyPlayerHandoff(NetworkRetainedPlayerHero handoff);
     bool IsPlayerHandoffIdentityValid(NetworkRetainedPlayerHero handoff);
     bool ApplyGrantedPlayerHandoff(NetworkRetainedPlayerHero handoff);
+    void PromoteReturnedPlayer(Agent agent);
 }
 
 /// <inheritdoc cref="IBattleAuthorityMigrator"/>
@@ -254,27 +255,6 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
         return true;
 
-        void PromoteReturnedPlayer(Agent agent)
-        {
-            var mission = Mission.Current;
-            if (agent == null || !agent.IsActive() || agent.Mission != mission
-                || agent.Character != Hero.MainHero?.CharacterObject) return;
-            coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
-            if (mission.InitialPlayerAgent == null)
-                mission._initialPlayerAgent = agent;
-            if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
-            {
-                agent.Controller = AgentControllerType.None;
-                agent.SetIsAIPaused(true);
-            }
-            else
-            {
-                agent.Controller = AgentControllerType.Player;
-                agent.SetIsAIPaused(false);
-            }
-            mission.MainAgent = agent;
-        }
-
         void Demote(Agent agent)
         {
             if (agent == null || !agent.IsActive()) return;
@@ -282,6 +262,44 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
             coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent);
             agent.SetIsAIPaused(false);
         }
+    }
+
+    public void PromoteReturnedPlayer(Agent agent)
+    {
+        var mission = Mission.Current;
+        if (agent == null || !agent.IsActive() || agent.Mission != mission
+            || agent.Character != Hero.MainHero?.CharacterObject) return;
+        coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
+        if (mission.InitialPlayerAgent == null)
+            mission._initialPlayerAgent = agent;
+        if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
+        {
+            agent.Controller = AgentControllerType.None;
+            agent.SetIsAIPaused(true);
+        }
+        else
+        {
+            if (deployment.IsCommitted && mission.GetMissionBehavior<CoopBattleMissionSpawnHandler>() != null)
+            {
+                // Assigning Player replaces MainAgent without releasing the soldier taken over while spectating.
+                var soldier = mission.MainAgent;
+                if (soldier != null && soldier != agent && soldier.IsActive() && soldier.Controller == AgentControllerType.Player)
+                {
+                    soldier.Controller = AgentControllerType.AI;
+                    AgentAiWaker.Wake(soldier);
+                }
+
+                // Team setup ran without the hero. A general commands all regular formations, a sergeant only their own.
+                var team = mission.PlayerTeam;
+                team.PlayerOrderController.Owner = agent;
+                foreach (var formation in team.FormationsIncludingEmpty)
+                    if (team.IsPlayerGeneral || (team.IsPlayerSergeant && formation.FormationIndex == agent.Formation?.FormationIndex))
+                        formation.PlayerOwner = agent;
+            }
+            agent.Controller = AgentControllerType.Player;
+            agent.SetIsAIPaused(false);
+        }
+        mission.MainAgent = agent;
     }
 
     private void CancelProvisionalPlayerHandoff(string controllerId)
