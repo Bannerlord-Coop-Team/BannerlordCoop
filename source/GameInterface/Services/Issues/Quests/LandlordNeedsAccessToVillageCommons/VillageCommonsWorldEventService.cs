@@ -1,11 +1,10 @@
 ﻿using Common;
 using Coop.Api.Messaging;
-using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
-using GameInterface.Services.MapEventSides.Patches;
+using GameInterface.Services.MapEventSides;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -33,25 +32,25 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
     private readonly IVillageCommonsParties parties;
     private readonly IRetreatedMapEventPartyTracker retreats;
     private readonly Dictionary<Quest, MapEvent> ownerBattles = new();
-    private readonly QuestPartyCleanup cleanup;
+    private readonly IQuestPartyCleanup cleanup;
+    private readonly IScriptedPartyJoinScope joins;
 
     public VillageCommonsWorldEventService(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IQuestFeatureFlag feature,
-        QuestPartyCleanup cleanup)
+        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IScriptedPartyJoinScope joins,
+        IQuestPartyCleanup cleanup)
     {
         this.broker = broker;
         this.dispatcher = dispatcher;
         this.parties = parties;
         this.retreats = retreats;
         this.cleanup = cleanup;
-        if (feature.IsEnabled) broker.Subscribe<PlayerJoinedBattle>(Joined);
-        else broker.Subscribe<QuestBeingPurged>(Purging);
+        this.joins = joins;
+        broker.Subscribe<PlayerJoinedBattle>(Joined);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<PlayerJoinedBattle>(Joined);
-        broker.Unsubscribe<QuestBeingPurged>(Purging);
         ownerBattles.Clear();
     }
 
@@ -128,7 +127,10 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
         ownerBattles[quest] = battle;
         var herders = quest._herdersMobileParty;
         if (owner.MapEventSide != rival.MapEventSide && herders?.IsActive == true && herders.MapEvent == null)
-            MapEventSidePatches.JoinWithPlayer(herders.Party, owner.MapEventSide);
+        {
+            using (joins.Enter(herders.Party))
+                herders.Party.MapEventSide = owner.MapEventSide;
+        }
     }
 
     public void BattleEnded(MapEvent battle) => dispatcher.RunAsOwners<Quest>(quest =>
@@ -186,17 +188,7 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
         // Dismissal calls this with the quest still ongoing. Destruction must not trigger another ending.
         quest._herdersMobileParty = null;
         quest._rivalMobileParty = null;
-        var battle = rival?.MapEvent;
-        if (quest._battleStarted && battle != null && !battle.IsFinalized && battle == herders?.MapEvent &&
-            battle.IsInvulnerable && !battle.ContainsPlayerParty())
-            battle.FinalizeEvent();
-
         cleanup.RemoveWhenFree(herders);
         cleanup.RemoveWhenFree(rival);
-    }
-
-    private void Purging(MessagePayload<QuestBeingPurged> payload)
-    {
-        if (payload.What.Quest is Quest quest) End(quest);
     }
 }
