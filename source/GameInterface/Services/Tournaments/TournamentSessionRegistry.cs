@@ -504,8 +504,14 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
 
             string previousHostControllerId = session.HostControllerId;
             bool changed = session.RemoveViewer(controllerId);
+            var outcomeOutsideBallot = TournamentBallotOutcome.Open;
             if (session.TryGetActiveContestant(controllerId, out var slot))
             {
+                // The host's pending manifest still names the fighter we're about to replace.
+                if (session.Phase == TournamentSessionPhase.LiveMatch && session.SpawnManifest == null &&
+                    session.IsControllerInCurrentMatch(controllerId))
+                    outcomeOutsideBallot = TournamentBallotOutcome.SimulateMatch;
+
                 replacementDescriptorSeed = TournamentDescriptorSeedAllocator.ResolveUniqueSeed(
                     session.ReplacementCharacterId,
                     replacementDescriptorSeed,
@@ -522,8 +528,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
 
             if (!changed)
                 return TournamentMutationStatus.NoChange;
-            return CommitDeparture(session, previousHostControllerId, TournamentBallotOutcome.Open,
-                out snapshot, out outcome);
+            return CommitDeparture(session, previousHostControllerId, outcomeOutsideBallot, out snapshot, out outcome);
         }
     }
 
