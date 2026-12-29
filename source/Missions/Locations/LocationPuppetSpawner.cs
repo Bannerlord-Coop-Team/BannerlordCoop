@@ -32,6 +32,7 @@ public interface ILocationPuppetSpawner : IDisposable
     /// <summary>[Game thread] Retry buffered puppets (mission loading / render budget).</summary>
     void DrainPendingPuppets();
     bool IsTombstoned(Guid agentId);
+    void SetFighting(Guid id, bool fighting);
     void Despawn(Guid[] ids, string[] destinations = null);
 
     /// <summary>
@@ -259,6 +260,15 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         }
     }
 
+    private readonly HashSet<Guid> fighters = new();
+
+    public void SetFighting(Guid id, bool fighting)
+    {
+        pendingPointUses.Remove(id);
+        if (fighting) fighters.Add(id);
+        else fighters.Remove(id);
+    }
+
     // [Peer] The host's NPC started or stopped using a scene point: have our puppet use the SAME
     // local point — it then drives alignment, animation and occupancy natively, replacing the whole
     // replicate-the-outputs pin apparatus (floating/spinning/sliding sitters).
@@ -271,6 +281,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         {
             if (Mission.Current == null) return;
 
+            if (message.InUse && fighters.Contains(message.AgentId)) return;
             if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(message.AgentId, out var info)
                 || info.Agent == null)
             {
@@ -288,7 +299,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     // [Game thread] Resolve the scene point by its deterministic MissionObjectId and use it.
     private void ApplyPointUse(Agent agent, int pointId, Guid agentId, bool resetToPointFrame)
     {
-        if (agent == null || !agent.IsActive()) return;
+        if (agent == null || !agent.IsActive() || fighters.Contains(agentId)) return;
 
         UsableMissionObject point = null;
         foreach (var missionObject in Mission.Current.MissionObjects)

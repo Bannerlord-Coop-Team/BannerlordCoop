@@ -24,12 +24,15 @@ public readonly struct LocationFighter
     [ProtoMember(3)] public readonly float Health;
     [ProtoMember(4)] public readonly float HealthLimit;
 
-    public LocationFighter(Guid agentId, bool playerSide, float health, float healthLimit)
+    [ProtoMember(5)] public readonly bool IsNpc;
+
+    public LocationFighter(Guid agentId, bool playerSide, float health, float healthLimit, bool isNpc = false)
     {
         AgentId = agentId;
         PlayerSide = playerSide;
         Health = health;
         HealthLimit = healthLimit;
+        IsNpc = isNpc;
     }
 }
 

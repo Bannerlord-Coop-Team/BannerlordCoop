@@ -29,8 +29,13 @@ internal class MissionAlleyHandlerPatches
     private static bool StartCommonAreaBattlePrefix(TaleWorlds.CampaignSystem.Settlements.Alley alley)
     {
         if (ModInformation.IsServer) return true;
-        if (LocationFightPatches.Current?.Busy == true) return false;
-        if (LocationFightPatches.Current != null)
+        var fight = LocationFightPatches.Current;
+        if (fight != null && !fight.CollectingAlley)
+        {
+            fight.Challenge(alley);
+            return false;
+        }
+        if (fight != null)
             CampaignMission.Current.LastVisitedAlley = alley;
         if (ContainerProvider.TryResolve<IAlleyFightOwnerTracker>(out var fightOwnerTracker))
             fightOwnerTracker.Set(alley.Owner);

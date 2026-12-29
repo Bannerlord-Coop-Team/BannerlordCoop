@@ -56,7 +56,7 @@ internal class LocationHostHandler : IHandler
 
     // MissionFightHandler has a single callback and a single pair of sides per mission.
     private readonly Dictionary<string, NetworkLocationFight> fights = new();
-    private readonly Dictionary<string, HashSet<Guid>> fallen = new();
+    private readonly Dictionary<string, LocationFightHistory> histories = new();
 
     public LocationHostHandler(
         IMessageBroker messageBroker,
@@ -73,6 +73,7 @@ internal class LocationHostHandler : IHandler
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
 
+        messageBroker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
         messageBroker.Subscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
@@ -82,11 +83,37 @@ internal class LocationHostHandler : IHandler
 
     public void Dispose()
     {
+        messageBroker.Unsubscribe<NetworkLocationFightRoster>(Handle_Roster);
         messageBroker.Unsubscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
         messageBroker.Unsubscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+    }
+
+    private LocationFightHistory History(string instanceId)
+    {
+        if (!histories.TryGetValue(instanceId, out var history))
+            histories[instanceId] = history = new LocationFightHistory();
+        return history;
+    }
+
+    private void Handle_Roster(MessagePayload<NetworkLocationFightRoster> payload)
+    {
+        if (ModInformation.IsClient) return;
+        var roster = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.TryGetCurrentController(payload.Who as NetPeer, out var sender) ||
+                !hostRegistry.TryGet(roster.InstanceId, out var assignment) || assignment.HostControllerId != sender) return;
+
+            var history = History(roster.InstanceId);
+            history.Populate(roster.Members);
+            var snapshot = history.Snapshot(roster.InstanceId);
+            if (playerManager.TryGetPeer(sender, out var host)) network.Send(host, snapshot);
+            foreach (var id in assignment.SuccessorControllerIds)
+                if (playerManager.TryGetPeer(id, out var peer)) network.Send(peer, snapshot);
+        }, context: nameof(Handle_Roster));
     }
 
     private void Handle_NetworkLocationFight(MessagePayload<NetworkLocationFight> payload)
@@ -107,7 +134,7 @@ internal class LocationHostHandler : IHandler
             if (fight.State == LocationFightState.Start)
             {
                 if (!ready || active != null || fight.Fighters == null ||
-                    (fallen.TryGetValue(instanceId, out var dead) && fight.Fighters.Any(f => dead.Contains(f.AgentId))))
+                    !History(instanceId).CanStart(fight.Fighters))
                 {
                     network.Send(sender, fight.WithState(LocationFightState.Denied));
                     return;
@@ -123,13 +150,11 @@ internal class LocationHostHandler : IHandler
             else
                 fights.Remove(instanceId);
 
-            foreach (var fighter in fight.Fighters ?? Array.Empty<LocationFighter>())
-            {
-                if (fighter.Health > 0) continue;
-                if (!fallen.TryGetValue(instanceId, out var dead))
-                    fallen[instanceId] = dead = new HashSet<Guid>();
-                dead.Add(fighter.AgentId);
-            }
+            // A timeout cancellation carries the original request. Never replace newer health with it.
+            if (fight.State == LocationFightState.Cancelled)
+                fight = active.WithState(LocationFightState.Cancelled);
+            if (fight.State != LocationFightState.Start)
+                History(instanceId).Record(fight);
 
             BroadcastFight(assignment, fight);
         }, context: nameof(Handle_NetworkLocationFight));
@@ -218,11 +243,8 @@ internal class LocationHostHandler : IHandler
             }
 
             // A catch-up spawn can have been sent before the death, on the independent mission channel.
-            if (requester != null && fallen.TryGetValue(instanceId, out var dead))
-            {
-                var reasons = Enumerable.Repeat((byte)LocationDespawnReason.Died, dead.Count).ToArray();
-                network.Send(requester, new NetworkDespawnLocationAgents(dead.ToArray(), reasons, null));
-            }
+            if (requester != null && histories.TryGetValue(instanceId, out var history))
+                network.Send(requester, history.Snapshot(instanceId));
             if (requester != null && fights.TryGetValue(instanceId, out var active))
                 network.Send(requester, active.WithState(LocationFightState.Start));
         });
@@ -244,7 +266,7 @@ internal class LocationHostHandler : IHandler
             if (isInstanceEmpty)
             {
                 fights.Remove(instanceId);
-                fallen.Remove(instanceId);
+                histories.Remove(instanceId);
             }
 
             if (!hostRegistry.TryGet(instanceId, out var assignment))
@@ -310,8 +332,11 @@ internal class LocationHostHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var message = payload.What;
+        GameThread.RunSafe(() => ApplyAssignment(payload.What), context: nameof(Handle_NetworkLocationHostAssigned));
+    }
 
+    private void ApplyAssignment(NetworkLocationHostAssigned message)
+    {
         // Capture the host we knew before applying the update, so we can detect a migration TO us.
         string previousHost = null;
         bool wasLocalHost = false;

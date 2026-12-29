@@ -39,6 +39,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
     private readonly ILocationAgentBindingMap bindingMap;
     private readonly ILocationPuppetSpawner puppetSpawner;
     private readonly ILocationNpcAuthorityState authorityState;
+    private readonly Action populationReady;
     private bool populated;
 
     public LocationPopulationDirector(
@@ -46,13 +47,15 @@ public class LocationPopulationDirector : ILocationPopulationDirector
         ILocationSession session,
         ILocationAgentBindingMap bindingMap,
         ILocationPuppetSpawner puppetSpawner,
-        ILocationNpcAuthorityState authorityState)
+        ILocationNpcAuthorityState authorityState,
+        Action populationReady = null)
     {
         this.messageBroker = messageBroker;
         this.session = session;
         this.bindingMap = bindingMap;
         this.puppetSpawner = puppetSpawner;
         this.authorityState = authorityState;
+        this.populationReady = populationReady;
 
         messageBroker.Subscribe<LocationHostAuthorityAcquired>(Handle_LocationHostAuthorityAcquired);
     }
@@ -108,6 +111,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
                 if (alleys != null) alleys._agentCachesInitialized = false;
             }
 
+            populationReady?.Invoke();
             SandBoxHelpers.MissionHelper.SpawnHorses();
             if (!Campaign.Current.IsNight)
             {

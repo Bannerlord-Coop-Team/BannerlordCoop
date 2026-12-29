@@ -13,25 +13,31 @@ namespace GameInterface.Services.Locations.Patches;
 internal class LocationPvpBlockPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(Agent __instance, Blow blow)
+    private static bool Prefix(Agent __instance, Blow blow, in AttackCollisionData collisionData)
     {
         var mission = Mission.Current;
         if (!LocationMissionTracker.IsLocationMission(mission)) return true;
 
-        var attacker = mission.FindAgentWithIndex(blow.OwnerId);
+        var attacker = blow.OwnerId == -1 ? null : mission.FindAgentWithIndex(blow.OwnerId);
         var fight = LocationFightPatches.Current;
         if (fight != null)
         {
             if (fight.Busy) return fight.CanHit(attacker, __instance);
 
             // A first swing can start an alley fight too. Wait for the grant before anyone deals damage.
-            if (attacker != null && attacker == Agent.Main && __instance.IsHuman && !__instance.IsEnemyOf(attacker))
+            if (blow.InflictedDamage > 0 && attacker != null && attacker == Agent.Main && attacker.IsHuman &&
+                __instance.IsHuman && !__instance.IsEnemyOf(attacker))
             {
                 var alley = __instance.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley;
                 var handler = mission.GetMissionBehavior<MissionAlleyHandler>();
                 if (alley != null && handler != null)
                 {
-                    handler.StartCommonAreaBattle(alley);
+                    var collision = collisionData;
+                    fight.Challenge(alley, () =>
+                    {
+                        if (__instance.IsActive() && attacker == Agent.Main && attacker.IsActive())
+                            __instance.RegisterBlow(blow, in collision);
+                    });
                     return false;
                 }
             }

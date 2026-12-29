@@ -22,10 +22,9 @@ internal class LocationFightPatches
         var fight = Current;
         if (fight == null || fight.Starting) return true;
 
-        if (!fight.Busy && !__instance.IsThereActiveFight())
-            fight.Request(playerSideAgents, opponentSideAgents,
-                finish => __instance.StartCustomFight(playerSideAgents, opponentSideAgents,
-                    dropWeapons, isItemUseDisabled, finish, minimumEndTime), onFightEndDelegate);
+        fight.Request(playerSideAgents, opponentSideAgents,
+            finish => __instance.StartCustomFight(playerSideAgents, opponentSideAgents,
+                dropWeapons, isItemUseDisabled, finish, minimumEndTime), onFightEndDelegate);
         return false;
     }
 

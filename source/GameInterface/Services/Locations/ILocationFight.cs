@@ -1,6 +1,7 @@
 ﻿using SandBox.Missions.MissionLogics;
 using System;
 using System.Collections.Generic;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations;
@@ -16,6 +17,12 @@ public interface ILocationFight
 {
     bool Busy { get; }
     bool Starting { get; }
+    bool CollectingAlley { get; }
+    void Challenge(Alley alley, Action openingHit = null);
+
+    /// <summary>Undo caller setup or retry on a later tick. The end delegate identifies the attempt and is never invoked for refusal.</summary>
+    event Action<MissionFightHandler.OnFightEndDelegate> StartRefused;
+
     bool CanHit(Agent attacker, Agent victim);
     void Request(List<Agent> allies, List<Agent> enemies,
         Action<MissionFightHandler.OnFightEndDelegate> start, MissionFightHandler.OnFightEndDelegate finish);

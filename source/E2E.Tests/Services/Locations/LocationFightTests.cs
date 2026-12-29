@@ -34,7 +34,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         var fightId = Guid.NewGuid();
         void Send(int client, Guid id, LocationFightState state, float health)
         {
-            var fighters = new[] { ally, new LocationFighter(thug, false, health, 100) };
+            var fighters = new[] { ally, new LocationFighter(thug, false, health, 100, isNpc: true) };
             clients[client].Call(() => clients[client].Resolve<INetwork>().SendAll(
                 new NetworkLocationFight(instance, id, ids[client], fighters, state)));
         }
@@ -59,5 +59,65 @@ public class LocationFightTests : LocationHostTestEnvironment
         Send(0, next, LocationFightState.Won, 0);
         Assert.Equal(next, received[2].Last().FightId);
         Assert.Equal(LocationFightState.Won, received[2].Last().State);
+    }
+
+    [Fact]
+    public void LoadingSuccessor_GetsFinalHealth_AndRepopulatedAlleyKeepsItsCasualties()
+    {
+        var (instance, _) = SetupSettlementLocation("A", "B", "C");
+        var clients = Clients.ToArray();
+        var requests = new List<NetworkLocationFight>();
+        var snapshots = new List<NetworkLocationFightRoster>();
+        for (int i = 0; i < clients.Length; i++)
+        {
+            var client = clients[i];
+            string id = new[] { "A", "B", "C" }[i];
+            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
+        }
+        clients[0].Call(() => clients[0].Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => requests.Add(p.What)));
+        clients[1].Call(() => clients[1].Resolve<IMessageBroker>().Subscribe<NetworkLocationFightRoster>(p => snapshots.Add(p.What)));
+
+        void Populate(int host, Guid first, Guid second)
+        {
+            var members = new[]
+            {
+                new LocationFightMember(first, "alley/1/0", "1"),
+                new LocationFightMember(second, "alley/1/1", "1")
+            };
+            clients[host].Call(() => clients[host].Resolve<INetwork>().SendAll(new NetworkLocationFightRoster(instance, members)));
+        }
+
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
+        var fightId = Guid.NewGuid();
+        void Send(LocationFightState state, params LocationFighter[] enemies)
+            => clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkLocationFight(
+                instance, fightId, "A", new[] { player }.Concat(enemies).ToArray(), state)));
+
+        MakeLocationMissionReady(clients[0], instance);
+        Populate(0, first, second);
+        var thug = new LocationFighter(first, false, 100, 100, true);
+        Send(LocationFightState.Start, thug);
+        Assert.Equal(LocationFightState.Denied, Assert.Single(requests).State);
+
+        fightId = Guid.NewGuid();
+        Send(LocationFightState.Start, thug, new LocationFighter(second, false, 100, 100, true));
+        Assert.Equal(LocationFightState.Start, requests.Last().State);
+        Send(LocationFightState.Lost, new LocationFighter(first, false, 0, 100, true),
+            new LocationFighter(second, false, 34, 100, true));
+        DepartBattle("A", instance);
+        MakeLocationMissionReady(clients[1], instance);
+        var previous = Assert.Single(snapshots);
+        Assert.Equal(34f, Assert.Single(previous.Results, f => f.AgentId == second).Health);
+
+        var freshFirst = Guid.NewGuid();
+        var freshSecond = Guid.NewGuid();
+        Populate(1, freshFirst, freshSecond);
+        Assert.Equal(2, snapshots.Count);
+        var updated = snapshots.Last();
+        Assert.Equal(0f, Assert.Single(updated.Results, f => f.AgentId == freshFirst).Health);
+        Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
+        Assert.Equal(2, updated.Results.Length);
     }
 }
