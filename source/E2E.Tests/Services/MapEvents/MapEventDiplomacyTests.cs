@@ -159,6 +159,50 @@ public class MapEventDiplomacyTests : MapEventTestBase
         });
     }
 
+    [Fact]
+    public void PeaceWithDefender_ThenWarWithFellowAttacker_RemovesOriginalAttacker()
+    {
+        var battle = CreateServerMapEvent();
+        var id = battle.MapEventId;
+        var (_, allyId) = CreatePlayerHeroParty("Ally");
+        JoinServerPartyToSide(id, allyId, BattleSideEnum.Attacker);
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "Ally");
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(id);
+            var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            var ally = Server.GetRegisteredObject<MobileParty>(allyId);
+            foreach (var party in new[] { attacker, defender, ally })
+                KingdomTestSetup.PutInNewKingdomAndActivate(party);
+            FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+            FactionManager.DeclareWar(ally.MapFaction, defender.MapFaction);
+            new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+
+            var missions = Server.Resolve<IMissionManager>();
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(id));
+            try
+            {
+                Assert.True(missions.TryEnterMission(client.NetPeer, "Ally", id, out _));
+                MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
+                Assert.True(Server.Resolve<IBattlePeaceTracker>().MadePeace(mapEvent, attacker.MapFaction, defender.MapFaction));
+                Assert.Same(mapEvent, attacker.MapEvent);
+
+                FactionManager.DeclareWar(attacker.MapFaction, ally.MapFaction);
+
+                Assert.Null(attacker.MapEvent);
+                Assert.Same(ally.Party, Assert.Single(mapEvent.AttackerSide.Parties).Party);
+            }
+            finally
+            {
+                missions.TryLeaveMission(client.NetPeer, "Ally", id, out _);
+                ServerBattleModeArbiter.Release(id);
+            }
+        }, MapEventDisabledMethods);
+    }
+
     [Theory]
     [InlineData(BattleState.DefenderVictory)]
     [InlineData(BattleState.AttackerVictory)]

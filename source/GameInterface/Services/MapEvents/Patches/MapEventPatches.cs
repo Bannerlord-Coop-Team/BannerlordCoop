@@ -850,9 +850,11 @@ internal class InteractionPatches
 
         if (!__result)
         {
-            // A neutral ally on the defending side doesn't change which parties fought before peace.
-            if (side == BattleSideEnum.Attacker && party.MapEventSide == __instance.AttackerSide && party.IsActive &&
+            // Peace only relaxes hostility toward defenders, including any neutral allies on their side.
+            if (side == BattleSideEnum.Attacker && party.MapEventSide == __instance.AttackerSide &&
                 ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace) &&
+                __instance.AttackerSide.Parties.All(ally => ally.Party.IsActive && !ally.Party.MapFaction.IsAtWarWith(party.MapFaction)) &&
+                __instance.DefenderSide.Parties.All(enemy => enemy.Party.IsActive) &&
                 __instance.DefenderSide.Parties.Any(enemy => peace.MadePeace(__instance, party.MapFaction, enemy.Party.MapFaction)))
                 __result = true;
             return;
