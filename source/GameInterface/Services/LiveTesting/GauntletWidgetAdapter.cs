@@ -154,7 +154,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         {
             Native = widget, Layer = layer, Parent = parent, ChildIndex = childIndex,
             // The widget is reused across scenes. Keeping null during the delay invalidates early snapshots once clicks are allowed.
-            NotificationScene = widget is SceneWidget scene && actions.Length > 0 ? scene.Scene : null,
+            NotificationScene = widget is SceneWidget scene && CanContinueScene(scene) ? scene.Scene : null,
             Id = Limit(widget.Id), Type = Limit(widget.GetType().Name), Redacted = redacted,
             Text = Limit(label), Value = Limit(value),
             FullText = label, FullValue = value,
@@ -187,7 +187,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     private bool CanContinueScene(SceneWidget scene) =>
         scene.GetType() == typeof(SceneWidget) && scene.Scene != null && scene.IsReady &&
         scene._isInClickToContinueState && scene._isClickToContinueActive &&
-        scene.ClickToContinueTextWidget?.IsVisible == true;
+        scene.ClickToContinueTextWidget.IsVisible;
 
     private bool SupportsClick(Widget widget)
     {
@@ -227,7 +227,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             throw new UiAutomationException("unsupported_action", "This concrete native control does not support that action in this scope.");
         var current = Read(scoped ? layer : null);
         if (current.Truncated || !current.ScopeComplete || !current.Widgets.Any(w =>
-            ReferenceEquals(w.Native, widget) && ReferenceEquals(w.NotificationScene, target.NotificationScene) &&
+            ReferenceEquals(w.Native, widget) &&
             w.Visible && w.Enabled && w.HitTestable && !w.Redacted &&
             (!w.ContentTruncated || action == "click" || action == "toggle")))
             throw new UiAutomationException("not_interactable", "Native hit test no longer reaches this control.");
