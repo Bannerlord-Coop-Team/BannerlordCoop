@@ -97,8 +97,10 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void HostChangeOvertakesNpcKnockout_NewHostReplaysTheHitAndCorrectsTheRoster()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HostChangeOvertakesNpcKnockout_NewHostReplaysTheHitAndCorrectsTheRoster(bool hasAttacker)
     {
         using var fixture = new MissionEngineFixture();
         var successor = Clients.First();
@@ -141,7 +143,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             sent.Clear();
 
             // The old host's mission messages stay in order, but arrive after the campaign update.
-            broker.Publish(this, CreateDamage("host", 1, riderId, attackerId, attacker.Index, 60, isKnockout: true));
+            broker.Publish(this, CreateDamage("host", 1, riderId,
+                hasAttacker ? attackerId : Guid.Empty, hasAttacker ? attacker.Index : -1, 60, isKnockout: true));
             broker.Publish(this, new NetworkTournamentAgentKnockedOut(
                 "session", "match", 1, "host", 1, riderId, "host", 1));
 
@@ -608,7 +611,12 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             sequence,
             victimId,
             attackerId,
-            new Blow(attackerIndex) { InflictedDamage = damage, DamageType = DamageTypes.Cut },
+            new Blow(attackerIndex)
+            {
+                InflictedDamage = damage,
+                DamageType = attackerId == Guid.Empty ? DamageTypes.Blunt : DamageTypes.Cut,
+                IsFallDamage = attackerId == Guid.Empty
+            },
             default,
             isKnockout);
 

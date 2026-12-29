@@ -632,26 +632,33 @@ public class CoopTournamentController : CoopMissionController
         {
             attacker = info.Agent;
             authority = info.CurrentAuthority;
-        }
-        else
-        {
-            // The attacker can go down here while its own knockout blow is in flight.
-            if (message.IsKnockout != true || FindManifestAgent(message.AttackerAgentId) is not { } spawn)
-                return false;
-            authority = spawn.ControllerId;
-            registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
+            return true;
         }
 
-        // The campaign snapshot can overtake a knockout on the mission connection.
-        // The first transfer after the hit tells us who controlled the attacker then.
-        if (message.IsKnockout != true) return true;
-        foreach (var transfer in hostTransfers)
-        {
-            if (transfer.AgentId != message.AttackerAgentId || transfer.Revision <= message.Revision) continue;
-            authority = transfer.PreviousHost;
-            break;
-        }
+        // The attacker can go down here while its own knockout blow is in flight.
+        if (message.IsKnockout != true || FindManifestAgent(message.AttackerAgentId) is not { } spawn)
+            return false;
+        authority = spawn.ControllerId;
+        registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
         return true;
+    }
+
+    private bool IsValidDamageOrigin(NetworkApplyTournamentDamage message, string victimAuthority, string attackerAuthority)
+    {
+        // The campaign snapshot can overtake a knockout on the mission connection.
+        // The first transfer after the hit identifies its sender, including the victim's owner for a fall.
+        if (message.IsKnockout == true)
+        {
+            Guid sourceId = message.AttackerAgentId == Guid.Empty ? message.VictimAgentId : message.AttackerAgentId;
+            foreach (var transfer in hostTransfers)
+            {
+                if (transfer.AgentId == sourceId && transfer.Revision > message.Revision)
+                    return transfer.PreviousHost == message.OriginControllerId;
+            }
+        }
+
+        return TournamentDamageAuthority.IsValidOrigin(
+            message.OriginControllerId, victimAuthority, message.AttackerAgentId, attackerAuthority);
     }
 
     private void ApplyTournamentDamage(NetworkApplyTournamentDamage message)
@@ -665,11 +672,7 @@ public class CoopTournamentController : CoopMissionController
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(message.VictimAgentId, out var victimInfo)) return;
         if (!TryResolveDamageAttacker(message, out Agent attacker, out string authority)) return;
-        if (!TournamentDamageAuthority.IsValidOrigin(
-                message.OriginControllerId,
-                victimInfo.CurrentAuthority,
-                message.AttackerAgentId,
-                authority)) return;
+        if (!IsValidDamageOrigin(message, victimInfo.CurrentAuthority, authority)) return;
 
         Agent victim = victimInfo.Agent;
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
@@ -1056,11 +1059,7 @@ public class CoopTournamentController : CoopMissionController
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(message.VictimAgentId, out var victimInfo)) return true;
         if (!TryResolveDamageAttacker(message, out _, out string authority)) return true;
-        if (!TournamentDamageAuthority.IsValidOrigin(
-                message.OriginControllerId,
-                victimInfo.CurrentAuthority,
-                message.AttackerAgentId,
-                authority)) return false;
+        if (!IsValidDamageOrigin(message, victimInfo.CurrentAuthority, authority)) return false;
         if (!receivedDamageSequences.TryAccept(message.OriginControllerId, message.Sequence)) return false;
 
         ApplyTournamentDamage(message);
