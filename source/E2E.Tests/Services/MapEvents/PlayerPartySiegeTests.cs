@@ -146,8 +146,11 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         {
             var leader = Server.GetRegisteredObject<PartyBase>(besiegerId);
             var town = Server.GetRegisteredObject<Settlement>(siege.SettlementId);
+            EnsureEncounterModel();
+            Server.GetRegisteredObject<PartyBase>(reliefId).MobileParty.Position = town.GatePosition;
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(leader, town.Party);
-        }, MapEventDisabledMethods
+        }, MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
+            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
             .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
             .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties))));
 
@@ -164,7 +167,9 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         var join = Assert.Single(relief.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
         Assert.Equal(BattleSideEnum.Defender, join.Side);
         Assert.Empty(relief.NetworkSentMessages.GetMessages<NetworkRequestSiegeAssault>());
-        var methods = MapEventDisabledMethods.Append(AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_encounter_on_init))).ToArray();
+        var methods = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
+            .Append(AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_encounter_on_init))).ToArray();
         Server.Call(() => Server.SimulateMessage(relief.NetPeer, join), methods);
         relief.Call(() =>
         {

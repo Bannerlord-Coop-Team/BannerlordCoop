@@ -1672,6 +1672,7 @@ internal static class BattleDebugCommands
             var relief = mission?.GetMissionBehavior<SiegeReliefDeployment>();
             if (relief == null) return Failed("No active walls assault.");
 
+            var markers = relief.AttackerMarkers(out _);
             var gate = mission.Scene.FindEntityWithTag("outer_gate")?.GetGlobalFrame().origin;
             var attackers = mission.Agents
                 .Where(agent => agent.IsActive() && agent.IsHuman && agent.Team?.Side == BattleSideEnum.Attacker)
@@ -1689,6 +1690,7 @@ internal static class BattleDebugCommands
                     valid,
                     outside = valid && SiegeReliefDeployment.IsExterior(group),
                     gateDistance = gate?.AsVec2.Distance(position.AsVec2),
+                    nearestMarker = markers.Count == 0 ? (float?)null : markers.Min(point => point.Distance(position.AsVec2)),
                     nearestAttacker = attackers.Length == 0 ? (float?)null : attackers.Min(point => point.Distance(position.AsVec2))
                 };
             }
@@ -1705,7 +1707,16 @@ internal static class BattleDebugCommands
             {
                 relief.EnterOutside,
                 mission.IsDeploymentFinished,
-                players
+                markerCount = markers.Count,
+                players,
+                troops = relief.TroopSpawns.GroupBy(spawn => spawn.PartyId).Select(group => new
+                {
+                    party = group.Key,
+                    count = group.Count(),
+                    outside = group.Count(spawn => SiegeReliefDeployment.TryGetFace(mission, spawn.Position, out int face)
+                        && SiegeReliefDeployment.IsExterior(face)),
+                    last = Describe(group.Last().Position)
+                })
             }));
         }
     }

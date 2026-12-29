@@ -16,12 +16,15 @@ public sealed class SiegeReliefDeployment : MissionLogic
     private readonly Dictionary<BattleSideEnum, Queue<Vec3>> positions = new();
     private readonly Dictionary<Agent, Vec3> deployment = new();
     private readonly Dictionary<Agent, Vec3> playerSpawns = new();
+    private readonly List<(string PartyId, Vec3 Position)> troopSpawns = new();
     private Vec2 direction;
 
     private readonly string mapEventId;
 
     public bool EnterOutside { get; }
     public IReadOnlyDictionary<Agent, Vec3> PlayerSpawns => playerSpawns;
+
+    public IReadOnlyList<(string PartyId, Vec3 Position)> TroopSpawns => troopSpawns;
 
     public SiegeReliefDeployment(string mapEventId, bool enterOutside)
     {
@@ -43,13 +46,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
     {
         if (positions.ContainsKey(side)) return true;
 
-        var markers = new List<Vec2>();
-        for (int i = 0; i < (int)FormationClass.NumberOfAllFormations; i++)
-        {
-            string tag = "attacker_" + ((FormationClass)i).GetName().ToLowerInvariant();
-            AddMarker(tag);
-            AddMarker(tag + "_reinforcement");
-        }
+        var markers = AttackerMarkers(out direction);
         if (markers.Count == 0) return false;
 
         var enemies = pendingAttackers.Concat(Mission.Agents
@@ -71,13 +68,27 @@ public sealed class SiegeReliefDeployment : MissionLogic
             position.z = Mission.Scene.GetGroundHeightAtPosition(position);
             return TryGetFace(Mission, position, out int group) && IsExterior(group) ? position : (Vec3?)null;
         }
+    }
+
+    public IReadOnlyList<Vec2> AttackerMarkers(out Vec2 forward)
+    {
+        var facing = Vec2.Forward;
+        var markers = new List<Vec2>();
+        for (int i = 0; i < (int)FormationClass.NumberOfAllFormations; i++)
+        {
+            string tag = "attacker_" + ((FormationClass)i).GetName().ToLowerInvariant();
+            AddMarker(tag);
+            AddMarker(tag + "_reinforcement");
+        }
+        forward = facing;
+        return markers;
 
         void AddMarker(string tag)
         {
             var entity = Mission.Scene.FindEntityWithTag(tag);
             if (entity == null) return;
             var frame = entity.GetGlobalFrame();
-            if (markers.Count == 0) direction = frame.rotation.f.AsVec2.Normalized();
+            if (markers.Count == 0) facing = frame.rotation.f.AsVec2.Normalized();
             markers.Add(frame.origin.AsVec2);
         }
     }
@@ -150,8 +161,13 @@ public sealed class SiegeReliefDeployment : MissionLogic
     internal void Record(Agent agent, AgentBuildData data)
     {
         if (agent?.Origin is not CoopAgentOrigin origin) return;
-        if (agent.Character == origin.Party?.LeaderHero?.CharacterObject && origin.Party.IsPlayerParty())
-            playerSpawns[agent] = agent.Position;
+        if (origin.Party?.IsPlayerParty() == true)
+        {
+            if (agent.Character == origin.Party.LeaderHero?.CharacterObject)
+                playerSpawns[agent] = agent.Position;
+            else if (agent.IsHuman)
+                troopSpawns.Add((origin.MapEventPartyId, agent.Position));
+        }
 
         if (!Mission.IsDeploymentFinished && NeedsExterior(origin) && data.AgentInitialPosition.HasValue)
             deployment[agent] = data.AgentInitialPosition.Value;

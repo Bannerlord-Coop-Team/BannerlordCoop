@@ -112,7 +112,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         new Dictionary<string, Dictionary<int, int>>();
     private readonly Dictionary<string, Dictionary<string, string>> hideoutPartyReserves = new();
     private readonly Dictionary<string, Dictionary<PartyBase, Dictionary<string, Queue<float>>>> retainedHealth = new();
-    private readonly Dictionary<string, HashSet<PartyBase>> exteriorParties = new();
+    private readonly Dictionary<string, HashSet<PartyBase>> initialSiegeParties = new();
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
@@ -129,20 +129,26 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     {
         if (mapEvent == null) return;
 
-        // Record the party, not its current controller. After a disconnect another peer fields its waves.
+        // A party added between a mission start and a host change can be supplied before its
+        // own start request. Only the original parties can use native deployment.
         if (mapEvent.IsSiegeAssault && objectManager.TryGetId(mapEvent, out var siegeId))
         {
             lock (gate)
             {
-                if (!isLateJoin || !exteriorParties.TryGetValue(siegeId, out var exterior))
-                    exteriorParties[siegeId] = exterior = new HashSet<PartyBase>();
-                if (isLateJoin) exterior.Add(initiatingParty.Party);
-                foreach (var defender in mapEvent.DefenderSide.Parties)
+                if (!isLateJoin || !initialSiegeParties.TryGetValue(siegeId, out var initial))
                 {
-                    var mobile = defender.Party.MobileParty;
-                    if (mobile != null && !mobile.IsGarrison && !mobile.IsMilitia && mobile.CurrentSettlement == null)
-                        exterior.Add(defender.Party);
+                    initial = new HashSet<PartyBase>(mapEvent.AttackerSide.Parties.Select(entry => entry.Party));
+                    foreach (var defender in mapEvent.DefenderSide.Parties)
+                    {
+                        var mobile = defender.Party.MobileParty;
+                        if (mobile == null || mobile.IsGarrison || mobile.IsMilitia || mobile.CurrentSettlement != null)
+                            initial.Add(defender.Party);
+                    }
+                    initialSiegeParties[siegeId] = initial;
                 }
+
+                // A returning player can still be registered inside the town.
+                if (isLateJoin) initial.Remove(initiatingParty.Party);
             }
         }
 
@@ -223,8 +229,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
             bool outside;
             lock (gate)
-                outside = exteriorParties.TryGetValue(mapEventId, out var exterior) &&
-                    (exterior.Contains(party.Party) || exterior.Contains(party.Party.MobileParty?.AttachedTo?.Party));
+                outside = initialSiegeParties.TryGetValue(mapEventId, out var initial) &&
+                    (!initial.Contains(party.Party) ||
+                        (party.Party.MobileParty?.AttachedTo is { } leader && !initial.Contains(leader.Party)));
 
             var reserve = new PartyReserve(
                 partyId,
@@ -331,7 +338,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
             ambushSupplyOrders.Remove(mapEventId);
-            exteriorParties.Remove(mapEventId);
+            initialSiegeParties.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);

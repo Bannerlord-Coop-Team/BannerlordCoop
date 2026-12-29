@@ -529,7 +529,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         lock (gate)
         {
             var party = parties.Find(p => p.PartyId == partyId);
-            if (party == null) return 0;
+            if (party == null || !CanSupply(party)) return 0;
 
             var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
                 isUnavailable, activeRosterSeeds, nativeSeeds);
@@ -760,7 +760,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         int nextOrder = int.MaxValue;
         foreach (var party in parties)
         {
-            if (party.Supplied >= party.Entries.Length) continue;
+            if (party.Supplied >= party.Entries.Length || !CanSupply(party)) continue;
             if (!usesSupplyOrder) return party;
 
             int supplyOrder = party.Entries[party.Supplied].SupplyOrder;
@@ -797,7 +797,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             foreach (var party in parties)
             {
                 if (party.PartyId != partyId) continue;
-                if (party.Supplied >= party.Entries.Length) return null;
+                if (party.Supplied >= party.Entries.Length || !CanSupply(party)) return null;
 
                 var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 party.Supplied++;
@@ -894,14 +894,17 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
 
+    // A migrated reserve can be the first relief force this peer owns. Leave the pointer
+    // untouched until we have a frame. Returning null from SpawnAgent crashes SpawnTroop.
+    private bool CanSupply(PartyState state)
+    {
+        if (!state.DeployOutside || Mission.Current?.IsDeploymentFinished != true) return true;
+        var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
+        return relief == null || relief.TryPrepare(Side, Array.Empty<Vec2>());
+    }
+
     private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, PartyState state)
     {
-        // A migrated reserve can be the first relief force this peer owns. A null origin is
-        // handled by the supplier. Returning null from Mission.SpawnAgent would crash SpawnTroop.
-        if (state.DeployOutside && Mission.Current?.IsDeploymentFinished == true &&
-            Mission.Current.GetMissionBehavior<SiegeReliefDeployment>()?.TryPrepare(Side, Array.Empty<Vec2>()) == false)
-            return null;
-
         string partyId = state.PartyId;
         if (!TryResolveCharacter(entry, out var character))
         {
