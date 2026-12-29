@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
@@ -65,15 +66,22 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         var conversation = Campaign.Current.ConversationManager;
         if (conversation?.IsConversationInProgress != true) return;
 
-        // RemoveRelatedLines drops sentences without updating the indices held by the open dialogue.
-        bool BelongsToQuest(int index) => index >= 0 && index < conversation._sentences.Count &&
-            conversation._sentences[index].RelatedObject == quest;
+        ConversationSentence LineAt(int index) => index >= 0 && index < conversation._sentences.Count
+            ? conversation._sentences[index] : null;
+
+        bool IsQuestReply(ConversationSentenceOption option)
+        {
+            var line = LineAt(option.SentenceNo);
+            if (line?.InputToken != conversation.ActiveToken || line.Id != option.Id) return false;
+
+            // Vanilla adds the question, but the giver's quest supplies the answer.
+            return line.RelatedObject == quest ||
+                (line.Id == "hero_task_given" && conversation.OneToOneConversationHero == quest.QuestGiver);
+        }
 
         // Keep a hand-in's final line. A branch may only advance the dialogue, so protect fresh options too.
-        if ((BelongsToQuest(conversation._currentSentence) && !dialogueRequests.Contains(quest)) ||
-            conversation.CurOptions?.Any(option => BelongsToQuest(option.SentenceNo) &&
-                conversation._sentences[option.SentenceNo].InputToken == conversation.ActiveToken &&
-                conversation._sentences[option.SentenceNo].Id == option.Id) == true)
+        if ((LineAt(conversation._currentSentence)?.RelatedObject == quest && !dialogueRequests.Contains(quest)) ||
+            conversation.CurOptions?.Any(IsQuestReply) == true)
             conversation.EndConversation();
     }
 
