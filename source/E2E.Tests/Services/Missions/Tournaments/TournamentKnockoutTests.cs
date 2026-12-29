@@ -3,10 +3,12 @@ using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
+using GameInterface.Services.Tournaments.Messages;
 using Missions;
 using Missions.Agents.Patches;
 using Missions.Messages;
@@ -92,6 +94,65 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.Equal(!knockout, registry.TryGetAgentInfo(riderId, out _));
             Assert.True(registry.TryGetAgentInfo(mountId, out var horse));
             Assert.True(horse.Agent.IsActive());
+        });
+    }
+
+    [Fact]
+    public void HostChangeOvertakesNpcKnockout_NewHostReplaysTheHitAndCorrectsTheRoster()
+    {
+        using var fixture = new MissionEngineFixture();
+        var successor = Clients.First();
+        SetControllerId(successor, "successor");
+
+        successor.Call(() =>
+        {
+            var mock = CreateConnectedMission(fixture, successor, "mission");
+            mock.Shell._listeners = new List<IMissionListener>();
+            var controller = successor.Resolve<CoopTournamentController>();
+            controller.Mission = mock.Shell;
+            Guid attackerId = Guid.NewGuid();
+            Guid riderId = Guid.NewGuid();
+            Guid mountId = Guid.NewGuid();
+            var manifest = CreateManifest(attackerId, riderId, mountId, victimControllerId: "host");
+            var snapshot = CreateLiveMatchSnapshot(null, "host", "successor");
+            var behavior = Configure(controller, manifest, snapshot);
+            SetField(behavior, "snapshot", snapshot);
+            var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+            SetField(controller, "fightController", fight);
+            StageRuntimeStatePublisher(mock, controller);
+            var registry = successor.Resolve<INetworkAgentRegistry>();
+            var attacker = mock.SpawnAgent(
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
+            var (rider, _) = SpawnMountedFighter(mock, registry, "host", riderId, mountId);
+
+            var sessions = new TournamentSessionRegistry();
+            Assert.True(sessions.ApplySnapshot(snapshot));
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(manifest, "host", out _));
+            Assert.Equal(TournamentMutationStatus.Applied,
+                sessions.TryLeaveActive("session", 1, "host", 0, null, out var migrated, out _));
+            var broker = successor.Resolve<IMessageBroker>();
+            broker.Publish(this, new TournamentSessionUpdated(migrated));
+            var sent = successor.Resolve<MockBattleNetwork>().NetworkSentMessages;
+            Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
+            Assert.Equal("successor", attackerInfo.CurrentAuthority);
+            var initial = Assert.Single(sent.GetMessages<NetworkTournamentRuntimeState>());
+            Assert.Single(initial.Agents, agent => agent.AgentId == riderId);
+            sent.Clear();
+
+            // The old host's mission messages stay in order, but arrive after the campaign update.
+            broker.Publish(this, CreateDamage("host", 1, riderId, attackerId, attacker.Index, 60, isKnockout: true));
+            broker.Publish(this, new NetworkTournamentAgentKnockedOut(
+                "session", "match", 1, "host", 1, riderId, "host", 1));
+
+            Assert.False(rider.IsActive());
+            Assert.False(registry.TryGetAgentInfo(riderId, out _));
+            var knockout = Assert.Single(sent.GetMessages<NetworkTournamentAgentKnockedOut>());
+            Assert.Equal("successor", knockout.OriginControllerId);
+            Assert.Equal("host", knockout.DamageOriginControllerId);
+            var corrected = Assert.Single(sent.GetMessages<NetworkTournamentRuntimeState>());
+            Assert.DoesNotContain(corrected.Agents, agent => agent.AgentId == riderId);
+            Assert.Single(corrected.Agents, agent => agent.AgentId == mountId);
         });
     }
 
@@ -537,7 +598,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid victimId,
         Guid attackerId,
         int attackerIndex,
-        int damage) =>
+        int damage,
+        bool? isKnockout = null) =>
         new(
             "session",
             "match",
@@ -547,10 +609,11 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             victimId,
             attackerId,
             new Blow(attackerIndex) { InflictedDamage = damage, DamageType = DamageTypes.Cut },
-            default);
+            default,
+            isKnockout);
 
-    // CreateManifest's two slots as a human attacker and an NPC victim, each on a team of one.
-    private static TournamentSessionSnapshot CreateLiveMatchSnapshot(string attackerControllerId)
+    private static TournamentSessionSnapshot CreateLiveMatchSnapshot(
+        string? attackerControllerId, params string[] spectators)
     {
         var teams = new[]
         {
@@ -562,15 +625,17 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new[]
             {
                 new TournamentContestantData(
-                    "attacker", "character", 1, attackerControllerId, "Attacker", true, false, false, null),
+                    "attacker", "character", 1, attackerControllerId, "Attacker",
+                    attackerControllerId != null, false, false, null),
                 new TournamentContestantData("victim", "character", 2, null, "Victim", false, false, false, null)
             },
-            new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
+            new[] { new TournamentRoundData("round", 0, 0, new[] { match }) }, spectators);
     }
 
     private static TournamentSessionSnapshot CreateSnapshot(
         TournamentContestantData[] contestants = null,
-        TournamentRoundData[] rounds = null) =>
+        TournamentRoundData[] rounds = null,
+        params string[] spectators) =>
         new(
             "session",
             "mission",
@@ -582,9 +647,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             1,
             "match",
             "host",
-            Array.Empty<string>(),
+            spectators.Where(id => id != "host").ToArray(),
             contestants ?? Array.Empty<TournamentContestantData>(),
-            Array.Empty<string>(),
+            spectators,
             Array.Empty<TournamentPlayerChoiceData>(),
             rounds ?? Array.Empty<TournamentRoundData>(),
             0,

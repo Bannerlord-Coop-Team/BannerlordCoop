@@ -66,6 +66,7 @@ public class CoopTournamentController : CoopMissionController
     private bool missionReadyForManifest;
     private bool leaveRequested;
     private long leaveRequestRevision = -1;
+    private readonly List<(Guid AgentId, long Revision, string PreviousHost)> hostTransfers = new();
     private readonly TournamentMessageSequenceLedger receivedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger appliedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger receivedKnockoutSequences = new();
@@ -303,6 +304,7 @@ public class CoopTournamentController : CoopMissionController
         pendingManifest = null;
         pendingApplyManifest = null;
         pendingResult = null;
+        hostTransfers.Clear();
         receivedDamageSequences.Clear();
         appliedDamageSequences.Clear();
         receivedKnockoutSequences.Clear();
@@ -630,14 +632,25 @@ public class CoopTournamentController : CoopMissionController
         {
             attacker = info.Agent;
             authority = info.CurrentAuthority;
-            return true;
+        }
+        else
+        {
+            // The attacker can go down here while its own knockout blow is in flight.
+            if (message.IsKnockout != true || FindManifestAgent(message.AttackerAgentId) is not { } spawn)
+                return false;
+            authority = spawn.ControllerId;
+            registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
         }
 
-        // The attacker can go down here while its own knockout blow is in flight.
-        if (message.IsKnockout != true || FindManifestAgent(message.AttackerAgentId) is not { } spawn)
-            return false;
-        authority = spawn.ControllerId;
-        registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
+        // The campaign snapshot can overtake a knockout on the mission connection.
+        // The first transfer after the hit tells us who controlled the attacker then.
+        if (message.IsKnockout != true) return true;
+        foreach (var transfer in hostTransfers)
+        {
+            if (transfer.AgentId != message.AttackerAgentId || transfer.Revision <= message.Revision) continue;
+            authority = transfer.PreviousHost;
+            break;
+        }
         return true;
     }
 
@@ -2033,8 +2046,8 @@ public class CoopTournamentController : CoopMissionController
         {
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
             if (data.MountAgentId != Guid.Empty)
-                TransferHostAgent(data.MountAgentId);
-            TransferHostAgent(data.AgentId);
+                TransferHostAgent(data.MountAgentId, previousHost);
+            TransferHostAgent(data.AgentId, previousHost);
         }
     }
 
@@ -2049,8 +2062,9 @@ public class CoopTournamentController : CoopMissionController
             contestant.IsReplaced;
     }
 
-    private void TransferHostAgent(Guid agentId)
+    private void TransferHostAgent(Guid agentId, string previousHost)
     {
+        hostTransfers.Add((agentId, snapshot.Revision, previousHost));
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(agentId, out var info)) return;
         if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
@@ -2283,6 +2297,7 @@ public class CoopTournamentController : CoopMissionController
         pendingLocalDamage.Clear();
         guardedHitWindow.Reset();
         pendingTournamentPackets.Clear();
+        hostTransfers.Clear();
         receivedDamageSequences.Clear();
         appliedDamageSequences.Clear();
         pendingApplyManifest = null;
