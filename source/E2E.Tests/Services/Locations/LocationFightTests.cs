@@ -1,5 +1,6 @@
 ﻿using Common.Network;
 using Coop.Api.Messaging;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Players;
 using Missions.Messages;
 using Xunit.Abstractions;
@@ -9,6 +10,9 @@ namespace E2E.Tests.Services.Locations;
 /// <summary>Exercise fight admission, catch-up and release on the same network as location elections.</summary>
 public class LocationFightTests : LocationHostTestEnvironment
 {
+    // MessageBroker holds subscribers weakly, so a bare lambda can be collected mid-test.
+    private readonly List<Delegate> handlers = new();
+
     public LocationFightTests(ITestOutputHelper output) : base(output, numClients: 3) { }
 
     [Fact]
@@ -24,7 +28,7 @@ public class LocationFightTests : LocationHostTestEnvironment
             var inbox = received[i] = new List<NetworkLocationFight>();
             string controllerId = ids[i];
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
-            client.Call(() => client.Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => inbox.Add(p.What)));
+            Record(client, inbox);
         }
 
         MakeLocationMissionReady(clients[0], instance);
@@ -76,8 +80,8 @@ public class LocationFightTests : LocationHostTestEnvironment
             string id = new[] { "A", "B", "C" }[i];
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
         }
-        clients[0].Call(() => clients[0].Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => requests.Add(p.What)));
-        clients[1].Call(() => clients[1].Resolve<IMessageBroker>().Subscribe<NetworkLocationFightRoster>(p => snapshots.Add(p.What)));
+        Record(clients[0], requests);
+        Record(clients[1], snapshots);
 
         void Populate(int host, Guid first, Guid second)
         {
@@ -121,5 +125,12 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(0f, Assert.Single(updated.Results, f => f.AgentId == freshFirst).Health);
         Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
         Assert.Equal(2, updated.Results.Length);
+    }
+
+    private void Record<T>(EnvironmentInstance client, List<T> inbox) where T : IMessage
+    {
+        Action<MessagePayload<T>> handler = payload => inbox.Add(payload.What);
+        handlers.Add(handler);
+        client.Call(() => client.Resolve<IMessageBroker>().Subscribe(handler));
     }
 }
