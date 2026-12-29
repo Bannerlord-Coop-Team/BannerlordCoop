@@ -107,6 +107,8 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
                 && mobileCaptor.PrisonRoster.GetTroopCount(hero.CharacterObject) > 0;
             if (!includeCaptivity && (captor?.IsSettlement == true || mobileCaptor?.IsActive == true || parkedCaptor))
             {
+                // A stuck battle can hold the captor even while the prisoner's party is parked.
+                RepairBattles(actions, party, leaveBattle: false);
                 return SendResult(player, hero, actions);
             }
 
@@ -171,6 +173,33 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
                     : null);
         }
 
+        RepairBattles(actions, party, leaveBattle: true);
+
+        // Registered only while War Sails is on
+        if (raftFleetInterface != null)
+        {
+            TryStep(actions, "put ashore", () =>
+                raftFleetInterface.PutAshore(party)
+                    ? $"Put the party ashore at {Format(party.Position)}, it stood on land but was still on a raft or marked at sea."
+                    : null);
+        }
+
+        // Last, so a party the exits above just freed is checked at its final spot.
+        TryStep(actions, "map position repair", () =>
+            partyNavigationRepair.TryRepair(party, out var previousPosition)
+                ? $"Moved the party from {Format(previousPosition)}, a map spot it could not move from, to {Format(party.Position)}."
+                : null);
+
+        if (actions.Count == 0)
+        {
+            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
+        }
+
+        return SendResult(player, hero, actions);
+    }
+
+    private void RepairBattles(List<string> actions, MobileParty party, bool leaveBattle)
+    {
         // Nothing ends a battle again once it ended, so parties it kept linked never move. Release them
         // all, lords and garrisons too, since they can block a town for everyone.
         TryStep(actions, "ended battle release", () =>
@@ -201,7 +230,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
             return lines.Count == 0 ? null : string.Join(" ", lines);
         });
 
-        if (party.Party?.MapEvent != null)
+        if (leaveBattle && party.Party?.MapEvent != null)
         {
             TryStep(actions, "map event removal", () =>
             {
@@ -222,28 +251,6 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
                 ? null
                 : $"Ended {resolved} battles left with no healthy troops on one side.";
         });
-
-        // Registered only while War Sails is on
-        if (raftFleetInterface != null)
-        {
-            TryStep(actions, "put ashore", () =>
-                raftFleetInterface.PutAshore(party)
-                    ? $"Put the party ashore at {Format(party.Position)}, it stood on land but was still on a raft or marked at sea."
-                    : null);
-        }
-
-        // Last, so a party the exits above just freed is checked at its final spot.
-        TryStep(actions, "map position repair", () =>
-            partyNavigationRepair.TryRepair(party, out var previousPosition)
-                ? $"Moved the party from {Format(previousPosition)}, a map spot it could not move from, to {Format(party.Position)}."
-                : null);
-
-        if (actions.Count == 0)
-        {
-            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
-        }
-
-        return SendResult(player, hero, actions);
     }
 
     private static string Format(CampaignVec2 position) =>

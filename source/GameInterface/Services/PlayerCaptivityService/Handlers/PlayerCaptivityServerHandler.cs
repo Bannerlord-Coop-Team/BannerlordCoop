@@ -30,6 +30,7 @@ using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
@@ -573,13 +574,8 @@ internal class PlayerCaptivityServerHandler : IHandler
             }
         }
 
-        // Clear the captivity. Removing the hero from the captor's prison roster clears
-        // PartyBelongedToAsPrisoner via the engine hook; do this regardless of whether the captor is still
-        // active, since a captor defeated in battle may already be inactive. If the roster no longer holds
-        // the hero, null it directly so the cleared state still auto-syncs to the owning client.
-        if (captorParty != null)
+        foreach (var prisonRoster in GetPrisonRosters(captorParty, playerHero))
         {
-            var prisonRoster = captorParty.PrisonRoster;
             int prisonerIndex = prisonRoster.FindIndexOfTroop(playerHero.CharacterObject);
             // Apply the authoritative cleanup without letting the roster patches publish a conditional
             // mutation. The explicit identity-keyed tombstone below must be sent even when this element
@@ -638,8 +634,8 @@ internal class PlayerCaptivityServerHandler : IHandler
             StringHelpers.SetCharacterProperties("PRISONER", playerHero.CharacterObject, null, false);
             MBInformationManager.AddQuickInformation(new TextObject("{=xPuSASof}{FACILITATOR.NAME} paid a ransom and freed {PRISONER.NAME} from captivity."));
         }
-        if (captorParty != null)
-            CampaignEventDispatcher.Instance.OnHeroPrisonerReleased(playerHero, captorParty, capturerFaction, detail, true);
+
+        CampaignEventDispatcher.Instance.OnHeroPrisonerReleased(playerHero, captorParty, capturerFaction, detail, true);
 
         if (playerHero.IsAlive)
         {
@@ -669,13 +665,25 @@ internal class PlayerCaptivityServerHandler : IHandler
                 SkillLevelingManager.OnMainHeroReleasedFromCaptivity(PlayerCaptivity.CaptivityStartTime.ElapsedHoursUntilNow);
             }
 
-            SyncReleasePosition(playerParty, releasePosition);
+            // AutoSync can't broadcast a captor change when the reference was already null.
+            SyncReleasePosition(playerParty, releasePosition, captorParty == null ? playerHero : null);
 
             // The visibility handler keeps offline/loading owners parked and rebuilds the map figure only
             // after campaign synchronization has completed.
             playerParty.Party.SetVisualAsDirty();
             messageBroker.Publish(this, new PlayerPartyReleasedFromCaptivity(playerParty));
         }
+    }
+
+    private static IEnumerable<TroopRoster> GetPrisonRosters(PartyBase captor, Hero prisoner)
+    {
+        if (captor != null)
+            return new[] { captor.PrisonRoster };
+
+        // Only a lost captor reference needs a search. A defeated party may already be inactive.
+        return MobileParty.All.Select(party => party?.Party?.PrisonRoster)
+            .Concat(Settlement.All.Select(settlement => settlement?.Party?.PrisonRoster))
+            .Where(roster => roster?.Contains(prisoner.CharacterObject) == true);
     }
 
     private CampaignVec2 GetReleasePosition(PartyBase captorParty, CampaignVec2 fallbackPosition)
@@ -692,11 +700,15 @@ internal class PlayerCaptivityServerHandler : IHandler
         return captorParty.Position;
     }
 
-    private void SyncReleasePosition(MobileParty playerParty, CampaignVec2 releasePosition)
+    private void SyncReleasePosition(MobileParty playerParty, CampaignVec2 releasePosition, Hero prisonerWithoutCaptor)
     {
         if (!objectManager.TryGetIdWithLogging(playerParty, out string playerPartyId)) return;
 
-        network.SendAll(new NetworkPlayerCaptivityReleasePositionSet(playerPartyId, releasePosition));
+        string heroId = null;
+        if (prisonerWithoutCaptor != null)
+            objectManager.TryGetIdWithLogging(prisonerWithoutCaptor, out heroId);
+
+        network.SendAll(new NetworkPlayerCaptivityReleasePositionSet(playerPartyId, releasePosition, heroId));
     }
 
     /// <summary>

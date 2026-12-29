@@ -293,14 +293,24 @@ internal class PlayerCaptivityClientHandler : IHandler
 
         var playerPartyId = payload.What.PlayerPartyId;
         var releasePosition = payload.What.ReleasePosition;
+        var heroId = payload.What.PrisonerWithoutCaptorId;
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(playerPartyId, out var playerParty))
-                return;
-
             using (new AllowedThread())
             {
+                if (heroId != null && objectManager.TryGetObjectWithLogging<Hero>(heroId, out var hero))
+                {
+                    // The old captor or its roster entry can survive only on this client.
+                    var roster = hero.PartyBelongedToAsPrisoner?.PrisonRoster;
+                    var count = roster?.GetTroopCount(hero.CharacterObject) ?? 0;
+                    if (count > 0) roster.RemoveTroop(hero.CharacterObject, count);
+                    hero.PartyBelongedToAsPrisoner = null;
+                }
+
+                if (!objectManager.TryGetObjectWithLogging<MobileParty>(playerPartyId, out var playerParty))
+                    return;
+
                 playerParty.Position = releasePosition;
                 playerParty.SetMoveModeHold();
                 playerParty.ResetNavigationToHold();

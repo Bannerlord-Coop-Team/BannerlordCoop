@@ -196,10 +196,12 @@ public class StalledMapEventTests : MapEventTestBase
     }
 
     [Fact]
-    public void StalledBattle_IsEndedByUnstuckWhileCampaignTimeIsStopped()
+    public void CaptiveUnstuck_ReleasesCaptorFromEndedBattleAndResolvesStalledBattleWhileTimeIsStopped()
     {
         var context = CreateStalledMapEvent();
-        CreatePlayerHeroParty("unstuck-player");
+        var ended = CreateServerMapEvent();
+        var (heroId, _) = CreatePlayerHeroParty("unstuck-player");
+        StartCaptivity(heroId, ended.AttackerPartyId);
         string[] result = null;
 
         Server.Call(() =>
@@ -207,8 +209,20 @@ public class StalledMapEventTests : MapEventTestBase
             Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("unstuck-player", out var player));
             var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
 
+            var captor = Server.GetRegisteredObject<MobileParty>(ended.AttackerPartyId);
+            var hero = Server.GetRegisteredObject<Hero>(heroId);
+            using (new AllowedThread())
+            {
+                hero._heroState = Hero.CharacterStates.Prisoner;
+                captor.IsActive = true;
+                captor.MapEvent._state = MapEventState.WaitingRemoval;
+            }
+
             result = Server.Resolve<IServerPlayerUnstuck>().Apply(player, includeCaptivity: false);
 
+            Assert.True(hero.IsPrisoner);
+            Assert.Same(captor.Party, hero.PartyBelongedToAsPrisoner);
+            Assert.Null(captor.MapEvent);
             Assert.Equal(BattleState.AttackerVictory, mapEvent.BattleState);
         }, MapEventDisabledMethods);
 

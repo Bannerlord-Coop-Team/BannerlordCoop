@@ -379,9 +379,13 @@ public class UnstuckCommandTests : MapEventTestBase
         TestEnvironment.ConnectRegisteredPlayer(Client, "unstuck-requester");
         var captorId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         DefeatPlayerPartyInBattle(heroId, partyId, captorId);
+        TestEnvironment.FlushCoalescer();
         AssertCaptivity(Server, heroId, captorId);
+        var releases = new List<Hero>();
         Server.Call(() =>
         {
+            CampaignEvents.HeroPrisonerReleased.AddNonSerializedListener(this,
+                (hero, _, _, _, _) => releases.Add(hero));
             using (new AllowedThread())
             {
                 Server.GetRegisteredObject<MobileParty>(captorId).IsActive = false;
@@ -390,12 +394,27 @@ public class UnstuckCommandTests : MapEventTestBase
             }
         });
 
-        Server.SimulateMessage(Client.NetPeer, new NetworkRequestPlayerUnstuck(partyId, heroId));
+        try
+        {
+            AssertCaptivity(SecondClient, heroId, captorId);
+            AssertPlayerPrisonerCount(SecondClient, captorId, heroId, 1);
+            Server.SimulateMessage(Client.NetPeer, new NetworkRequestPlayerUnstuck(partyId, heroId));
+            TestEnvironment.FlushCoalescer();
+        }
+        finally
+        {
+            Server.Call(() => CampaignEvents.HeroPrisonerReleased.ClearListeners(this));
+        }
 
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
         Assert.Single(result.Actions, action => action.StartsWith("Applied captivity release"));
-        Server.Call(() => Assert.False(Server.GetRegisteredObject<Hero>(heroId).IsPrisoner));
-        AssertCaptivity(Server, heroId, null);
+        Assert.Same(Server.GetRegisteredObject<Hero>(heroId), Assert.Single(releases));
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() => Assert.False(instance.GetRegisteredObject<Hero>(heroId).IsPrisoner));
+            AssertCaptivity(instance, heroId, null);
+            AssertPlayerPrisonerCount(instance, captorId, heroId, 0);
+        }
         AssertPlayerPartyRestored(Server, heroId, partyId);
     }
 
