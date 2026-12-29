@@ -178,10 +178,14 @@ public class VillageCommonsEndingTests : MapEventTestBase
             if (captive) QuestScenario.CaptureOwner(Server, Owner, other.PartyBelongedTo, partyRegistered: false);
             using var caller = new MainHeroSubstitutionScope(other, other.PartyBelongedTo);
             Assert.Equal(!joined, fight.IsInvulnerable);
-            fight._mapEventStartTime = CampaignTime.Now - CampaignTime.Hours(5f);
+            // The bootstrap pins CampaignTime.Now to zero. ElapsedHoursUntilNow reads the map clock.
+            var now = Campaign.Current.MapTimeTracker.Now;
+            fight._mapEventStartTime = now - CampaignTime.Hours(5f);
+            Assert.Equal(5f, fight.BattleStartTime.ElapsedHoursUntilNow);
             CampaignEventDispatcher.Instance.HourlyTick();
             Assert.True(quest.IsOngoing);
-            fight._mapEventStartTime = CampaignTime.Now - CampaignTime.Hours(6f);
+            fight._mapEventStartTime = now - CampaignTime.Hours(6f);
+            Assert.Equal(6f, fight.BattleStartTime.ElapsedHoursUntilNow);
             CampaignEventDispatcher.Instance.HourlyTick();
             Assert.Equal(joined, quest.IsOngoing);
             Assert.Equal(!joined, fight.IsFinalized);
