@@ -3,14 +3,17 @@ using Common.BattleBenchmark;
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
+using Common.Network.Session;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Coop.Core.Client.Messages;
+using Coop.Core.Client.Services.Session;
 using Coop.Core.Common.Network;
 using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Core.Common.Session.Messages;
 using Coop.Core.Common;
 using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.UI;
 using LiteNetLib;
 using Serilog;
 using System;
@@ -20,6 +23,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Threading.Tasks;
 using TaleWorlds.Localization;
 
 namespace Coop.Core.Client;
@@ -43,9 +47,16 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     // A booting server answers each attempt at once, so retry sooner than after a timeout.
     private static readonly TimeSpan ServerLoadingRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ConnectionFailedRetryDelay = TimeSpan.FromSeconds(3);
+    // A failed wake and a moved server both show only as silence, so ask again before giving up.
+    private const int MaxRentedServerRequests = 3;
     private readonly IMessageBroker messageBroker;
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
+    private readonly IRentedServerLocator rentedServerLocator;
+    private readonly CancellationToken sessionToken;
+    // Set while the rental service decides where to dial; null when the entered address is dialed as it is.
+    private Guid? rentedServer;
+    private int rentedServerRequestsLeft;
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
@@ -58,6 +69,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         ICommonSerializer serializer,
         IReliableMessageBatcher<NetPeer> reliableMessageBatcher,
         CancellationTokenSource sessionCancellation,
+        IRentedServerLocator rentedServerLocator,
         // Optional so the tests that build this client directly don't need a recorder.
         IBattleBenchmarkRecorder battleBenchmark = null)
         : base(config, serializer, reliableMessageBatcher, sessionCancellation, battleBenchmark)
@@ -65,6 +77,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         this.messageBroker = messageBroker;
         this.packetManager = packetManager;
         this.messagePacketHandler = messagePacketHandler;
+        this.rentedServerLocator = rentedServerLocator;
+        sessionToken = sessionCancellation.Token;
     }
 
     public override void OnConnectionRequest(ConnectionRequest request)
@@ -144,12 +158,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             reconnectPending = false;
 
             Logger.Warning("Connection rejected by server: {Reason}", rejectCode);
-            GameThread.RunSafe(() =>
-            {
-                TextObject rejected = GetRejectMessage(rejectCode);
-                messageBroker.Publish(this, new SendPopupMessage(rejected));
-                messageBroker.Publish(this, new EndCoopMode());
-            }, context: "ConnectionRejected");
+            EndJoin(GetRejectMessage(rejectCode));
             return;
         }
 
@@ -161,6 +170,12 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             var info = WithoutReader(disconnectInfo);
             messageBroker.Publish(this, new NetworkDisconnected(info, serverReason));
         }
+        else if (rentedServer != null && rentedServerRequestsLeft == 0)
+        {
+            Logger.Warning("Rented server {ServerGuid} at {Endpoint} never answered, giving up", rentedServer, ServerEndpoint);
+            EndJoin(new TextObject("{=str_coop_connection_rented_not_answering}" +
+                "The server did not answer. It may have failed to wake up. Try joining again in a few minutes."));
+        }
         else
         {
             // During auto-connect, the client may attempt to connect before the server has finished
@@ -169,8 +184,20 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
                 ServerEndpoint, disconnectInfo.Reason, ConnectionFailedRetryDelay.TotalSeconds);
             var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
             messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
+            // Makes the retry ask again where the server is.
+            if (rentedServer != null) ServerEndpoint = null;
             ScheduleReconnect(ConnectionFailedRetryDelay);
         }
+    }
+
+    // Ends a join that never connected and tells the player why.
+    private void EndJoin(TextObject reason)
+    {
+        GameThread.RunSafe(() =>
+        {
+            messageBroker.Publish(this, new SendPopupMessage(reason));
+            messageBroker.Publish(this, new EndCoopMode());
+        }, context: nameof(EndJoin));
     }
 
     // Arms Update to reconnect once delay has passed.
@@ -226,16 +253,61 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         reconnectPending = false;
         reconnectAfter = DateTime.MinValue;
 
-        var ip = ResolveConnectAddress(Config.Address, preferIPv6: false);
-        ServerEndpoint = new IPEndPoint(ip, Config.Port);
+        bool isRentedServer = RentedServerAddress.TryGetServerGuid(Config.Address, out var serverGuid);
+        rentedServer = isRentedServer ? serverGuid : (Guid?)null;
+        rentedServerRequestsLeft = MaxRentedServerRequests;
+        ServerEndpoint = isRentedServer ? null : ResolveEnteredEndpoint();
 
         if (!HasCompatibleLiteNetLib()) return;
 
         netManager.Start(Config.BindAddressIPv4, Config.BindAddressIPv6, 0);
+
+        // Locating the server blocks, so it is left to the poller instead of the game thread.
+        if (isRentedServer) ScheduleReconnect(TimeSpan.Zero);
         StartNetworkPoller();
+        if (isRentedServer) return;
 
         Logger.Information("Attempting connection to {Endpoint}...", ServerEndpoint);
         netManager.Connect(ServerEndpoint, Config.Token);
+    }
+
+    // Points ServerEndpoint at the rented server, or at the entered address when the service doesn't know it. False ends the join.
+    private bool TryLocateRentedServer()
+    {
+        rentedServerRequestsLeft--;
+        var location = WaitWithinSession(rentedServerLocator.LocateAsync(rentedServer.Value, sessionToken));
+        if (location.Refusal != null)
+        {
+            EndJoin(location.Refusal);
+            return false;
+        }
+
+        if (location.Endpoint != null)
+        {
+            ServerEndpoint = location.Endpoint;
+            Logger.Information("Rented server {ServerGuid} is at {Endpoint}", rentedServer, ServerEndpoint);
+            return true;
+        }
+
+        rentedServer = null;
+        try
+        {
+            ServerEndpoint = WaitWithinSession(Task.Run(ResolveEnteredEndpoint));
+            return true;
+        }
+        catch (Exception ex) when (ex is SocketException || ex is InvalidOperationException)
+        {
+            Logger.Warning(ex, "Could not resolve {Address}", Config.Address);
+            EndJoin(CoopMenuTexts.AddressNotResolved(ex.Message));
+            return false;
+        }
+    }
+
+    // Waits on the session too, because a DNS lookup can't be cancelled and would hold up a player's cancel.
+    private T WaitWithinSession<T>(Task<T> task)
+    {
+        Task.WaitAny(new Task[] { task }, sessionToken);
+        return task.GetAwaiter().GetResult();
     }
 
     private bool HasCompatibleLiteNetLib()
@@ -273,12 +345,19 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         return false;
     }
 
-    private static IPAddress ResolveConnectAddress(string address, bool preferIPv6)
+    // The address and port from the configuration, resolved through DNS when it is a host name.
+    private IPEndPoint ResolveEnteredEndpoint() =>
+        new IPEndPoint(ResolveConnectAddress(Config.Address, preferIPv6: false), Config.Port);
+
+    // Overridden in tests, so they need no DNS.
+    protected virtual IPAddress[] LookUpHost(string host) => Dns.GetHostAddresses(host);
+
+    private IPAddress ResolveConnectAddress(string address, bool preferIPv6)
     {
         if (IPAddress.TryParse(address, out var parsed))
             return parsed;
 
-        var addresses = Dns.GetHostAddresses(address)
+        var addresses = LookUpHost(address)
             .Where(IsUsableConnectAddress)
             .ToArray();
 
@@ -329,6 +408,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         if (reconnectPending && DateTime.UtcNow >= reconnectAfter)
         {
             reconnectPending = false;
+            if (ServerEndpoint == null && !TryLocateRentedServer()) return;
             netManager.Connect(ServerEndpoint, Config.Token);
         }
     }

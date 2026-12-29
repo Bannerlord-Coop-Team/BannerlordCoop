@@ -19,9 +19,14 @@ public static class ConnectionTexts
     public static TextObject ServerRestarting => new TextObject("{=str_coop_connection_server_restarting}" +
         "The server is restarting. Try again in a few minutes.");
 
-    /// <summary>The connecting screen's line while a waking server reports its boot progress.</summary>
+    public static TextObject WaitingForServerLoad => new TextObject("{=str_coop_connection_waiting_for_server_load}" +
+        "Waiting for the server to load the campaign save...");
+
+    /// <summary>The connecting screen's line while a waking server downloads its save; at 100 it only has to load it.</summary>
     public static TextObject WakingServer(byte progress)
     {
+        if (progress >= 100) return WaitingForServerLoad;
+
         var text = new TextObject("{=str_coop_connection_waking_server}Waking Server {PROGRESS}%");
         text.SetTextVariable("PROGRESS", progress);
         return text;

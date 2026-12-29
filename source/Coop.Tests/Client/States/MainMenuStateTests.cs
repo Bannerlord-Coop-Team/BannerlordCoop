@@ -109,15 +109,17 @@ namespace Coop.Tests.Client.States
             loadingInterfaceMock.Verify(x => x.HideLoadingScreen(), Times.Never);
         }
 
-        [Fact]
-        public void ServerLoadProgress_WhileDialing_ShowsWakingServerOnTheConnectingScreen()
+        [Theory]
+        [InlineData(42, "Waking Server 42%")]
+        [InlineData(100, "Waiting for the server to load the campaign save...")]
+        public void ServerLoadProgress_WhileDialing_ShowsTheDownloadAndThenThatTheSaveLoads(byte progress, string shown)
         {
             var state = StartDialing();
 
-            state.Handle_ServerLoadProgressReceived(Payload(new ServerLoadProgressReceived(42)));
+            state.Handle_ServerLoadProgressReceived(Payload(new ServerLoadProgressReceived(progress)));
 
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(joinAttempt.Title,
-                It.Is<TextObject>(text => text.ToString() == "Waking Server 42%")), Times.Once);
+                It.Is<TextObject>(text => text.ToString() == shown)), Times.Once);
         }
 
         [Fact]

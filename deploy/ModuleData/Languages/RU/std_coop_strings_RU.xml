@@ -369,6 +369,11 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Регистрация управления игрока..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Сервер отклонил подключение." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Неверный пароль сервера." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rented_no_capacity" text="Сейчас нет свободного места для запуска этого сервера. Попробуйте снова через несколько минут." /> <!-- There is no free place to start this server right now. Try again in a few minutes. -->
+    <string id="str_coop_connection_rented_no_restore_point" text="Этот сервер не может запуститься, потому что нет резервной копии для восстановления. Его владельцу следует обратиться в поддержку." /> <!-- This server cannot start because it has no backup to restore. Its owner should contact support. -->
+    <string id="str_coop_connection_rented_not_answering" text="Сервер не ответил. Возможно, его не удалось пробудить. Попробуйте присоединиться снова через несколько минут." /> <!-- The server did not answer. It may have failed to wake up. Try joining again in a few minutes. -->
+    <string id="str_coop_connection_rented_rate_limited" text="Слишком много попыток присоединиться. Подождите минуту и попробуйте снова." /> <!-- Too many join attempts. Wait a minute, then try again. -->
+    <string id="str_coop_connection_rented_suspended" text="Этот сервер приостановлен, потому что подписка его владельца закончилась. К нему можно будет снова присоединиться после продления подписки." /> <!-- This server is suspended because its owner's membership has ended. It can be joined again once the membership is renewed. -->
     <string id="str_coop_connection_retrying" text="Повторное подключение к серверу..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Данные сохранения хоста получены." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Отправка вашего персонажа хосту..." /> <!-- Sending your character to the host... -->

@@ -369,6 +369,11 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Enregistrement du contrôle des joueurs..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Le serveur a refusé la connexion." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Le mot de passe du serveur est incorrect." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rented_no_capacity" text="Aucune place n'est libre pour démarrer ce serveur pour le moment. Réessayez dans quelques minutes." /> <!-- There is no free place to start this server right now. Try again in a few minutes. -->
+    <string id="str_coop_connection_rented_no_restore_point" text="Ce serveur ne peut pas démarrer, car il n'a aucune sauvegarde à restaurer. Son propriétaire doit contacter l'assistance." /> <!-- This server cannot start because it has no backup to restore. Its owner should contact support. -->
+    <string id="str_coop_connection_rented_not_answering" text="Le serveur n'a pas répondu. Son réveil a peut-être échoué. Réessayez de le rejoindre dans quelques minutes." /> <!-- The server did not answer. It may have failed to wake up. Try joining again in a few minutes. -->
+    <string id="str_coop_connection_rented_rate_limited" text="Trop de tentatives de connexion. Attendez une minute, puis réessayez." /> <!-- Too many join attempts. Wait a minute, then try again. -->
+    <string id="str_coop_connection_rented_suspended" text="Ce serveur est suspendu, car l'abonnement de son propriétaire a pris fin. Vous pourrez le rejoindre à nouveau une fois l'abonnement renouvelé." /> <!-- This server is suspended because its owner's membership has ended. It can be joined again once the membership is renewed. -->
     <string id="str_coop_connection_retrying" text="Nouvelle tentative de connexion au serveur..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Données de sauvegarde de l'hôte reçues." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Envoi de votre personnage à l'hôte..." /> <!-- Sending your character to the host... -->

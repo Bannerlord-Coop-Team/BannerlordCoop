@@ -369,6 +369,11 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="플레이어 제어 등록 중..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="서버가 연결을 거부했습니다." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="서버 비밀번호가 올바르지 않습니다." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rented_no_capacity" text="현재 이 서버를 시작할 빈자리가 없습니다. 몇 분 후에 다시 시도하십시오." /> <!-- There is no free place to start this server right now. Try again in a few minutes. -->
+    <string id="str_coop_connection_rented_no_restore_point" text="복원할 백업이 없어 이 서버를 시작할 수 없습니다. 서버 소유자가 지원팀에 문의해야 합니다." /> <!-- This server cannot start because it has no backup to restore. Its owner should contact support. -->
+    <string id="str_coop_connection_rented_not_answering" text="서버가 응답하지 않았습니다. 서버를 깨우지 못했을 수 있습니다. 몇 분 후에 다시 참가해 보십시오." /> <!-- The server did not answer. It may have failed to wake up. Try joining again in a few minutes. -->
+    <string id="str_coop_connection_rented_rate_limited" text="참가 시도가 너무 많습니다. 1분 정도 기다린 후 다시 시도하십시오." /> <!-- Too many join attempts. Wait a minute, then try again. -->
+    <string id="str_coop_connection_rented_suspended" text="소유자의 멤버십이 종료되어 이 서버가 정지되었습니다. 멤버십이 갱신되면 다시 참가할 수 있습니다." /> <!-- This server is suspended because its owner's membership has ended. It can be joined again once the membership is renewed. -->
     <string id="str_coop_connection_retrying" text="서버에 다시 연결하는 중..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="호스트 저장 데이터를 받았습니다." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="캐릭터를 호스트로 보내는 중..." /> <!-- Sending your character to the host... -->

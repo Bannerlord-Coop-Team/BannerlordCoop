@@ -146,7 +146,7 @@ namespace Coop.Core
 
             configuration = new NetworkConfig()
             {
-                Address = connectMessage.Address.ToString(),
+                Address = connectMessage.Address,
                 Port = connectMessage.Port,
                 Token = connectMessage.Password ?? string.Empty,
             };

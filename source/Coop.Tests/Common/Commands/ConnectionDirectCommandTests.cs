@@ -8,6 +8,7 @@ using Common.Serialization;
 using Common.Tests.Utils;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
+using Coop.Core.Client.Services.Session;
 using Coop.Core.Common.Commands;
 using GameInterface;
 using LiteNetLib;
@@ -117,7 +118,7 @@ public class ConnectionDirectCommandTests
             using var broker = new TestMessageBroker();
             using var client = new CoopClient(config.Object, broker, Mock.Of<IPacketManager>(),
                 Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
-                Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation);
+                Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation, Mock.Of<IRentedServerLocator>());
             client.Start();
             PumpUntil(server, () => broker.GetMessagesFromType<NetworkConnected>().Any());
 

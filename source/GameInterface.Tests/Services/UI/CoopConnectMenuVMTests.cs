@@ -50,9 +50,11 @@ public class CoopConnectMenuVMTests
     }
 
     [Theory]
-    [InlineData("127.0.0.1", 4200)]
-    [InlineData("127.0.0.1:4300", 4300)]
-    public void DirectConnect_PublishesAndSavesAttachedPortOrDefault(string enteredAddress, int expectedPort)
+    [InlineData("127.0.0.1", "127.0.0.1", 4200)]
+    [InlineData("127.0.0.1:4300", "127.0.0.1", 4300)]
+    // A sleeping rented server has no DNS name.
+    [InlineData("5e3b8a52-6f0c-4d0e-9b0a-0f6f5a1c2d3e.bannerlordcoop.com:4300", "5e3b8a52-6f0c-4d0e-9b0a-0f6f5a1c2d3e.bannerlordcoop.com", 4300)]
+    public void DirectConnect_PublishesAndSavesAttachedPortOrDefaultWithoutResolvingARentedServer(string enteredAddress, string expectedAddress, int expectedPort)
     {
         var browser = new TestSteamLobbyBrowser();
         var optionsStore = new TestCoopOptionsStore();
@@ -68,7 +70,7 @@ public class CoopConnectMenuVMTests
         viewModel.ActionConnect();
 
         Assert.NotNull(publishedJoin);
-        Assert.Equal("127.0.0.1", publishedJoin.Address.ToString());
+        Assert.Equal(expectedAddress, publishedJoin.Address);
         Assert.Equal(expectedPort, publishedJoin.Port);
         Assert.True(optionsStore.LoadOrDefault().TryGetSection(
             CoopConnectMenuVM.OptionsTabId,

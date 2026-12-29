@@ -107,6 +107,7 @@ public class ClientModule : CommonModule
             builder.RegisterType<NoopSessionTunnelHost>().As<ISessionTunnelHost>().SingleInstance();
         }
 
+        builder.RegisterType<RentedServerLocator>().As<IRentedServerLocator>().SingleInstance();
         builder.RegisterType<ConfiguredSessionJoinInfoSource>().As<ISessionJoinInfoSource>().SingleInstance();
         builder.RegisterType<SessionAdvertisementConfig>().AsSelf().SingleInstance();
 
