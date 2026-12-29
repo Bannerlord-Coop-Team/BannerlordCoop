@@ -8,9 +8,11 @@ using System.Linq;
 
 namespace Coop.Core.Server.Services.MobileParties;
 
-/// <summary>Decides whether a refusal's information message is shown again; the NetworkSettlementEncounterRejected reply is always sent.</summary>
+/// <summary>Tracks repeated approaches and explanations. Every refusal still gets a rejection reply.</summary>
 public interface ISettlementRejectionMessageTracker : IDisposable
 {
+    bool IsFirstRefusalOnApproach(uint partyId, uint settlementId);
+    void ClearApproach(uint partyId);
     bool ShouldSend(uint partyId, uint settlementId, string reason);
 }
 
@@ -20,6 +22,7 @@ internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTr
     // A client whose party is ahead of the server's copy retries until the copy catches up, so each reason is shown once per interval instead of on every retry.
     internal static readonly long RepeatedRejectionMessageTicks = Stopwatch.Frequency * 10L;
 
+    private readonly Dictionary<uint, (uint SettlementId, long RejectedAt)> lastRefusedApproach = new();
     private readonly Dictionary<(uint PartyId, uint SettlementId, string Reason), long> lastRejectionMessageSentAt = new();
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
@@ -39,6 +42,18 @@ internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTr
         messageBroker.Unsubscribe<MobilePartyDestroyed>(Handle_MobilePartyDestroyed);
     }
 
+    public bool IsFirstRefusalOnApproach(uint partyId, uint settlementId)
+    {
+        long now = Timestamp();
+        // A gap as long as the message quiet period counts as a fresh approach after riding away.
+        bool first = !lastRefusedApproach.TryGetValue(partyId, out var last) ||
+            last.SettlementId != settlementId || now - last.RejectedAt >= RepeatedRejectionMessageTicks;
+        lastRefusedApproach[partyId] = (settlementId, now);
+        return first;
+    }
+
+    public void ClearApproach(uint partyId) => lastRefusedApproach.Remove(partyId);
+
     public bool ShouldSend(uint partyId, uint settlementId, string reason)
     {
         long now = Timestamp();
@@ -55,7 +70,10 @@ internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTr
     private void Handle_MobilePartyDestroyed(MessagePayload<MobilePartyDestroyed> payload)
     {
         if (objectManager.TryGetHandle(payload.What.MobileParty, out var handle))
+        {
+            ClearApproach(handle);
             ForgetSentRejections(entry => entry.Key.PartyId == handle);
+        }
     }
 
     private void ForgetSentRejections(

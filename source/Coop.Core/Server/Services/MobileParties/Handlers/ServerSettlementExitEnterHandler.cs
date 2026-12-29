@@ -13,15 +13,10 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
 using LiteNetLib;
 using Serilog;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -44,11 +39,6 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
 
-    private readonly Dictionary<uint, (NetPeer Peer, NetworkRequestStartSettlementEncounter Request,
-        MobileParty Party, long Deadline)> pendingEntries = new();
-
-    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
-
     public ServerSettlementExitEnterHandler(
         IMessageBroker messageBroker,
         INetwork network,
@@ -70,7 +60,6 @@ public class ServerSettlementExitEnterHandler : IHandler
         this.rejectionMessageTracker = rejectionMessageTracker;
         // Only registered while War Sails is on, which is the only time a client asks for a ferry
         this.playerFerryInterface = playerFerryInterface;
-        messageBroker.Subscribe<CampaignTick>(Handle);
         messageBroker.Subscribe<NetworkRequestStartSettlementEncounter>(Handle);
         messageBroker.Subscribe<NetworkRequestEndSettlementEncounter>(Handle);
 
@@ -80,8 +69,6 @@ public class ServerSettlementExitEnterHandler : IHandler
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<CampaignTick>(Handle);
-        pendingEntries.Clear();
         messageBroker.Unsubscribe<NetworkRequestStartSettlementEncounter>(Handle);
         messageBroker.Unsubscribe<NetworkRequestEndSettlementEncounter>(Handle);
 
@@ -100,157 +87,106 @@ public class ServerSettlementExitEnterHandler : IHandler
             Logger.Debug("SettlementEncounterRecovery phase=receive partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
                 payload.PartyId, payload.SettlementId);
 #endif
-            StartEncounter(peer, payload);
-        }, context: nameof(NetworkRequestStartSettlementEncounter));
-    }
-
-    private void Handle(MessagePayload<CampaignTick> obj)
-    {
-        if (pendingEntries.Count == 0) return;
-
-        foreach (var (peer, request, party, deadline) in pendingEntries.Values.ToArray())
-        {
-            pendingEntries.Remove(request.PartyId);
-            if (!playerManager.TryGetCurrentPlayer(peer, out var player) || !playerManager.IsConnected(player))
-                continue;
-
-            // The client keeps its request open until it gets a reply, so a party lost while waiting needs one too.
-            if (!party.IsActive || !objectManager.TryGetHandle(party, out var handle) || handle != request.PartyId)
+            if (!DoesPeerControlParty(peer, payload.PartyId))
             {
-                RejectSettlementEncounter(peer, request, "your party is no longer available");
-                continue;
-            }
-
-            StartEncounter(peer, request, deadline);
-        }
-    }
-
-    private void StartEncounter(NetPeer peer, NetworkRequestStartSettlementEncounter payload, long? deadline = null)
-    {
-        if (!DoesPeerControlParty(peer, payload.PartyId))
-        {
-            RejectSettlementEncounter(peer, payload, "your party is not controlled by you");
-            return;
-        }
-
-        if (!objectManager.TryGetObjectWithLogging(payload.PartyId, out MobileParty mobileParty))
-        {
-            RejectSettlementEncounter(peer, payload, "your party is no longer available");
-            return;
-        }
-
-        if (pendingEntries.TryGetValue(payload.PartyId, out var pending))
-        {
-            // The client matches replies by party and settlement. A repeat keeps the first deadline.
-            bool sameOwner = pending.Peer == peer && pending.Party == mobileParty;
-            if (sameOwner && pending.Request.SettlementId == payload.SettlementId) return;
-
-            pendingEntries.Remove(payload.PartyId);
-            if (sameOwner)
-                RejectDistance(peer, pending.Request, mobileParty, SettlementEncounterDistanceValidator.TooFar);
-        }
-
-        if (!objectManager.TryGetObjectWithLogging(payload.SettlementId, out Settlement settlement))
-        {
-            RejectSettlementEncounter(peer, payload, "the settlement is no longer available");
-            return;
-        }
-
-        if (mobileParty.Party?.MapEventSide != null)
-        {
-            Logger.Warning(
-                "Rejecting settlement entry for party {PartyId} because it is already in a map event",
-                payload.PartyId);
-            RejectSettlementEncounter(peer, payload, "your party is already in a map event");
-            return;
-        }
-
-        if (deadline.HasValue && mobileParty.CurrentSettlement == null && !TargetsByLand(mobileParty, settlement))
-        {
-            RejectDistance(peer, payload, mobileParty, SettlementEncounterDistanceValidator.TooFar);
-            return;
-        }
-
-        if (mobileParty.CurrentSettlement != null)
-        {
-            if (mobileParty.CurrentSettlement == settlement)
-            {
-#if DEBUG
-                Logger.Debug("SettlementEncounterRecovery phase=approve branch=already-inside partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
-                    payload.PartyId, payload.SettlementId);
-#endif
-                network.Send(peer, new NetworkStartSettlementEncounter(payload));
-            }
-            else
-            {
-                Logger.Warning(
-                    "Rejecting settlement entry for party {PartyId} because it is already in settlement {SettlementId}",
-                    payload.PartyId,
-                    objectManager.TryGetId(mobileParty.CurrentSettlement, out var currentSettlementId)
-                        ? currentSettlementId
-                        : mobileParty.CurrentSettlement.StringId);
-                RejectSettlementEncounter(
-                    peer,
-                    payload,
-                    "your party is already inside another settlement");
-            }
-            return;
-        }
-
-        // A save can skip ticks, so even the first tick past the deadline gets a distance check.
-        if (!distanceValidator.TryValidate(mobileParty, settlement, out var rejectionReason))
-        {
-            if (rejectionReason == SettlementEncounterDistanceValidator.TooFar &&
-                (!deadline.HasValue || Timestamp() < deadline.Value) &&
-                TargetsByLand(mobileParty, settlement) && mobileParty.PartyMoveMode == MoveModeType.Point &&
-                mobileParty.IsMoving)
-            {
-                pendingEntries[payload.PartyId] = (peer, payload, mobileParty,
-                    deadline ?? (Timestamp() + Stopwatch.Frequency));
+                RejectSettlementEncounter(peer, payload, "your party is not controlled by you");
                 return;
             }
 
-            RejectDistance(peer, payload, mobileParty, rejectionReason);
-            return;
-        }
+            if (!objectManager.TryGetObjectWithLogging(payload.PartyId, out MobileParty mobileParty))
+            {
+                RejectSettlementEncounter(peer, payload, "your party is no longer available");
+                return;
+            }
+            if (!objectManager.TryGetObjectWithLogging(payload.SettlementId, out Settlement settlement))
+            {
+                RejectSettlementEncounter(peer, payload, "the settlement is no longer available");
+                return;
+            }
 
+            if (mobileParty.Party?.MapEventSide != null)
+            {
+                Logger.Warning(
+                    "Rejecting settlement entry for party {PartyId} because it is already in a map event",
+                    payload.PartyId);
+                RejectSettlementEncounter(peer, payload, "your party is already in a map event");
+                return;
+            }
+
+            if (mobileParty.CurrentSettlement != null)
+            {
+                if (mobileParty.CurrentSettlement == settlement)
+                {
+                    rejectionMessageTracker.ClearApproach(payload.PartyId);
 #if DEBUG
-        Logger.Debug("SettlementEncounterRecovery phase=approve branch=validated-entry partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
-            payload.PartyId, payload.SettlementId);
+                    Logger.Debug("SettlementEncounterRecovery phase=approve branch=already-inside partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
+                        payload.PartyId, payload.SettlementId);
 #endif
-        // Vanilla starts under-siege and under-raid encounters outside the settlement.
-        bool startsOutside = settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid);
-        if (!startsOutside)
-        {
-            network.SendAllBut(peer, new NetworkPartyEnterSettlement(
-                payload.SettlementId,
-                payload.PartyId));
+                    network.Send(peer, new NetworkStartSettlementEncounter(payload));
+                }
+                else
+                {
+                    Logger.Warning(
+                        "Rejecting settlement entry for party {PartyId} because it is already in settlement {SettlementId}",
+                        payload.PartyId,
+                        objectManager.TryGetId(mobileParty.CurrentSettlement, out var currentSettlementId)
+                            ? currentSettlementId
+                            : mobileParty.CurrentSettlement.StringId);
+                    RejectSettlementEncounter(
+                        peer,
+                        payload,
+                        "your party is already inside another settlement");
+                }
+                return;
+            }
 
-            settlementInterface.PartyEnterSettlement(mobileParty, settlement);
-        }
+            if (!distanceValidator.TryValidate(mobileParty, settlement, out var rejectionReason))
+            {
+                // The client retries at the gate. Give the server party that first retry to catch up.
+                if (IsWalkingTo(mobileParty, settlement) &&
+                    rejectionMessageTracker.IsFirstRefusalOnApproach(payload.PartyId, payload.SettlementId))
+                {
+                    Logger.Debug("Deferring position correction for party {PartyId} approaching settlement {SettlementId}",
+                        payload.PartyId, payload.SettlementId);
+                    network.Send(peer, new NetworkSettlementEncounterRejected(payload));
+                    return;
+                }
 
-        // The approval opens the client's town menu, whose Set sail option reads the fleet the entry anchored, so it goes last
-        network.Send(peer, new NetworkStartSettlementEncounter(payload));
+                Logger.Warning(
+                    "Rejecting settlement entry for party {PartyId} at {SettlementId}: {Reason}",
+                    payload.PartyId,
+                    payload.SettlementId,
+                    rejectionReason);
+                settlementInterface.CorrectPartyPosition(mobileParty);
+                RejectSettlementEncounter(peer, payload, rejectionReason);
+                return;
+            }
+
+            rejectionMessageTracker.ClearApproach(payload.PartyId);
+#if DEBUG
+            Logger.Debug("SettlementEncounterRecovery phase=approve branch=validated-entry partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
+                payload.PartyId, payload.SettlementId);
+#endif
+            // Vanilla starts under-siege and under-raid encounters outside the settlement.
+            bool startsOutside = settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid);
+            if (!startsOutside)
+            {
+                network.SendAllBut(peer, new NetworkPartyEnterSettlement(
+                    payload.SettlementId,
+                    payload.PartyId));
+
+                settlementInterface.PartyEnterSettlement(mobileParty, settlement);
+            }
+
+            // The approval opens the client's town menu, whose Set sail option reads the fleet the entry anchored, so it goes last
+            network.Send(peer, new NetworkStartSettlementEncounter(payload));
+        }, context: nameof(NetworkRequestStartSettlementEncounter));
     }
 
-    private static bool TargetsByLand(MobileParty party, Settlement settlement) =>
+    internal static bool IsWalkingTo(MobileParty party, Settlement settlement) =>
         party.DefaultBehavior == AiBehavior.GoToSettlement && party.TargetSettlement == settlement &&
-        !party.IsCurrentlyAtSea && !party.IsTargetingPort;
-
-    private void RejectDistance(
-        NetPeer peer,
-        NetworkRequestStartSettlementEncounter payload,
-        MobileParty party,
-        string reason)
-    {
-        Logger.Warning(
-            "Rejecting settlement entry for party {PartyId} at {SettlementId}: {Reason}",
-            payload.PartyId,
-            payload.SettlementId,
-            reason);
-        settlementInterface.CorrectPartyPosition(party);
-        RejectSettlementEncounter(peer, payload, reason);
-    }
+        !party.IsCurrentlyAtSea && !party.IsTargetingPort &&
+        party.PartyMoveMode == MoveModeType.Point && party.IsMoving;
 
     private void RejectSettlementEncounter(
         NetPeer peer,

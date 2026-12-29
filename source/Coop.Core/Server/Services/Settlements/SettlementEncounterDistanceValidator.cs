@@ -22,7 +22,6 @@ public interface ISettlementEncounterDistanceValidator
 /// <inheritdoc cref="ISettlementEncounterDistanceValidator"/>
 internal class SettlementEncounterDistanceValidator : ISettlementEncounterDistanceValidator
 {
-    internal const string TooFar = "your party is too far from the settlement";
     private const float PositionSyncDriftSlack = 0.5f;
 
     public bool TryValidate(
@@ -88,7 +87,7 @@ internal class SettlementEncounterDistanceValidator : ISettlementEncounterDistan
              IsInSiegeCamp(party.Position, settlement.Town.BesiegerCampPositions2, PositionSyncDriftSlack)))
             return true;
 
-        rejectionReason = TooFar;
+        rejectionReason = "your party is too far from the settlement";
         return false;
     }
 

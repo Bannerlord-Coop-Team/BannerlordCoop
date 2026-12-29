@@ -31,6 +31,20 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
     }
 
     [Fact]
+    public void RepeatedApproach_OnlyStartsOverAfterAGapOrDestinationChange()
+    {
+        Assert.True(tracker.IsFirstRefusalOnApproach(1, 2));
+        now += SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks - 1;
+        Assert.False(tracker.IsFirstRefusalOnApproach(1, 2));
+        now++;
+        Assert.False(tracker.IsFirstRefusalOnApproach(1, 2));
+
+        now += SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
+        Assert.True(tracker.IsFirstRefusalOnApproach(1, 2));
+        Assert.True(tracker.IsFirstRefusalOnApproach(1, 3));
+    }
+
+    [Fact]
     public void RepeatedReason_ExpiresExactlyOneIntervalAfterSend()
     {
         Assert.True(tracker.ShouldSend(1, 2, "too far"));
@@ -63,7 +77,9 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
         Assert.True(tracker.ShouldSend(partyId, 3, "too far"));
         Assert.True(tracker.ShouldSend(4, 2, "too far"));
 
+        Assert.True(tracker.IsFirstRefusalOnApproach(partyId, 2));
         broker.Publish(this, new MobilePartyDestroyed(party));
+        Assert.True(tracker.IsFirstRefusalOnApproach(partyId, 2));
 
         Assert.True(tracker.ShouldSend(partyId, 2, "too far"));
         Assert.True(tracker.ShouldSend(partyId, 3, "too far"));
