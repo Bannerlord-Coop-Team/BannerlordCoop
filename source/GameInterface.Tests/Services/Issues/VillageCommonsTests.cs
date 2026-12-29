@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Xunit;
+using static TaleWorlds.Core.BattleSideEnum;
 using Issue = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommonsIssueBehavior.LandlordNeedsAccessToVillageCommonsIssue;
 
 namespace GameInterface.Tests.Services.Issues;
@@ -49,15 +50,19 @@ public class VillageCommonsTests
     }
 
     [Theory]
-    [InlineData(BattleSideEnum.Attacker, BattleSideEnum.Attacker, false, true)]
-    [InlineData(BattleSideEnum.Defender, BattleSideEnum.Defender, false, true)]
-    [InlineData(BattleSideEnum.Defender, BattleSideEnum.Attacker, false, false)]
-    [InlineData(BattleSideEnum.Defender, BattleSideEnum.Defender, true, false)]
-    [InlineData(BattleSideEnum.None, BattleSideEnum.Defender, false, false)]
-    [InlineData(BattleSideEnum.None, BattleSideEnum.None, false, false)]
-    public void OnlyAnOwnerStillFightingOnTheWinningSideSucceeds(BattleSideEnum side, BattleSideEnum winner,
-        bool retreated, bool won)
+    // Owner, rival, surviving herders, winner, retreat, success.
+    [InlineData(Attacker, Defender, Attacker, Attacker, false, true)]
+    [InlineData(Defender, Attacker, Defender, Defender, false, true)]
+    [InlineData(Attacker, Attacker, Defender, Attacker, false, false)]
+    [InlineData(Defender, Attacker, Defender, Attacker, false, false)]
+    [InlineData(Defender, Attacker, None, Defender, false, false)]
+    [InlineData(Defender, None, Defender, Defender, false, false)]
+    [InlineData(Defender, Attacker, Defender, Defender, true, false)]
+    [InlineData(None, Attacker, Defender, Defender, false, false)]
+    [InlineData(None, Attacker, None, None, false, false)]
+    public void OwnerMustDefeatTheRivalAndSaveTheHerders(BattleSideEnum owner, BattleSideEnum rival,
+        BattleSideEnum herders, BattleSideEnum winner, bool retreated, bool won)
     {
-        Assert.Equal(won, VillageCommonsWorldEventService.OwnerWon(side, winner, retreated));
+        Assert.Equal(won, VillageCommonsWorldEventService.OwnerWon(owner, rival, herders, winner, retreated));
     }
 }
