@@ -15,7 +15,14 @@ public readonly struct MangonelAmmoPickup : IEvent
 {
     public Agent Agent { get; }
     public RangedSiegeWeapon Machine { get; }
-    public MangonelAmmoPickup(Agent agent, RangedSiegeWeapon machine) { Agent = agent; Machine = machine; }
+    public StandingPoint Point { get; }
+
+    public MangonelAmmoPickup(Agent agent, RangedSiegeWeapon machine)
+    {
+        Agent = agent;
+        Machine = machine;
+        Point = agent.CurrentlyUsedGameObject as StandingPoint;
+    }
 }
 
 [HarmonyPatch]
@@ -28,7 +35,8 @@ public class MangonelAmmoPickupPatch
         yield return AccessTools.DeclaredMethod(typeof(Trebuchet), "OnTick");
     }
 
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
+        MethodBase __originalMethod, ILGenerator generator)
     {
         var equip = AccessTools.Method(typeof(Agent), nameof(Agent.EquipWeaponToExtraSlotAndWield));
         var consume = AccessTools.Method(typeof(RangedSiegeWeapon), "ConsumeAmmo");
@@ -36,6 +44,7 @@ public class MangonelAmmoPickupPatch
         var consumeReplacement = AccessTools.Method(typeof(MangonelAmmoPickupPatch), nameof(Consume));
         var remove = AccessTools.Method(typeof(Agent), nameof(Agent.RemoveEquippedWeapon));
         var removeReplacement = AccessTools.Method(typeof(MangonelAmmoPickupPatch), nameof(RemoveBoulder));
+        var pendingPickup = generator.DeclareLocal(typeof(MangonelAmmoPickup));
         bool trebuchet = __originalMethod.DeclaringType == typeof(Trebuchet);
         int removals = 0;
         int pickups = 0;
@@ -50,11 +59,18 @@ public class MangonelAmmoPickupPatch
                 bool pickup = instruction.Calls(equip);
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = pickup ? pickupReplacement : removeReplacement;
-                if (pickup) pickups++;
-                else removals++;
+                if (pickup)
+                {
+                    pickups++;
+                    yield return instruction;
+                    yield return new CodeInstruction(OpCodes.Stloc, pendingPickup);
+                    continue;
+                }
+                removals++;
             }
             else if (instruction.Calls(consume))
             {
+                yield return new CodeInstruction(OpCodes.Ldloc, pendingPickup).MoveLabelsFrom(instruction);
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = consumeReplacement;
                 consumes++;
@@ -71,12 +87,11 @@ public class MangonelAmmoPickupPatch
     private static bool UsesSharedSupply(RangedSiegeWeapon machine) =>
         BattleSpawnConfig.Enabled && BattleSpawnGate.IsCoopBattleActive && machine.StartingAmmoCount > 0;
 
-    private static void PickUp(Agent agent, ref MissionWeapon weapon, RangedSiegeWeapon machine)
+    private static MangonelAmmoPickup PickUp(Agent agent, ref MissionWeapon weapon, RangedSiegeWeapon machine)
     {
-        if (UsesSharedSupply(machine))
-            MessageBroker.Instance.Publish(machine, new MangonelAmmoPickup(agent, machine));
-        else
-            agent.EquipWeaponToExtraSlotAndWield(ref weapon);
+        if (UsesSharedSupply(machine)) return new MangonelAmmoPickup(agent, machine);
+        agent.EquipWeaponToExtraSlotAndWield(ref weapon);
+        return default;
     }
 
     private static void RemoveBoulder(Agent agent, EquipmentIndex slot, Trebuchet machine)
@@ -87,9 +102,10 @@ public class MangonelAmmoPickupPatch
             MessageBroker.Instance.Publish(machine, new MangonelAmmoConsumed(machine, agent));
     }
 
-    private static void Consume(RangedSiegeWeapon machine)
+    private static void Consume(RangedSiegeWeapon machine, MangonelAmmoPickup pickup)
     {
-        // Finite pickups are consumed once by the shared supply's host, before granting the item.
-        if (!UsesSharedSupply(machine)) machine.ConsumeAmmo();
+        // Vanilla has now released the loader with None. Emptying the pile earlier reattaches it to its formation.
+        if (pickup.Agent == null) machine.ConsumeAmmo();
+        else MessageBroker.Instance.Publish(machine, pickup);
     }
 }

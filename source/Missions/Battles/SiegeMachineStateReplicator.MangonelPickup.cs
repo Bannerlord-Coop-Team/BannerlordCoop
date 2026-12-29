@@ -33,14 +33,14 @@ public partial class SiegeMachineStateReplicator
             !agentRegistry.IsLocallyControlled(agent) || !agentRegistry.TryGetAgentInfo(agent, out var info) ||
             info.CurrentAuthority != session.OwnControllerId ||
             !machinesById.TryGetValue(machine.Id.Id, out var current) || !ReferenceEquals(machine, current) ||
-            !agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty ||
-            !(agent.CurrentlyUsedGameObject is StandingPoint point) ||
-            !machine.AmmoPickUpPoints.Contains(point) || string.IsNullOrEmpty(session.InstanceId) ||
+            !machine.AmmoPickUpPoints.Contains(payload.What.Point) || string.IsNullOrEmpty(session.InstanceId) ||
             string.IsNullOrEmpty(session.HostControllerId) || session.HostEpoch <= 0 ||
             localMangonelPickups.ContainsKey(info.AgentId)) return;
+        var previousItem = agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item;
+        if (ReferenceEquals(previousItem, machine.OriginalMissileItem)) return;
         var request = new NetworkMangonelAmmoPickup(session.InstanceId, Guid.NewGuid(), info.AgentId,
             info.CurrentAuthority, info.AuthorityRevision, info.SiegeEquipmentGrantRevision, machine.Id.Id,
-            point.Id.Id, session.HostControllerId, session.HostEpoch);
+            payload.What.Point.Id.Id, session.HostControllerId, session.HostEpoch, previousItemId: previousItem?.StringId);
         localMangonelPickups.Add(info.AgentId, request);
         if (session.IsLocalHost) ApplyMangonelPickup(request);
         else network.Send(session.HostControllerId, request);
@@ -123,8 +123,7 @@ public partial class SiegeMachineStateReplicator
                 return;
         }
         // Shared ammunition stays host-owned like damage, independently of pilot simulation claims.
-        bool granted = machine.AmmoCount > 0 && info.SiegeEquipmentGrantRevision == request.GrantRevision &&
-            info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty;
+        bool granted = machine.AmmoCount > 0 && PickupSlotUnchanged(request, info);
         if (granted) machine.ConsumeAmmo();
         var decision = request.Decide(granted, machine.AmmoCount);
         decidedMangonelPickups[request.AgentId] = decision;
@@ -143,16 +142,14 @@ public partial class SiegeMachineStateReplicator
         }
         localMangonelPickups.Remove(request.AgentId);
         if (request.Phase != MangonelPickupPhase.Granted || !IsCurrentPicker(request, info) ||
-            !agentRegistry.IsLocallyControlled(info.Agent) ||
-            info.SiegeEquipmentGrantRevision != request.GrantRevision ||
-            !info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
+            !agentRegistry.IsLocallyControlled(info.Agent) || !PickupSlotUnchanged(local, info)) return;
 
         var agent = info.Agent;
         var weapon = machine is Trebuchet
             ? new MissionWeapon(machine.OriginalMissileItem, null, null)
             : new MissionWeapon(machine.OriginalMissileItem, null, null, 1);
         agent.EquipWeaponToExtraSlotAndWield(ref weapon);
-        if (agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
+        if (!ReferenceEquals(agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item, machine.OriginalMissileItem)) return;
         if (info.SiegeEquipmentGrantRevision == request.GrantRevision)
             messageBroker.Publish(this, new LadderForkGranted(agent));
 
@@ -177,6 +174,10 @@ public partial class SiegeMachineStateReplicator
     private static bool IsCurrentPicker(NetworkMangonelAmmoPickup request, CoopAgentInfo info) =>
         info.Agent != null && info.Agent.Mission == Mission.Current && info.Agent.IsActive() &&
         info.CurrentAuthority == request.AgentOwner && info.AuthorityRevision == request.AgentRevision;
+
+    private static bool PickupSlotUnchanged(NetworkMangonelAmmoPickup request, CoopAgentInfo info) =>
+        info.SiegeEquipmentGrantRevision == request.GrantRevision &&
+        info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item?.StringId == request.PreviousItemId;
 
     private static void ApplyBoulderSupply(RangedSiegeWeapon machine, int remaining)
     {

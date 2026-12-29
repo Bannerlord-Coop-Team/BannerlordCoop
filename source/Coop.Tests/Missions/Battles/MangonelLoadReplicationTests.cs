@@ -35,6 +35,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     private static readonly Dictionary<Agent, int> Actions = new();
     private static readonly Dictionary<Agent, int> Removals = new();
     private static readonly Dictionary<UsableMissionObject, Agent> Users = new();
+    private static readonly List<Agent.StopUsingGameObjectFlags> StopFlags = new();
     private static readonly Dictionary<Agent, ActionIndexCache> CurrentActions = new();
     private static bool changeActionOnUse;
     private static int nativeBaseTicks;
@@ -828,8 +829,9 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         if (changeActionOnUse) CurrentActions[__instance] = default;
         return false;
     }
-    private static bool Stop(Agent __instance)
+    private static bool Stop(Agent __instance, Agent.StopUsingGameObjectFlags __1 = default)
     {
+        StopFlags.Add(__1);
         if (__instance.CurrentlyUsedGameObject is StandingPoint point)
             Users.Remove(point);
         AccessTools.Property(typeof(Agent), "CurrentlyUsedGameObject").SetValue(__instance, null);
@@ -871,6 +873,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         Actions.Clear();
         Removals.Clear();
         Users.Clear();
+        StopFlags.Clear();
         CurrentActions.Clear();
     }
 }

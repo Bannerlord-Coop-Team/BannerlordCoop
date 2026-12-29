@@ -196,13 +196,7 @@ public sealed partial class MangonelLoadReplicationTests
         Stop(agent);
         Use(agent, PickupPoint(machine));
         SetState(machine, RangedSiegeWeapon.WeaponState.LoadingAmmo);
-        AccessTools.Field(typeof(RangedSiegeWeapon), "ReloaderAgent").SetValue(machine, agent);
-        AccessTools.Field(typeof(Agent), "_detachment").SetValue(agent, machine);
-        AccessTools.Property(typeof(Agent), "HumanAIComponent").SetValue(agent, New<HumanAIComponent>());
-        AccessTools.Field(typeof(UsableMachine), "_ai").SetValue(machine, trebuchet ? New<TrebuchetAI>() : New<MangonelAI>());
-        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)),
-            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Active)));
-        Stub(typeof(HumanAIComponent), nameof(HumanAIComponent.MoveToUsableGameObject), nameof(RecordDestination));
+        SetUpAiLoader(machine, agent);
 
         loader.Sut.ApplyMangonelPickup(request.Decide(true, 0));
 
@@ -212,10 +206,49 @@ public sealed partial class MangonelLoadReplicationTests
         Assert.Same(Field<StandingPoint>(machine, "LoadAmmoStandingPoint"), agent.HumanAIComponent.GetCurrentlyMovingGameObject());
     }
 
+    private void SetUpAiLoader(RangedSiegeWeapon machine, Agent agent)
+    {
+        AccessTools.Field(typeof(RangedSiegeWeapon), "ReloaderAgent").SetValue(machine, agent);
+        AccessTools.Field(typeof(Agent), "_detachment").SetValue(agent, machine);
+        AccessTools.Property(typeof(Agent), "HumanAIComponent").SetValue(agent, New<HumanAIComponent>());
+        AccessTools.Field(typeof(UsableMachine), "_ai").SetValue(machine, machine is Trebuchet ? New<TrebuchetAI>() : New<MangonelAI>());
+        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Active)));
+        Stub(typeof(HumanAIComponent), nameof(HumanAIComponent.MoveToUsableGameObject), nameof(RecordDestination));
+    }
+
     private static bool RecordDestination(HumanAIComponent __instance, UsableMissionObject __0)
     {
         AccessTools.Field(typeof(HumanAIComponent), "_objectOfInterest").SetValue(__instance, __0);
         return false;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FireTrebuchetPickup_ReplacesOnlyTheBoulderHeldWhenRequested(bool droppedBeforeReply)
+    {
+        var host = SupplyReplica("host", trebuchet: true);
+        var loader = SupplyReplica("loader", trebuchet: true);
+        var pot = new ItemObject("pot");
+        pot.AddWeapon(new WeaponComponentData(null, WeaponClass.Boulder, default), null);
+        foreach (var replica in new[] { host, loader })
+        {
+            AccessTools.Field(typeof(RangedSiegeWeapon), "OriginalMissileItem").SetValue(replica.Machine, pot);
+            replica.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot] = new MissionWeapon(missile, null, null, 1);
+        }
+
+        var request = Serializer.DeepClone(RequestPickup(loader.Sut, loader.Info, loader.Machine));
+        Stop(loader.Info.Agent);
+        host.Sut.ApplyMangonelPickup(request);
+        var grant = Serializer.DeepClone(Decision(host.Network, request.RequestId));
+        Assert.Equal(MangonelPickupPhase.Granted, grant.Phase);
+        if (droppedBeforeReply) Remove(loader.Info.Agent, EquipmentIndex.ExtraWeaponSlot);
+        loader.Sut.ApplyMangonelPickup(grant);
+
+        Assert.Same(droppedBeforeReply ? null : pot, loader.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item);
+        Assert.Equal(0, host.Machine.AmmoCount);
+        Assert.Equal(0, loader.Machine.AmmoCount);
     }
 
     [Fact]
@@ -319,7 +352,8 @@ public sealed partial class MangonelLoadReplicationTests
         Stub(typeof(WeakGameEntity), "IsVisibleIncludeParents", nameof(Active));
         harmony.Patch(AccessTools.PropertyGetter(typeof(ScriptComponentBehavior), "GameEntity"),
             prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Entity)));
-        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)),
+        if (localHost) SetUpAiLoader(picker.Machine, picker.Info.Agent);
+        else harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)),
             prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(NotAi)));
         var category = typeof(MangonelAmmoPickupPatch).GetCustomAttributes(typeof(HarmonyPatchCategory), false)
             .Cast<HarmonyPatchCategory>().Single();
@@ -341,6 +375,10 @@ public sealed partial class MangonelLoadReplicationTests
             AccessTools.DeclaredMethod(picker.Machine.GetType(), "OnTick").Invoke(picker.Machine, new object[] { 0.1f });
             Assert.Equal(!localHost, picker.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty);
             Assert.Null(picker.Info.Agent.CurrentlyUsedGameObject);
+            Assert.Equal(Agent.StopUsingGameObjectFlags.None, Assert.Single(StopFlags));
+            if (localHost)
+                Assert.Same(Field<StandingPoint>(picker.Machine, "LoadAmmoStandingPoint"),
+                    picker.Info.Agent.HumanAIComponent.GetCurrentlyMovingGameObject());
             Assert.Equal(localHost ? 0 : 1, picker.Machine.AmmoCount);
             Assert.Single(picker.Network.Invocations.SelectMany(i => i.Arguments).OfType<NetworkMangonelAmmoPickup>());
         }
