@@ -515,6 +515,11 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
         public int Generation { get; private set; }
         public event Action? InstanceEnded;
 
+        public void BeginInstance(string instanceId) => members.Clear();
+
+        public (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId) =>
+            (members.Contains(controllerId) ? Guid.Empty : null, Guid.Empty);
+
         public void Enter(string controllerId) => members.Add(controllerId);
 
         /// <summary>Takes a member out of this client's view without a departure, as before the server told a joiner of it.</summary>

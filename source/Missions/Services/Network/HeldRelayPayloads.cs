@@ -1,6 +1,5 @@
 ﻿using Common.Network;
 using LiteNetLib;
-using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -28,16 +27,7 @@ internal class HeldRelayPayloads
         this.getUtcNow = getUtcNow;
     }
 
-    public bool IsConfirmed(RelayPacket relay, int generation) =>
-        this.generation == generation && held.TryGetValue(relay.ControllerId, out var senderHold) &&
-        senderHold.Confirmed is NetworkMissionPeerEntered entered && Matches(relay, entered);
-
-    private SenderHold GetOrAddSender(string sender)
-    {
-        if (!held.TryGetValue(sender, out var senderHold))
-            held[sender] = senderHold = new SenderHold();
-        return senderHold;
-    }
+    public bool IsHolding(string sender) => held.ContainsKey(sender);
 
     // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
     public void Hold(NetPeer peer, RelayPacket relay, int generation)
@@ -46,9 +36,13 @@ internal class HeldRelayPayloads
         DateTime utcNow = getUtcNow();
         DropExpired(utcNow, generation);
 
-        var senderHold = GetOrAddSender(sender);
+        if (!held.TryGetValue(sender, out var senderHold))
+            held[sender] = senderHold = new SenderHold();
+
         if (senderHold.Payloads.Count >= LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer)
         {
+            if (relay.QueuesBehindEntryBarrier)
+                senderHold.Incomplete.Add((relay.InstanceId, relay.SourceCredential));
             senderHold.Overflowed++;
             return;
         }
@@ -56,17 +50,13 @@ internal class HeldRelayPayloads
         senderHold.Payloads.Enqueue(new HeldPayload(peer, relay, utcNow));
     }
 
-    // A surviving stream marker cannot release direct traffic if an earlier ordered relay from this visit expired.
-    public HeldPayload[] Take(NetworkMissionPeerEntered entered, int generation, out bool incomplete)
+    // A surviving marker cannot release direct updates if an earlier ordered relay expired or exceeded the cap.
+    public HeldPayload[] Take(string sender, string instanceId, Guid credential, int generation, out bool incomplete)
     {
-        string sender = entered.ControllerId;
+        incomplete = false;
         DropExpired(getUtcNow(), generation);
-
-        // Remember the entry even when no relays are waiting. A replacement can send before its own entry.
-        var senderHold = GetOrAddSender(sender);
-        senderHold.Confirmed = entered;
-        incomplete = senderHold.Expired.Remove((entered.InstanceId, entered.PeerCredential));
-        if (senderHold.Payloads.Count == 0) return Array.Empty<HeldPayload>();
+        if (!held.TryGetValue(sender, out var senderHold)) return Array.Empty<HeldPayload>();
+        incomplete = senderHold.Incomplete.Remove((instanceId, credential));
 
         // A reconnect rotates the credential without a departure. Keep its relays in order for its own announcement.
         var released = new List<HeldPayload>();
@@ -74,31 +64,18 @@ internal class HeldRelayPayloads
         for (int remaining = payloads.Count; remaining > 0; remaining--)
         {
             var payload = payloads.Dequeue();
-            if (!Matches(payload.Relay, entered))
+            if (payload.Relay.InstanceId != instanceId || !payload.Relay.MatchesCredential(credential))
                 payloads.Enqueue(payload);
             else if (!incomplete)
                 released.Add(payload);
         }
 
-        if (payloads.Count == 0 && senderHold.Expired.Count == 0)
+        if (payloads.Count == 0 && senderHold.Incomplete.Count == 0)
         {
+            held.Remove(sender);
             LogDropped(0, senderHold.Overflowed, sender, "the hold was full");
-            senderHold.Overflowed = 0;
         }
         return released.ToArray();
-    }
-
-    private static bool Matches(RelayPacket relay, NetworkMissionPeerEntered entered) =>
-        relay.InstanceId == entered.InstanceId &&
-        (relay.SourceCredential == Guid.Empty || relay.SourceCredential == entered.PeerCredential);
-
-    // Removes and logs everything held from the sender.
-    public void DropSender(string sender, string reason)
-    {
-        if (!held.TryGetValue(sender, out var senderHold)) return;
-
-        held.Remove(sender);
-        LogDropped(senderHold.Payloads.Count, senderHold.Overflowed, sender, reason);
     }
 
     // Removes and logs everything held, with why it was dropped.
@@ -131,7 +108,7 @@ internal class HeldRelayPayloads
                 $"it was not a mission member within {HoldTimeout.TotalSeconds:0}s");
             // Reported now, so a sender still held does not report the same overflow again later.
             senderHold.Overflowed = 0;
-            if (!senderHold.Confirmed.HasValue && senderHold.Payloads.Count == 0 && senderHold.Expired.Count == 0)
+            if (senderHold.Payloads.Count == 0 && senderHold.Incomplete.Count == 0)
                 emptied.Add(entry.Key);
         }
 
@@ -148,7 +125,7 @@ internal class HeldRelayPayloads
         {
             var relay = payloads.Dequeue().Relay;
             if (relay.SourceCredential != Guid.Empty)
-                senderHold.Expired.Add((relay.InstanceId, relay.SourceCredential));
+                senderHold.Incomplete.Add((relay.InstanceId, relay.SourceCredential));
             expired++;
         }
         return expired;
@@ -170,8 +147,7 @@ internal class HeldRelayPayloads
     private sealed class SenderHold
     {
         public readonly Queue<HeldPayload> Payloads = new();
-        public readonly HashSet<(string InstanceId, Guid Credential)> Expired = new();
-        public NetworkMissionPeerEntered? Confirmed;
+        public readonly HashSet<(string InstanceId, Guid Credential)> Incomplete = new();
         public int Overflowed;
     }
 

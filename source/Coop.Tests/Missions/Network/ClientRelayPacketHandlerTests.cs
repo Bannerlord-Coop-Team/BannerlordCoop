@@ -131,6 +131,46 @@ public class ClientRelayPacketHandlerTests
     }
 
     [Fact]
+    public void LateEntryWhileAwayDoesNotConfirmTheSenderOnReentry()
+    {
+        var entry = new NetworkMissionPeerEntered("sender", InstanceId, 0, Guid.NewGuid());
+        missionContext.EndInstance();
+        broker.Publish(this, entry);
+
+        missionContext.BeginInstance(InstanceId);
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, missionContext.Generation));
+        handler.HandlePacket(server, Relay("sender", 1, entry.PeerCredential));
+        Assert.Empty(applied);
+
+        broker.Publish(this, entry);
+        Assert.Equal(new[] { "payload 1" }, applied);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyRelaysForPendingVisitsCountTowardTheHoldLimit(bool superseded)
+    {
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, missionContext.Generation));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, previous));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, Guid.NewGuid()));
+
+        var delayed = Relay("sender", 1, superseded ? previous : current);
+        for (int i = 0; i < LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer; i++)
+            handler.HandlePacket(server, delayed);
+        handler.HandlePacket(server, Relay("sender", 2, current));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+
+        Assert.Equal(!superseded, missionContext.HasIncompleteUpdateStreams);
+        if (superseded)
+            Assert.Equal(new[] { "payload 2" }, applied);
+        else
+            Assert.Empty(applied);
+    }
+
+    [Fact]
     public void RelayForwardedBeforeThisClientsReentryIsNotApplied()
     {
         handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));

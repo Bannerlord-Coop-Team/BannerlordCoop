@@ -19,6 +19,10 @@ public interface IMissionContext : IDisposable
     /// <summary>Counts local mission exits, so state captured during one visit can tell it is from an earlier one.</summary>
     int Generation { get; }
     event Action InstanceEnded;
+    void BeginInstance(string instanceId);
+
+    /// <summary>The current credential admits relays. The previous one identifies late packets from the last visit.</summary>
+    (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId);
 
     void MapPeer(string controllerId, NetPeer peer);
     void RemovePeer(NetPeer peer);
@@ -50,7 +54,9 @@ public class MissionContext : IMissionContext, IHandler
     private readonly IControllerIdProvider controllerIdProvider;
 
 
-    private HashSet<string> controllersInMission = new();
+    private readonly Dictionary<string, NetworkMissionPeerEntered> controllersInMission = new();
+    private readonly Dictionary<string, Guid> previousCredentials = new();
+    private string instanceId;
 
     private readonly Dictionary<string, NetPeer> idToPeer = new();
     private readonly Dictionary<NetPeer, string> peerToId = new();
@@ -66,7 +72,7 @@ public class MissionContext : IMissionContext, IHandler
         {
             lock (gate)
             {
-                return controllersInMission
+                return controllersInMission.Keys
                     .Where(controllerId => controllerId != controllerIdProvider.ControllerId)
                     .ToArray();
             }
@@ -112,12 +118,36 @@ public class MissionContext : IMissionContext, IHandler
         Clear();
     }
 
+    // An entry in flight at exit can repopulate the mirror before we request the next visit.
+    public void BeginInstance(string instanceId)
+    {
+        lock (gate)
+        {
+            this.instanceId = instanceId;
+            controllersInMission.Clear();
+            previousCredentials.Clear();
+        }
+    }
+
+    public (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId)
+    {
+        lock (gate)
+        {
+            previousCredentials.TryGetValue(controllerId, out var previous);
+            Guid? current = controllersInMission.TryGetValue(controllerId, out var member) &&
+                member.InstanceId == instanceId ? member.PeerCredential : null;
+            return (current, previous);
+        }
+    }
+
     // Wipes the membership mirror and peer mappings, starting a new generation.
     private void Clear()
     {
         lock (gate)
         {
+            instanceId = null;
             controllersInMission.Clear();
+            previousCredentials.Clear();
             idToPeer.Clear();
             peerToId.Clear();
             incompleteStreams.Clear();
@@ -195,28 +225,30 @@ public class MissionContext : IMissionContext, IHandler
 
     private void Handle_MissionPeerEntered(MessagePayload<NetworkMissionPeerEntered> payload)
     {
-        var controllerId = payload.What.ControllerId;
+        var entered = payload.What;
         lock (gate)
         {
-            controllersInMission.Add(controllerId);
+            if (instanceId != null && entered.InstanceId != instanceId) return;
+            if (controllersInMission.TryGetValue(entered.ControllerId, out var previous) &&
+                previous.PeerCredential != entered.PeerCredential)
+                previousCredentials[entered.ControllerId] = previous.PeerCredential;
+            controllersInMission[entered.ControllerId] = entered;
         }
     }
 
-    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload)
-    {
-        var controllerId = payload.What.ControllerId;
-        lock (gate)
-        {
-            controllersInMission.Remove(controllerId);
-            RemoveControllerMapping(controllerId);
-        }
-    }
+    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
+        RemoveMember(payload.What.ControllerId, payload.What.InstanceId);
 
-    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload)
+    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
+        RemoveMember(payload.What.ControllerId, payload.What.InstanceId);
+
+    private void RemoveMember(string controllerId, string departedInstanceId)
     {
-        var controllerId = payload.What.ControllerId;
         lock (gate)
         {
+            if (instanceId != null && instanceId != departedInstanceId) return;
+            if (controllersInMission.TryGetValue(controllerId, out var member))
+                previousCredentials[controllerId] = member.PeerCredential;
             controllersInMission.Remove(controllerId);
             RemoveControllerMapping(controllerId);
         }

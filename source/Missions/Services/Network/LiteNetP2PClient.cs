@@ -94,7 +94,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     {
         public readonly Queue<(byte[] Data, DeliveryMethod Method)> Payloads = new();
         public int Bytes;
-        public (string ControllerId, Guid Credential, ulong SteamId)? AwaitingMembership;
+        public (string ControllerId, Guid Credential, ulong SteamId, bool Replacement)? AwaitingMembership;
         public bool Disconnected;
         // The stream that controls this queue: held until its relay marker arrives, then drained only by calls that pass its id.
         public ReceivedDirectStream WaitingStream;
@@ -325,6 +325,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         lock (peerGate)
         {
             EndDiagnostics("connect-instance");
+            missionContext.BeginInstance(instanceId);
             this.instanceId = instanceId;
             localPeerCredential = Guid.Empty;
             instanceGeneration++;
@@ -689,7 +690,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             generation = instanceGeneration;
             if (controllerPeerCredentials.TryGetValue(entered.ControllerId, out var previous) && previous != entered.PeerCredential)
             {
-                ClearStreams(entered.ControllerId, entered.PeerCredential);
+                ClearStreams(entered.ControllerId, previous);
             }
             controllerSteamIds[entered.ControllerId] = entered.SteamId;
             controllerPeerCredentials[entered.ControllerId] = entered.PeerCredential;
@@ -705,6 +706,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 if (actualCredential != entered.PeerCredential ||
                     (entered.SteamId != 0 && actualSteamId != entered.SteamId))
                 {
+                    if (rotatingPendingPeers.Contains(pair.Key)) HoldUnconfirmedUpdates(pair.Key);
                     RemovePeerTracking(pair.Key, out _);
                     invalidPeers.Add(pair.Key);
                 }
@@ -834,11 +836,13 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 TryGetTrackedController(pair.Key, out string trackedControllerId);
                 if (trackedControllerId == controllerId && pair.Value != 0)
                 {
+                    if (rotatingPendingPeers.Contains(pair.Key)) HoldUnconfirmedUpdates(pair.Key);
                     remoteSteamIds.Add(pair.Value);
                 }
             }
+            controllerPeerCredentials.TryGetValue(controllerId, out var departedCredential);
             controllerPeerCredentials.Remove(controllerId);
-            ClearStreams(controllerId);
+            ClearStreams(controllerId, departedCredential);
             RemoveDeferredNatIntroductions(controllerId);
             trackedPeers = RemoveTrackedPeers(controllerId);
             if (routeDiagnostics.TryGetValue(controllerId, out var diagnostics))
@@ -1035,7 +1039,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         if (!pending.Payloads.Where(item => item.Method == DeliveryMethod.ReliableOrdered).Skip(1).Any()) return;
 
         peerSteamIds.TryGetValue(peer, out ulong steamId);
-        pending.AwaitingMembership = (pendingPeerControllers[peer], peerCredentials[peer], steamId);
+        pending.AwaitingMembership = (pendingPeerControllers[peer], peerCredentials[peer], steamId,
+            rotatingPendingPeers.Contains(peer));
     }
 
     // The campaign poller owns these queues until it matches their markers, before it releases held relays.
@@ -1050,9 +1055,11 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 if (pair.Value.AwaitingMembership is not { } remote || remote.ControllerId != entered.ControllerId)
                     continue;
 
-                if (remote.Credential == entered.PeerCredential && (entered.SteamId == 0 || remote.SteamId == entered.SteamId))
+                if (entered.SteamId != 0 && remote.SteamId != entered.SteamId)
+                    DropPendingPayloads(pair.Key, pair.Value);
+                else if (remote.Credential == entered.PeerCredential)
                     confirmed.Add(pair.Key);
-                else
+                else if (!remote.Replacement)
                     DropPendingPayloads(pair.Key, pair.Value);
             }
         }
@@ -1235,7 +1242,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 
 
-    private void ClearReceivedStreams(string controllerId, Guid? replacementCredential = null)
+    private void ClearReceivedStreams(string controllerId, Guid? retiredCredential = null)
     {
         var streamPeers = new HashSet<NetPeer>(ReferenceComparer<NetPeer>.Instance);
         foreach (var pair in receivedDirectStreams
@@ -1257,9 +1264,9 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         foreach (var pair in pendingReliablePayloads.ToArray())
         {
-            // A disconnected replacement still needs the Steam identity check in ConfirmBufferedUpdates.
-            if (pair.Value.AwaitingMembership is { } remote && remote.ControllerId == controllerId &&
-                remote.Credential == replacementCredential) continue;
+            // A replacement can arrive before several queued entries. Only retire the old visit here.
+            if (retiredCredential.HasValue && pair.Value.AwaitingMembership is { } remote &&
+                remote.Replacement && remote.ControllerId == controllerId && remote.Credential != retiredCredential) continue;
 
             if (pair.Value.AwaitingMembership?.ControllerId == controllerId ||
                 pair.Value.WaitingStream?.ControllerId == controllerId ||
@@ -1272,10 +1279,10 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         }
     }
 
-    private void ClearStreams(string controllerId, Guid? replacementCredential = null)
+    private void ClearStreams(string controllerId, Guid retiredCredential)
     {
         sentDirectStreams.Remove(controllerId);
-        ClearReceivedStreams(controllerId, replacementCredential);
+        ClearReceivedStreams(controllerId, retiredCredential);
     }
 
     // Caller holds peerGate. Both receive paths stop admitting updates for this sender for the rest of this visit.

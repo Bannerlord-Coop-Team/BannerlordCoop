@@ -614,8 +614,12 @@ public class LiteNetP2PClientTests
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
-    [Fact]
-    public void SteamReplacement_DirectMarkerFirstWaitsForTheNewCredential()
+    [Theory]
+    [InlineData("none")]
+    [InlineData("leave")]
+    [InlineData("disconnect")]
+    [InlineData("replacement")]
+    public void SteamReplacement_WaitsForItsOwnEntryAcrossEarlierMembershipChanges(string earlierChange)
     {
         using var link = new PromotionFixture(replacingSender: true);
         link.Promote();
@@ -626,6 +630,12 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverRelay();
         link.DisconnectReceiver();
+        if (earlierChange == "leave")
+            link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
+        if (earlierChange == "disconnect")
+            link.ReceiverBroker.Publish(this, new MissionPeerDisconnected("sender", PromotionFixture.Instance));
+        if (earlierChange == "replacement")
+            link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 12345, Guid.NewGuid()));
         link.AssertOrder();
         link.AnnounceSender(steamId: 12345);
 
@@ -789,7 +799,7 @@ public class LiteNetP2PClientTests
             outgoing.Tag = direct;
             sender.ConnectToInstance(Instance);
             Receiver.ConnectToInstance(Instance);
-            // A late entry for the previous instance updates the membership mirror but doesn't map this socket.
+            // An entry still in flight from the previous instance must not confirm this socket.
             if (previousEntry)
                 ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", "previous", 0, Guid.NewGuid()));
             senderBroker.Publish(server, new NetworkMissionCredentialIssued(Instance, senderCredential));

@@ -48,6 +48,8 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(6)]
     public Guid SourceCredential { get; }
 
+    public bool MatchesCredential(Guid credential) => SourceCredential == Guid.Empty || SourceCredential == credential;
+
     /// <summary>
     /// Whether this is the server's entry barrier (see <see cref="EntryBarrier"/>), which carries no payload; derived, so
     /// it never goes on the wire. Null counts too, since an empty payload can arrive either way.
