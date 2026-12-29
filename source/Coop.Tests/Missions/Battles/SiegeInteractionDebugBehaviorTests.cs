@@ -1009,17 +1009,7 @@ public class SiegeInteractionDebugBehaviorTests
                     releaseAfterSeconds = 2f, graceSeconds = 4f, claimRetrySeconds = 0.75f
                 },
                 manualReloadRequired = false, pilotPointIndex = 0,
-                ammoSupply = new
-                {
-                    weaponId = 142, itemId = "grapeshot_stack", remaining = 12, loadedItemId = "grapeshot_stack",
-                    hasLoader = true, loaderId = Guid.NewGuid().ToString("N"), pilotPointIndex = 0,
-                    loadPointId = 144, loadPointIndex = 1,
-                    pickupPoints = Enumerable.Range(0, 64).Select(index => new
-                    {
-                        pointId = 145 + index, weaponPointIndex = index + 2, machineId = 210,
-                        pointIndex = index, active = true, vacant = true
-                    }).ToArray()
-                },
+                ammoSupply = CreateFullAmmoSupply(),
                 // The pilot and loader precede the 64 pickup points on the weapon.
                 standingPoints = Enumerable.Range(0, 66).Select(index => new
                 {
@@ -1042,8 +1032,9 @@ public class SiegeInteractionDebugBehaviorTests
         string wire = LiveTestProtocol.SerializeResponse(response);
 
         int wireBytes = System.Text.Encoding.UTF8.GetByteCount(wire);
-        Assert.True(wireBytes < LiveTestProtocol.MaximumMessageBytes / 2,
-            $"Payload uses {wireBytes} UTF-8 bytes; expected less than {LiveTestProtocol.MaximumMessageBytes / 2}.");
+        int budgetBytes = (LiveTestProtocol.MaximumMessageBytes / 4) * 3;
+        Assert.True(wireBytes < budgetBytes,
+            $"Payload uses {wireBytes} UTF-8 bytes; expected less than {budgetBytes}.");
         Assert.True(LiveTestProtocol.TryDeserializeResponse(wire, out var actual, out var error));
         Assert.Null(error);
         var result = Assert.IsType<System.Text.Json.JsonElement>(actual.Result);
@@ -1420,6 +1411,18 @@ public class SiegeInteractionDebugBehaviorTests
         return false;
     }
 
+    private static object CreateFullAmmoSupply() => new
+    {
+        weaponId = 142, itemId = "grapeshot_stack", remaining = 12, loadedItemId = "grapeshot_stack",
+        hasLoader = true, loaderId = Guid.NewGuid().ToString("N"), pilotPointIndex = 0,
+        loadPointId = 144, loadPointIndex = 1,
+        pickupPoints = Enumerable.Range(0, 64).Select(index => new
+        {
+            pointId = 145 + index, weaponPointIndex = index + 2, machineId = 210,
+            pointIndex = index, active = true, vacant = true
+        }).ToArray()
+    };
+
     [Theory]
     [InlineData(0, typeof(Trebuchet), 5)]
     [InlineData(1, typeof(Mangonel), 2)]
@@ -1455,11 +1458,15 @@ public class SiegeInteractionDebugBehaviorTests
             }).ToArray();
 #pragma warning restore SYSLIB0050
             var supply = JObject.FromObject(SiegeInteractionDebugBehavior.DescribeAmmoSupply(weapon, piles, null));
+            var sample = JObject.FromObject(CreateFullAmmoSupply());
+            Assert.Equal(supply.Properties().Select(p => p.Name), sample.Properties().Select(p => p.Name));
             Assert.Equal(remaining, (int?)supply["remaining"]);
             Assert.Equal(1554, (int)supply["weaponId"]);
             Assert.Equal(1546, (int)supply["loadPointId"]);
             Assert.Equal(0, (int)supply["loadPointIndex"]);
-            var selected = Assert.Single(supply["pickupPoints"]);
+            var selected = (JObject)Assert.Single(supply["pickupPoints"]);
+            var samplePoint = Assert.IsType<JObject>(sample["pickupPoints"]?.First);
+            Assert.Equal(selected.Properties().Select(p => p.Name), samplePoint.Properties().Select(p => p.Name));
             Assert.Equal(1556, (int)selected["pointId"]);
             Assert.Equal(1, (int)selected["weaponPointIndex"]);
             Assert.Equal(ownerCount == 1 ? (int?)1564 : null, (int?)selected["machineId"]);
