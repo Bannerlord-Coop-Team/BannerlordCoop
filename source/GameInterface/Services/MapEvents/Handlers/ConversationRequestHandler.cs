@@ -407,6 +407,12 @@ internal class ConversationRequestHandler : IHandler
             return true;
         }
 
+        // A paid break-in restarts with the camp attacking the player now inside the settlement.
+        if (request.Source == ConversationRestartSource.PlayerEncounter && !request.ArmyTalkEncounter &&
+            !request.ForcePlayerOutFromSettlement && defender.MobileParty.IsBesiegedByCampLeader(attacker.MobileParty) &&
+            attacker.MapEvent == null && defender.MapEvent == null)
+            return true;
+
         if (IsInSiege(attacker.MobileParty) || IsInSiege(defender.MobileParty))
         {
             Logger.Debug(
@@ -447,7 +453,7 @@ internal class ConversationRequestHandler : IHandler
 
     /// <summary>
     /// Whether the attacker, a party inside a besieged settlement, is sallying out against the defender, the player leading its besieger camp.
-    /// Check this before denying siege encounters because it is the one allowed PvP siege encounter.
+    /// The defender initiates this encounter, unlike the restart after a break-in.
     /// </summary>
     private static bool IsSallyOutAgainstCampLeader(
         NetworkRequestConversation request, PartyBase attacker, PartyBase defender)

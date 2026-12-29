@@ -190,10 +190,9 @@ public interface ISiegeEventInterface : IGameAbstraction
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
 
     /// <summary>
-    /// Establishes this player's encounter for a replicated sally-out its party is in, unless it leads the
-    /// sally-out. Other battles are ignored.
+    /// Binds a replicated sally-out or attack on the camp to each participating player's encounter.
     /// </summary>
-    void PromptSallyOut(MapEvent mapEvent);
+    void PromptSiegeFieldBattle(MapEvent mapEvent);
 
     /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
@@ -882,13 +881,15 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
     }
 
-    public void PromptSallyOut(MapEvent mapEvent)
+    public void PromptSiegeFieldBattle(MapEvent mapEvent)
     {
-        if (!mapEvent.IsSallyOut) return;
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return;
+        bool attacksCamp = mapEvent.Component is SiegeOutsideEventComponent;
+        if (!mapEvent.IsSallyOut && !attacksCamp) return;
 
-        // The sally-out leader is still inside StartBattle here, which binds its own encounter.
-        var isSallyOutLeader = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party;
-        if (isSallyOutLeader) return;
+        // A native StartBattle binds its own encounter. A player camp attack came directly from the server.
+        if (mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party &&
+            (!attacksCamp || !mapEvent.DefenderSide.Parties.Any(p => p.Party.MobileParty.IsPlayerParty()))) return;
 
         if (AdoptMainPartyBattleAsEncounter(mapEvent))
             SwitchOrActivateMenu("encounter");

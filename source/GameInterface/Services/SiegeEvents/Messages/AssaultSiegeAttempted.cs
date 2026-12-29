@@ -5,16 +5,18 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace GameInterface.Services.SiegeEvents.Messages;
 
 /// <summary>
-/// The besieger leader chose to assault the walls; ask the server to start the assault.
+/// Requests an assault on the walls or on the besieging army.
 /// </summary>
 public readonly struct AssaultSiegeAttempted : IEvent
 {
     public readonly MobileParty Party;
     public readonly Settlement Settlement;
+    public readonly bool AttackCamp;
 
-    public AssaultSiegeAttempted(MobileParty party, Settlement settlement)
+    public AssaultSiegeAttempted(MobileParty party, Settlement settlement, bool attackCamp = false)
     {
         Party = party;
         Settlement = settlement;
+        AttackCamp = attackCamp;
     }
 }

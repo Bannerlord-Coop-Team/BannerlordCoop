@@ -340,7 +340,10 @@ internal class ClientSiegeEntryHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(obj.Party, out var partyId)) return;
         if (!objectManager.TryGetIdWithLogging(obj.Settlement, out var settlementId)) return;
 
-        network.SendAll(new NetworkRequestSiegeAssault(partyId, settlementId));
+        string reliefSiegeId = null;
+        if (obj.AttackCamp && !objectManager.TryGetIdWithLogging(obj.Settlement.SiegeEvent, out reliefSiegeId)) return;
+
+        network.SendAll(new NetworkRequestSiegeAssault(partyId, settlementId, reliefSiegeId));
     }
 
     private void HandleAssaultPrompt(MessagePayload<NetworkPromptSiegeAssault> payload)

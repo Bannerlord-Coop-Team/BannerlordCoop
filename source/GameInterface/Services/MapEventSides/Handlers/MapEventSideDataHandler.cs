@@ -199,7 +199,7 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
-        siegeEventInterface.PromptSallyOut(mapEvent);
+        siegeEventInterface.PromptSiegeFieldBattle(mapEvent);
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }

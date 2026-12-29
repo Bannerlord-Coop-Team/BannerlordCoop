@@ -6,6 +6,7 @@ using Common.Network.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -113,6 +114,10 @@ internal class ServerSiegeBreakInHandler : IHandler
                 request.RequestId, request.PartyId, request.SettlementId, reason);
             return rejected;
         }
+
+        // Do not charge a stale acceptance when the camp has already gone into battle.
+        if (!party.IsCurrentlyAtSea && siege.BesiegerCamp?.LeaderParty?.MapEvent is { } battle && battle.ContainsPlayerParty())
+            return rejected;
 
         // Asking again for the same siege, even after leaving the menu, gets the first answer instead of losing troops twice.
         if (receipts.TryGet(party, siege, out var receipt))

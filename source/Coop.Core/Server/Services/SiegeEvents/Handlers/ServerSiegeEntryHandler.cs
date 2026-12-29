@@ -25,6 +25,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.SiegeEvents.Handlers;
@@ -262,8 +263,41 @@ internal class ServerSiegeEntryHandler : IHandler
         return ids.ToArray();
     }
 
+    private void AttackCamp(NetPeer peer, NetworkRequestSiegeAssault request)
+    {
+        if (!playerManager.IsSenderControllingParty(peer, request.PartyId)) return;
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(request.PartyId, out var party) ||
+            !objectManager.TryGetObjectWithLogging<Settlement>(request.SettlementId, out var settlement)) return;
+
+        var leader = settlement.SiegeEvent?.BesiegerCamp?.LeaderParty;
+        if (leader == null || !objectManager.TryGetObject<SiegeEvent>(request.ReliefSiegeId, out var siege) ||
+            settlement.SiegeEvent != siege || leader.BesiegerCamp != siege.BesiegerCamp ||
+            leader.MapEvent != null || settlement.Party?.MapEvent != null ||
+            !breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false))
+        {
+            network.Send(peer, new SendInformationMessage("The siege has changed. Choose how to help the defenders again."));
+            return;
+        }
+
+        if (!distanceValidator.TryValidate(party, settlement, out var reason))
+        {
+            settlementInterface.CorrectPartyPosition(party);
+            network.Send(peer, new SendInformationMessage($"Unable to assault the camp: {reason}."));
+            return;
+        }
+
+        // All participants adopt the event from the replicated party adds, including the requester.
+        StartBattleAction.Apply(party.Party, leader.Party);
+    }
+
     private void HandleAssault(MessagePayload<NetworkRequestSiegeAssault> payload)
     {
+        if (payload.What.ReliefSiegeId != null)
+        {
+            GameThread.RunSafe(() => AttackCamp((NetPeer)payload.Who, payload.What), context: nameof(AttackCamp));
+            return;
+        }
+
         var obj = payload.What;
 
         GameThread.RunSafe(() =>
@@ -283,6 +317,9 @@ internal class ServerSiegeEntryHandler : IHandler
             // camp leader is the authoritative attacker, matching vanilla lead_assault_on_consequence.
             if (settlement.Party.MapEvent == null)
             {
+                // A relief battle occupies the camp leader but leaves the settlement party free.
+                if (camp.LeaderParty?.MapEvent != null) return;
+
                 // SiegeEntryFlowPatches only reroutes the assault menu consequence, so the vanilla
                 // preparation-complete on_condition is bypassed; enforce it authoritatively here.
                 if (!camp.IsPreparationComplete)
