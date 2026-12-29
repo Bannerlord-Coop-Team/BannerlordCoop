@@ -63,7 +63,8 @@ internal sealed class ClientDeferredForceTransferScreenTracker : IClientDeferred
 
     internal void OpenParkedForceTransferScreen(bool inMission)
     {
-        if (inMission || parkedForceTransferScreen is not ForceTransferPoolData pool) return;
+        if (inMission) return;
+        if (parkedForceTransferScreen is not ForceTransferPoolData pool) return;
         parkedForceTransferScreen = null;
 
         Logger.Information(

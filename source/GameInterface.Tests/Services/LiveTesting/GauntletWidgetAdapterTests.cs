@@ -840,6 +840,7 @@ public class GauntletWidgetAdapterTests
         navigation.EventFire += (_, name, _) => { if (name == "Click") opens++; };
         Click(navigation);
         Assert.Equal(1, opens);
+        Assert.True(adapter.Read().Widgets.Single(w => w.Native == row).ContentTruncated);
         Click(row);
         Assert.True(row.IsSelected);
         Click(header);

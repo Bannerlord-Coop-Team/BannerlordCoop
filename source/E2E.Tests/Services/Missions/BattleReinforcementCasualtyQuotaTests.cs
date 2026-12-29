@@ -426,6 +426,14 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(0, context._reinforcementSpawnedUnitCountPerFormation[0].troopCount);
             Assert.False(context.ReinforcementSpawnActive);
             Assert.Equal(0f, context.ReinforcementBatchPriority);
+
+            // If the owner disconnects again, both troops removed from the native queue must be recoverable.
+            client.Call(() =>
+            {
+                supplier.SetReserve(new[] { new PartyReserve(returning.PartyId, 1, returning.Entries) }, 5, 0, 1000);
+                Assert.Equal(2, supplier.ClaimRecoveryTroops(returning.PartyId, new Dictionary<string, int>(),
+                    _ => false, new HashSet<int>()));
+            });
         }
         finally
         {
