@@ -1,7 +1,10 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.Alleys.Messages;
+using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
+using SandBox;
+using SandBox.Missions.AgentBehaviors;
 using SandBox.Missions.MissionLogics;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -11,7 +14,7 @@ namespace GameInterface.Services.Alleys.Patches;
 
 /// <summary>
 /// Routes alley acquisition (winning the alley fight and taking the alley over) to the server.
-/// The fight and its take-over UI are a local solo mission on the acquiring client, and the
+/// Only the starter sees the take-over UI after a shared fight. The
 /// authoritative result is only fully known at the take-over party screen's done button. Since
 /// <c>Alley.SetOwner</c> is server-authoritative (the host has no main hero), this captures that
 /// result and sends it as a request instead of running the vanilla done button. The server checks it
@@ -23,12 +26,29 @@ internal class MissionAlleyHandlerPatches
 {
     [HarmonyPatch(nameof(MissionAlleyHandler.StartCommonAreaBattle))]
     [HarmonyPrefix]
-    private static void StartCommonAreaBattlePrefix(TaleWorlds.CampaignSystem.Settlements.Alley alley)
+    private static bool StartCommonAreaBattlePrefix(TaleWorlds.CampaignSystem.Settlements.Alley alley)
     {
-        if (ModInformation.IsServer) return;
-        if (!ContainerProvider.TryResolve<IAlleyFightOwnerTracker>(out var fightOwnerTracker)) return;
+        if (ModInformation.IsServer) return true;
+        if (LocationFightPatches.Current?.Busy == true) return false;
+        if (LocationFightPatches.Current != null)
+            CampaignMission.Current.LastVisitedAlley = alley;
+        if (ContainerProvider.TryResolve<IAlleyFightOwnerTracker>(out var fightOwnerTracker))
+            fightOwnerTracker.Set(alley.Owner);
+        return true;
+    }
 
-        fightOwnerTracker.Set(alley.Owner);
+    [HarmonyPrefix]
+    [HarmonyPatch("CheckAndTriggerConversationWithRivalThug")]
+    private static bool CheckConversationPrefix() => LocationFightPatches.Current?.Busy != true;
+
+    [HarmonyPrefix]
+    [HarmonyPatch("EndFight")]
+    private static void EndFightPrefix()
+    {
+        // A guard puppet still ends the fight by proximity but has no local FightBehavior to disable.
+        if (LocationFightPatches.Current != null)
+            MissionAlleyHandler._guardAgents.RemoveAll(agent => agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator
+                ?.GetBehaviorGroup<AlarmedBehaviorGroup>()?.GetBehavior<FightBehavior>() == null);
     }
 
     [HarmonyPatch("OnPartyScreenDoneClicked")]

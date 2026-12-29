@@ -9,6 +9,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
@@ -121,9 +122,9 @@ public class LocationOwnedAgentReplicator : ILocationOwnedAgentReplicator
     {
         GameThread.RunSafe(() =>
         {
-            if (Mission.Current == null) return;
+            if (Mission.Current == null || !session.IsLocalHost) return;
 
-            var records = BuildOwnedAgentRecords();
+            var records = BuildPopulationRecords();
             if (records.Count == 0) return;
 
             IReadOnlyList<NetworkSpawnLocationAgents> batches =
@@ -277,12 +278,13 @@ public class LocationOwnedAgentReplicator : ILocationOwnedAgentReplicator
         return null;
     }
 
-    // [Game thread] Build catch-up records for the settlement agents WE currently own, at their
-    // CURRENT positions, from the live agent + its recorded binding.
-    private List<LocationAgentSpawnData> BuildOwnedAgentRecords()
+    // A fighter can be on loan to another peer. Its spawn still comes from the population host
+    // so a join racing the end of a fight always has the correct owner to return to.
+    private List<LocationAgentSpawnData> BuildPopulationRecords()
     {
         var records = new List<LocationAgentSpawnData>();
-        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
+        var registry = coopMissionComponent.AgentRegistry;
+        foreach (var info in registry.GetControllerIds().SelectMany(id => registry.GetAgents(id)))
         {
             var agent = info.Agent;
             if (agent == null || !agent.IsActive()) continue;

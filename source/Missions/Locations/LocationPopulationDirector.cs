@@ -104,6 +104,8 @@ public class LocationPopulationDirector : ILocationPopulationDirector
             using (authorityState.ReplayNativePopulation())
             {
                 agentHandler.SpawnLocationCharacters();
+                var alleys = Mission.Current.GetMissionBehavior<MissionAlleyHandler>();
+                if (alleys != null) alleys._agentCachesInitialized = false;
             }
 
             SandBoxHelpers.MissionHelper.SpawnHorses();

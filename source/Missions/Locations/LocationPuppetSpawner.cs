@@ -7,6 +7,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
 using SandBox;
+using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -30,6 +31,8 @@ public interface ILocationPuppetSpawner : IDisposable
 {
     /// <summary>[Game thread] Retry buffered puppets (mission loading / render budget).</summary>
     void DrainPendingPuppets();
+    bool IsTombstoned(Guid agentId);
+    void Despawn(Guid[] ids, string[] destinations = null);
 
     /// <summary>
     /// The local mission finished setting up (player agent + teams exist). Until then every incoming
@@ -135,7 +138,11 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     // out and tombstone the ids so a still-buffered spawn record cannot resurrect them (SR-026).
     private void Handle_NetworkDespawnLocationAgents(MessagePayload<NetworkDespawnLocationAgents> payload)
     {
-        var ids = payload.What.AgentIds;
+        Despawn(payload.What.AgentIds, payload.What.DestinationLocationIds);
+    }
+
+    public void Despawn(Guid[] ids, string[] destinations = null)
+    {
         if (ids == null || ids.Length == 0) return;
 
         lock (tombstoneLock)
@@ -147,8 +154,6 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         {
             pendingPuppets.RemoveAll(data => System.Array.IndexOf(ids, data.AgentId) >= 0);
         }
-
-        var destinations = payload.What.DestinationLocationIds;
 
         GameThread.RunSafe(() =>
         {
@@ -532,6 +537,17 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
 
         if (entry != null) component.CreateAgentNavigator(entry);
         else component.CreateAgentNavigator();
+
+        // Vanilla's first tick often runs before the host's spawn batch.
+        var alley = component.AgentNavigator?.MemberOfAlley;
+        if (alley == null || alley.Owner == Hero.MainHero) return;
+        var handler = Mission.Current.GetMissionBehavior<MissionAlleyHandler>();
+        if (handler?._agentCachesInitialized == true)
+        {
+            handler._rivalThugAgentsAndAgentNavigators[agent] = component.AgentNavigator;
+            if (!handler._conversationTriggeredAlleys.ContainsKey(alley))
+                handler._conversationTriggeredAlleys.Add(alley, false);
+        }
     }
 
     // Native teams a settlement NPC by its roster entry's relation (MissionAgentHandler): Neutral →
@@ -654,7 +670,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private bool IsWithdrawn(string controllerId, out bool wasHost)
         => withdrawalState.IsWithdrawn(controllerId, out wasHost);
 
-    private bool IsTombstoned(Guid agentId)
+    public bool IsTombstoned(Guid agentId)
     {
         lock (tombstoneLock)
         {

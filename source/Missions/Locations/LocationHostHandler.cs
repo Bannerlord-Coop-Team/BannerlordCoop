@@ -12,6 +12,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -53,6 +54,10 @@ internal class LocationHostHandler : IHandler
     // thread (election and departure both run under GameThread.RunSafe).
     private readonly Dictionary<string, int> issuedEpochs = new Dictionary<string, int>();
 
+    // MissionFightHandler has a single callback and a single pair of sides per mission.
+    private readonly Dictionary<string, NetworkLocationFight> fights = new();
+    private readonly Dictionary<string, HashSet<Guid>> fallen = new();
+
     public LocationHostHandler(
         IMessageBroker messageBroker,
         INetwork network,
@@ -68,6 +73,7 @@ internal class LocationHostHandler : IHandler
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
 
+        messageBroker.Subscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Subscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
@@ -76,10 +82,69 @@ internal class LocationHostHandler : IHandler
 
     public void Dispose()
     {
+        messageBroker.Unsubscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
         messageBroker.Unsubscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+    }
+
+    private void Handle_NetworkLocationFight(MessagePayload<NetworkLocationFight> payload)
+    {
+        if (ModInformation.IsClient) return;
+
+        var fight = payload.What;
+        var sender = payload.Who as NetPeer;
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.TryGetCurrentController(sender, out var controllerId) ||
+                controllerId != fight.StarterId) return;
+
+            string instanceId = fight.InstanceId;
+            bool ready = hostRegistry.TryGet(instanceId, out var assignment) &&
+                (assignment.HostControllerId == controllerId || assignment.SuccessorControllerIds.Contains(controllerId));
+            fights.TryGetValue(instanceId, out var active);
+            if (fight.State == LocationFightState.Start)
+            {
+                if (!ready || active != null || fight.Fighters == null ||
+                    (fallen.TryGetValue(instanceId, out var dead) && fight.Fighters.Any(f => dead.Contains(f.AgentId))))
+                {
+                    network.Send(sender, fight.WithState(LocationFightState.Denied));
+                    return;
+                }
+            }
+            else if (!ready || active == null || active.FightId != fight.FightId || active.StarterId != controllerId)
+            {
+                return;
+            }
+
+            if (fight.State == LocationFightState.Start || fight.State == LocationFightState.Progress)
+                fights[instanceId] = fight;
+            else
+                fights.Remove(instanceId);
+
+            foreach (var fighter in fight.Fighters ?? Array.Empty<LocationFighter>())
+            {
+                if (fighter.Health > 0) continue;
+                if (!fallen.TryGetValue(instanceId, out var dead))
+                    fallen[instanceId] = dead = new HashSet<Guid>();
+                dead.Add(fighter.AgentId);
+            }
+
+            BroadcastFight(assignment, fight);
+        }, context: nameof(Handle_NetworkLocationFight));
+    }
+
+    private void BroadcastFight(LocationHostAssignment assignment, NetworkLocationFight fight)
+    {
+        if (playerManager.TryGetPeer(assignment.HostControllerId, out var host))
+            network.Send(host, fight);
+        foreach (var id in assignment.SuccessorControllerIds)
+            if (playerManager.TryGetPeer(id, out var peer))
+                network.Send(peer, fight);
+
+        if (fight.State != LocationFightState.Progress)
+            Logger.Information("[LocationFight] {FightId} in {InstanceId} {State}", fight.FightId, fight.InstanceId, fight.State);
     }
 
     /// <summary>[Client] The location mission FINISHED LOADING (we are mission-ready, SR-010): ask the
@@ -151,6 +216,12 @@ internal class LocationHostHandler : IHandler
                 Logger.Information("[LocationHost] Elected NPC host {Host} (first mission-ready) for location {InstanceId} at epoch {Epoch}",
                     requesterId, instanceId, epoch);
             }
+
+            // A catch-up spawn can have been sent before the death, on the independent mission channel.
+            if (requester != null && fallen.TryGetValue(instanceId, out var dead))
+                network.Send(requester, new NetworkDespawnLocationAgents(dead.ToArray(), null));
+            if (requester != null && fights.TryGetValue(instanceId, out var active))
+                network.Send(requester, active.WithState(LocationFightState.Start));
         });
     }
 
@@ -167,6 +238,12 @@ internal class LocationHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            if (isInstanceEmpty)
+            {
+                fights.Remove(instanceId);
+                fallen.Remove(instanceId);
+            }
+
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
 
@@ -179,6 +256,12 @@ internal class LocationHostHandler : IHandler
                     instanceId, controllerId);
                 hostRegistry.Remove(instanceId);
                 return;
+            }
+
+            if (fights.TryGetValue(instanceId, out var fight) && fight.StarterId == controllerId)
+            {
+                fights.Remove(instanceId);
+                BroadcastFight(assignment, fight.WithState(LocationFightState.Cancelled));
             }
 
             var successors = new List<string>(assignment.SuccessorControllerIds);

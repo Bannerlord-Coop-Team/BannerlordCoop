@@ -1,4 +1,4 @@
-using Common.Logging;
+﻿using Common.Logging;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
@@ -6,6 +6,7 @@ using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -75,12 +76,17 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
         // Prefer an unbound local entry with this character and entry id, such as a synced hero or
         // NPC, so the puppet attaches to exactly the entry the rest of the sync stack manages.
+        Alley alley = null;
+        if (!string.IsNullOrEmpty(rosterData.AlleyId))
+            objectManager.TryGetObjectWithLogging(rosterData.AlleyId, out alley);
+
         foreach (var candidate in location.GetCharacterList() ?? (IEnumerable<LocationCharacter>)new List<LocationCharacter>())
         {
             if (candidate?.Character != character) continue;
             if (roster.GetEntryId(candidate) != rosterData.EntryId) continue;
             if (LocationCharacterGuardPatches.IsBoundToLiveAgent(candidate)) continue;
 
+            if (alley != null) candidate.SetAlleyOfCharacter(alley);
             entry = candidate;
             return true;
         }
@@ -109,6 +115,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
             rosterData.PrefabBones,
             rosterData.PrefabNames);
 
+        if (alley != null) entry.SetAlleyOfCharacter(alley);
         location._characterList ??= new List<LocationCharacter>();
         location._characterList.Add(entry);
         // Records with a server entry id join the synced roster, so the next snapshot or a late server
