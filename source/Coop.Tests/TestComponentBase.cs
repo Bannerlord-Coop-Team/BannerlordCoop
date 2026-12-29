@@ -22,6 +22,7 @@ using GameInterface.Services.CampaignService.Interfaces;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Voice;
 using GameInterface.Services.Villages;
+using GameInterface.Services.Weather;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapTracking;
@@ -139,6 +140,7 @@ internal abstract class TestComponentBase
         RegisterMock<ITimeControlInterface>(builder);
         RegisterMock<ITroopRosterInterface>(builder);
         RegisterMock<IMapTimeTrackerInterface>(builder);
+        RegisterMock<IWeatherGrid>(builder);
         RegisterMock<IJoinCampaignBaselineSender>(builder);
         RegisterMock<IJoinCampaignKingdomBaseLineSender>(builder);
         RegisterMock<ILoadingInterface>(builder);
