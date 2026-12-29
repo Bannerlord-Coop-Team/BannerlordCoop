@@ -31,6 +31,7 @@ internal class VillageCommonsWorldPatches
     private static void Destroyed(MobileParty mobileParty, PartyBase destroyerParty) =>
         Run(events => events.PartyDestroyed(mobileParty, destroyerParty));
 
+    // VillageCommonsWorldEventService replaces these listeners with BattleEnded, PartyDestroyed and Joined.
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnMapEventEnded))]
     [HarmonyPrefix]
     private static bool NativeBattleEnded() => false;
