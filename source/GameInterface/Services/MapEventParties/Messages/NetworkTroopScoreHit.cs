@@ -6,8 +6,7 @@ namespace GameInterface.Services.MapEventParties.Messages;
 
 /// <summary>
 /// Client → server: one of the sender's troops scored a hit; apply it to the authoritative
-/// <c>MapEventParty</c>. The attacker is keyed by character because battle setup can replace its spawn-time
-/// descriptor before the server applies the hit.
+/// <c>MapEventParty</c>. The character is a fallback if battle setup replaced the spawn descriptor.
 /// </summary>
 [ProtoContract]
 public readonly struct NetworkTroopScoreHit : ICommand
@@ -29,8 +28,10 @@ public readonly struct NetworkTroopScoreHit : ICommand
     // Null when the attacker's formation has no captain.
     [ProtoMember(8)]
     public readonly string CaptainId;
+    [ProtoMember(9)]
+    public readonly int AttackerTroopSeed;
 
-    public NetworkTroopScoreHit(string mapEventPartyId, string attackingTroopId, string attackedTroopId, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, string captainId)
+    public NetworkTroopScoreHit(string mapEventPartyId, string attackingTroopId, string attackedTroopId, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, string captainId, int attackerTroopSeed = 0)
     {
         MapEventPartyId = mapEventPartyId;
         AttackingTroopId = attackingTroopId;
@@ -40,5 +41,6 @@ public readonly struct NetworkTroopScoreHit : ICommand
         IsSimulatedHit = isSimulatedHit;
         AttackerWeapon = attackerWeapon;
         CaptainId = captainId;
+        AttackerTroopSeed = attackerTroopSeed;
     }
 }

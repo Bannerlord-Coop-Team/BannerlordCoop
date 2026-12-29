@@ -255,7 +255,8 @@ internal class MapEventPartyHandler : IHandler
             obj.IsSimulatedHit,
             // vanilla only reads the weapon for a hero attacker (OnHeroCombatHit)
             obj.AttackingTroop.IsHero ? obj.AttackerWeapon : null,
-            captainId));
+            captainId,
+            obj.AttackerTroopSeed));
     }
 
     private void Handle_NetworkTroopScoreHit(MessagePayload<NetworkTroopScoreHit> payload)
@@ -283,69 +284,47 @@ internal class MapEventPartyHandler : IHandler
                 objectManager.TryGetObjectWithLogging(obj.CaptainId, out captain);
             }
 
-            ApplyTroopScoreHit(
-                mapEventParty,
-                attackingTroop,
+            if (FindAttacker(mapEventParty, attackingTroop, obj.AttackerTroopSeed) is not { } descriptor) return;
+
+            mapEventParty.OnTroopScoreHit(
+                descriptor,
                 attackedTroop,
                 obj.Damage,
                 obj.IsFatal,
-                obj.IsSimulatedHit,
+                isTeamKill: false,
                 obj.AttackerWeapon,
+                obj.IsSimulatedHit,
                 captain);
         }, context: nameof(Handle_NetworkTroopScoreHit));
     }
 
-    private void ApplyTroopScoreHit(
-        MapEventParty mapEventParty,
-        CharacterObject attackingTroop,
-        CharacterObject attackedTroop,
-        int damage,
-        bool isFatal,
-        bool isSimulatedHit,
-        WeaponComponentData attackerWeapon,
-        CharacterObject captain)
+    private static UniqueTroopDescriptor? FindAttacker(MapEventParty mapEventParty, CharacterObject attackingTroop, int seed)
     {
         var roster = mapEventParty.Troops;
-        UniqueTroopDescriptor? fallbackDescriptor = null;
         if (roster != null)
         {
+            // A projectile can land after its shooter dies. Count the hit without giving a survivor his xp.
+            var descriptor = new UniqueTroopDescriptor(seed);
+            if (roster._elementDictionary.TryGetValue(descriptor, out var attacker) && attacker.Troop == attackingTroop)
+                return descriptor;
+
+            // Battle setup can rebuild the roster after the client received its spawn seeds.
+            UniqueTroopDescriptor? fallbackDescriptor = null;
             foreach (var element in roster)
             {
                 if (element.Troop != attackingTroop) continue;
                 fallbackDescriptor ??= element.Descriptor;
-                if (element.IsKilled || element.IsWounded || element.IsRouted) continue;
-
-                mapEventParty.OnTroopScoreHit(
-                    element.Descriptor,
-                    attackedTroop,
-                    damage,
-                    isFatal,
-                    isTeamKill: false,
-                    attackerWeapon,
-                    isSimulatedHit,
-                    captain);
-                return;
+                if (!element.IsKilled && !element.IsWounded && !element.IsRouted)
+                    return element.Descriptor;
             }
-        }
 
-        if (fallbackDescriptor.HasValue)
-        {
-            // The score message may arrive after the matching attacker became a casualty.
-            mapEventParty.OnTroopScoreHit(
-                fallbackDescriptor.Value,
-                attackedTroop,
-                damage,
-                isFatal,
-                isTeamKill: false,
-                attackerWeapon,
-                isSimulatedHit,
-                captain);
-            return;
+            if (fallbackDescriptor.HasValue) return fallbackDescriptor;
         }
 
         Logger.Warning(
             "Score hit for {AttackingTroop} dropped: no matching troop in party {Party}'s current roster",
             attackingTroop.StringId,
             mapEventParty.Party?.Id);
+        return null;
     }
 }

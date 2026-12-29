@@ -80,7 +80,7 @@ internal class MapEventPartyPatches
             return false;
 
         MessageBroker.Instance.Publish(__instance, new OnTroopScoreHitAttempted(
-            __instance, attackerElement.Troop, attackedTroop, damage, isFatal, isSimulatedHit, attackerWeapon, captain));
+            __instance, attackerElement.Troop, attackedTroop, damage, isFatal, isSimulatedHit, attackerWeapon, captain, attackerTroopDesc.UniqueSeed));
 
         return false;
     }

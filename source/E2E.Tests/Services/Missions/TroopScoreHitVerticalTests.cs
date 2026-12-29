@@ -1,4 +1,5 @@
 ﻿using Coop.Api.Messaging;
+using Common.Network;
 using Common.Util;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventParties.Messages;
@@ -6,6 +7,7 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
+using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -76,6 +78,49 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
         });
 
         AssertClientsConvergedOn(partyId, serverContribution);
+    }
+
+    [Fact]
+    public void LiveBattleScoreHit_WhenAnotherSoldierOfTheSameTypeDies_OnlyTheSurvivorKeepsXp()
+    {
+        var (partyId, firstSeed, _) = SetupScoredBattleOnServer(attackerCount: 2);
+        int secondSeed = 0;
+        int contributionBefore = 0;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MapEventParty>(partyId);
+            var attacker = Server.GetRegisteredObject<CharacterObject>("e2e_attacker");
+            contributionBefore = party.ContributionToBattle;
+            secondSeed = party.Troops.Single(element =>
+                element.Troop == attacker && element.Descriptor.UniqueSeed != firstSeed).Descriptor.UniqueSeed;
+        });
+
+        var reporter = Clients.First();
+        reporter.Call(() =>
+        {
+            var party = reporter.GetRegisteredObject<MapEventParty>(partyId);
+            var attacker = reporter.CreateRegisteredObject<CharacterObject>("e2e_attacker");
+            attacker.Culture = ObjectHelper.SkipConstructor<CultureObject>();
+            var victim = reporter.CreateRegisteredObject<CharacterObject>("e2e_victim");
+
+            IAgentOriginBase first = new CoopAgentOrigin(attacker, party.Party, 0, null, new UniqueTroopDescriptor(firstSeed));
+            IAgentOriginBase second = new CoopAgentOrigin(attacker, party.Party, 0, null, new UniqueTroopDescriptor(secondSeed));
+            first.OnScoreHit(victim, null, 30, false, false, null);
+            second.OnScoreHit(victim, null, 30, false, false, null);
+            reporter.Resolve<INetwork>().SendAll(new NetworkRequestBattleCasualty(
+                partyId, "e2e_attacker", wounded: false, troopSeed: secondSeed));
+
+            // The second soldier's last arrow lands after he dies.
+            second.OnScoreHit(victim, null, 30, false, false, null);
+        });
+
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MapEventParty>(partyId);
+            Assert.Equal(3 * ScoreHitXp, party.ContributionToBattle - contributionBefore);
+            Assert.True(party.Troops[new UniqueTroopDescriptor(secondSeed)].IsKilled);
+            Assert.Equal(ScoreHitXp, party.Troops[new UniqueTroopDescriptor(firstSeed)].XpGained);
+        });
     }
 
     [Fact]
@@ -313,11 +358,11 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
     }
 
     /// <summary>
-    /// Stands up a coop battle whose attacker-side party holds one flattened troop, ready to be scored
-    /// against: returns the party's id, the troop's roster descriptor seed and the victim character's id
+    /// Stands up a coop battle whose attacker-side party holds flattened troops, ready to be scored
+    /// against: returns the party's id, the first troop's roster descriptor seed and the victim character's id
     /// (both characters registered on the server as "e2e_attacker"/"e2e_victim").
     /// </summary>
-    private (string partyId, int troopSeed, string victimId) SetupScoredBattleOnServer()
+    private (string partyId, int troopSeed, string victimId) SetupScoredBattleOnServer(int attackerCount = 1)
     {
         var (mapEventId, _) = SetupCoopBattle("attacker", "defender");
 
@@ -343,7 +388,7 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
 
             // Flatten the battle roster the way the engine does; the score hit is keyed on the descriptor
             // seed the roster minted for the troop.
-            party.Party.MemberRoster.AddToCounts(attacker, 1);
+            party.Party.MemberRoster.AddToCounts(attacker, attackerCount);
             party.Update();
 
             bool found = false;

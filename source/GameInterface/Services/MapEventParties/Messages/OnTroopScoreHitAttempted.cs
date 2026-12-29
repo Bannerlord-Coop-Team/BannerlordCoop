@@ -22,8 +22,9 @@ public readonly struct OnTroopScoreHitAttempted : IEvent
     public readonly WeaponComponentData AttackerWeapon;
     // The attacker's formation captain, null when it has none. Feeds the captain perk bonus of the xp model.
     public readonly CharacterObject Captain;
+    public readonly int AttackerTroopSeed;
 
-    public OnTroopScoreHitAttempted(MapEventParty mapEventParty, CharacterObject attackingTroop, CharacterObject attackedTroop, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, CharacterObject captain)
+    public OnTroopScoreHitAttempted(MapEventParty mapEventParty, CharacterObject attackingTroop, CharacterObject attackedTroop, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, CharacterObject captain, int attackerTroopSeed = 0)
     {
         MapEventParty = mapEventParty;
         AttackingTroop = attackingTroop;
@@ -33,5 +34,6 @@ public readonly struct OnTroopScoreHitAttempted : IEvent
         IsSimulatedHit = isSimulatedHit;
         AttackerWeapon = attackerWeapon;
         Captain = captain;
+        AttackerTroopSeed = attackerTroopSeed;
     }
 }
