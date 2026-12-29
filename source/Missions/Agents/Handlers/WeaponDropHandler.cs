@@ -133,6 +133,7 @@ public class WeaponDropHandler : IWeaponDropHandler
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IDeathDropTracker deathDrops;
     private readonly IWeaponDropClock clock;
+    private readonly IMissionWeaponMatcher weaponMatcher;
     private readonly Dictionary<(Guid AgentId, EquipmentIndex Slot), Queue<ObservedDrop>> pendingDrops =
         new Dictionary<(Guid AgentId, EquipmentIndex Slot), Queue<ObservedDrop>>();
     private readonly Dictionary<Guid, NetworkWeaponDropped> activeDrops =
@@ -168,6 +169,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         IBattleNetwork network,
         IObjectManager objectManager,
         IWeaponDropWorldItemSpawner worldItemSpawner,
+        IMissionWeaponMatcher weaponMatcher,
         IDeathDropTracker deathDrops,
         IWeaponDropClock clock)
         : this(
@@ -178,6 +180,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             objectManager,
             worldItemSpawner,
             null,
+            weaponMatcher,
             deathDrops,
             clock)
     {
@@ -191,6 +194,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         IObjectManager objectManager,
         IWeaponDropWorldItemSpawner worldItemSpawner,
         IControllerIdProvider controllerIdProvider,
+        IMissionWeaponMatcher weaponMatcher,
         IDeathDropTracker deathDrops,
         IWeaponDropClock clock)
     {
@@ -203,6 +207,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         this.controllerIdProvider = controllerIdProvider;
         this.deathDrops = deathDrops;
         this.clock = clock;
+        this.weaponMatcher = weaponMatcher;
 
         messageBroker.Subscribe<WeaponDropped>(HandleWeaponDropped);
         messageBroker.Subscribe<NetworkWeaponDropped>(HandleNetworkWeaponDropped);
@@ -2284,13 +2289,10 @@ public class WeaponDropHandler : IWeaponDropHandler
             controllerId);
     }
 
-    // Only a tableau item shows its banner, and replayed missiles arrive without one.
-    internal static bool WeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
+    private bool WeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
         !current.IsEmpty &&
-        current.Item == canonical.Item &&
-        current.ItemModifier == canonical.ItemModifier &&
         current.RawDataForNetwork == canonical.RawDataForNetwork &&
-        (!current.Item.IsUsingTableau || current.Banner?.Serialize() == canonical.Banner?.Serialize());
+        weaponMatcher.MatchesIdentity(current, canonical);
 
     private static bool IsValidEquipmentIndex(EquipmentIndex equipmentIndex) =>
         equipmentIndex >= EquipmentIndex.WeaponItemBeginSlot &&
