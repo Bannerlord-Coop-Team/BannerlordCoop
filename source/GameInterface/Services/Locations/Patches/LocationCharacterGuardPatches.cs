@@ -38,6 +38,8 @@ internal class LocationCharacterGuardPatches
         __state = null;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
+        if (fromLocation == null && ContainerProvider.TryResolve<ILocationMissionCharacters>(out var additions) &&
+            additions.TryCapture(toLocation, locationCharacter)) return false;
         if (locationCharacter?.Character?.IsHero == true && !IsLocalPlayerPartyCharacter(locationCharacter)) return false;
 
         // Moving between two locations removes the NPC from the source without killing it.

@@ -13,7 +13,7 @@ namespace E2E.Tests.Services.Locations;
 /// <summary>
 /// PVP is disabled in coop location missions: <c>LocationPvpBlockPatch</c> (an <c>Agent.RegisterBlow</c>
 /// prefix) suppresses any blow whose victim or attacker is a remote player's puppet (human,
-/// <see cref="AgentControllerType.None"/>) — locations have no damage routing, so an applied blow would be
+/// <see cref="AgentControllerType.None"/>) — outside a granted fight, an applied blow would be
 /// local-only divergence. The prefix is invoked directly (reflection — the patch class is internal) against
 /// mock-engine agents so the verdicts are deterministic and independent of prefix ordering with the
 /// mock-engine's own RegisterBlow shim.
@@ -29,7 +29,7 @@ public class LocationPvpBlockPatchTests : E2ETestEnvironment
 
     /// <summary>Runs the patch prefix; the return value is Harmony's "run the original" verdict.</summary>
     private static bool BlowApplies(Agent victim, Blow blow)
-        => (bool)PrefixMethod.Invoke(null, new object[] { victim, blow });
+        => (bool)PrefixMethod.Invoke(null, new object[] { victim, blow, default(AttackCollisionData) });
 
     [Fact]
     public void LocationMission_BlowsToAndFromPuppets_AreSuppressed()

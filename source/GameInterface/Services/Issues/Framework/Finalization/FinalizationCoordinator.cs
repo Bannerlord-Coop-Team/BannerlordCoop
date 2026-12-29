@@ -114,6 +114,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
+        conversationGuard.NoteQuestRequest(payload.What.Quest);
         acceptCoordinator.RunWhenAccepted(issue, () =>
         {
             messageBroker.Publish(this, new QuestAcceptanceFinished(payload.What.Quest));
@@ -135,6 +136,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
+        conversationGuard.NoteQuestRequest(payload.What.Quest);
         acceptCoordinator.RunWhenAccepted(issue, () =>
         {
             messageBroker.Publish(this, new QuestAcceptanceFinished(payload.What.Quest));
@@ -418,6 +420,9 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 
     private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner)
     {
+        if (isOwner && IsRunningLocally(issue.IssueQuest))
+            conversationGuard.CloseQuestConversation(issue.IssueQuest);
+
         using (new AllowedThread())
         using (new QuestEndingReplay())
         using (new QuestJournalReplay())

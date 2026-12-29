@@ -1,32 +1,61 @@
+﻿using GameInterface.Services.MapEvents;
 using HarmonyLib;
+using SandBox;
+using SandBox.Missions.MissionLogics;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
 /// <summary>
-/// Disables PVP in coop location missions (tavern/indoor, town centre, castle courtyard, village): a blow whose
-/// victim or attacker is a remote player's puppet is suppressed before the engine applies it. Locations sync
-/// presence and movement but have NO damage routing (unlike coop field battles, where
-/// <see cref="MapEvents.Patches.BattleBlowInterceptPatch"/> routes a puppet blow to its owner), so an applied
-/// blow would be local-only: the victim's owner never hears about it and the "dead" player keeps walking on
-/// every other client. Remote players spawn as puppets with <see cref="AgentControllerType.None"/>
-/// (<c>CoopLocationsController.SpawnAgent</c>); native NPCs are AI/Player-controlled and take blows as usual,
-/// so brawling with the locals still works — just not with other players. The attacker side is guarded too:
-/// a puppet's replicated attack animation still produces real melee hits on this client, which would otherwise
-/// damage the local player.
+/// Block blows involving puppets. Only the starter turns the fighting NPCs back into AI.
 /// </summary>
 [HarmonyPatch(typeof(Agent), nameof(Agent.RegisterBlow))]
 internal class LocationPvpBlockPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(Agent __instance, Blow blow)
+    private static bool Prefix(Agent __instance, Blow blow, in AttackCollisionData collisionData)
     {
         var mission = Mission.Current;
         if (!LocationMissionTracker.IsLocationMission(mission)) return true;
 
+        var attacker = blow.OwnerId == -1 ? null : mission.FindAgentWithIndex(blow.OwnerId);
+        var fight = LocationFightPatches.Current;
+        if (fight != null)
+        {
+            if (fight.Busy) return fight.CanHit(attacker, __instance);
+
+            // A first swing can start an alley fight too. Wait for the grant before anyone deals damage.
+            if (blow.InflictedDamage > 0 && attacker != null && attacker == Agent.Main && attacker.IsHuman &&
+                __instance.IsHuman && !__instance.IsEnemyOf(attacker))
+            {
+                var alley = __instance.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley;
+                var handler = mission.GetMissionBehavior<MissionAlleyHandler>();
+                if (alley != null && handler != null)
+                {
+                    var collision = collisionData;
+                    WeaponComponentData weapon = null;
+                    if (blow.IsMissile)
+                    {
+                        // OnAgentHit indexes the live missile table. Only the weapon survives admission.
+                        int index = blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
+                        if (mission._missilesDictionary.TryGetValue(index, out var missile))
+                            weapon = missile.Weapon.CurrentUsageItem;
+                        blow.WeaponRecord._isMissile = false;
+                        blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
+                    }
+                    fight.Challenge(alley, () =>
+                    {
+                        if (__instance._isDeleted || !__instance.IsActive() || attacker != Agent.Main || !attacker.IsActive()) return;
+                        BattleSpawnGate.RunWithRoutedBlow(weapon, null, () => __instance.RegisterBlow(blow, in collision));
+                    });
+                    return false;
+                }
+            }
+        }
+
         if (IsRemotePlayerPuppet(__instance)) return false;
-        if (IsRemotePlayerPuppet(mission.FindAgentWithIndex(blow.OwnerId))) return false;
+        if (IsRemotePlayerPuppet(attacker)) return false;
 
         return true;
     }

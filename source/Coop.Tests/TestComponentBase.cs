@@ -184,6 +184,7 @@ internal abstract class TestComponentBase
         RegisterMock<ILocationHostRegistry>(builder);
         // ServerLocationCharacterRemovalHandler (Coop.Core) needs the NPC roster.
         RegisterMock<ILocationNpcRoster>(builder);
+        RegisterMock<ILocationMissionCharacters>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,
         // which the real containers get from GameInterfaceModule.
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();

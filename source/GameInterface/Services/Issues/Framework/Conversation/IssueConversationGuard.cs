@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using System;
@@ -19,6 +20,9 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
 {
     private readonly IObjectManager objectManager;
     private readonly List<(string[] IssueOwnerIds, Action Apply)> waiting = new();
+
+    private readonly HashSet<QuestBase> dialogueRequests = new(ReferenceComparer<QuestBase>.Instance);
+    private int consequenceDepth;
 
     public IssueConversationGuard(IObjectManager objectManager)
     {
@@ -47,8 +51,35 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         apply();
     }
 
+    public void BeginConsequence() => consequenceDepth++;
+    public void EndConsequence() => consequenceDepth--;
+
+    public void NoteQuestRequest(QuestBase quest)
+    {
+        if (consequenceDepth > 0 && Campaign.Current.ConversationManager.IsConversationInProgress)
+            dialogueRequests.Add(quest);
+    }
+
+    public void CloseQuestConversation(QuestBase quest)
+    {
+        var conversation = Campaign.Current.ConversationManager;
+        if (conversation?.IsConversationInProgress != true) return;
+
+        // RemoveRelatedLines drops sentences without updating the indices held by the open dialogue.
+        bool BelongsToQuest(int index) => index >= 0 && index < conversation._sentences.Count &&
+            conversation._sentences[index].RelatedObject == quest;
+
+        // Keep a hand-in's final line. A branch may only advance the dialogue, so protect fresh options too.
+        if ((BelongsToQuest(conversation._currentSentence) && !dialogueRequests.Contains(quest)) ||
+            conversation.CurOptions?.Any(option => BelongsToQuest(option.SentenceNo) &&
+                conversation._sentences[option.SentenceNo].InputToken == conversation.ActiveToken &&
+                conversation._sentences[option.SentenceNo].Id == option.Id) == true)
+            conversation.EndConversation();
+    }
+
     public void OnConversationEnded()
     {
+        dialogueRequests.Clear();
         if (waiting.Count == 0) return;
 
         var stillWaiting = new HashSet<string>();

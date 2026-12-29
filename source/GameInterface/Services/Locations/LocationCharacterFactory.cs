@@ -137,6 +137,10 @@ internal static class LocationCharacterFactory
             }
         }
 
+        string alleyId = null;
+        if (locationCharacter.MemberOfAlley != null)
+            objectManager.TryGetId(locationCharacter.MemberOfAlley, out alleyId);
+
         data = new LocationCharacterData(
             locationId,
             characterId,
@@ -150,7 +154,8 @@ internal static class LocationCharacterFactory
             locationCharacter.UseCivilianEquipment,
             prefabBones,
             prefabNames,
-            entryId);
+            entryId,
+            alleyId);
 
         return true;
     }

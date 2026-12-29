@@ -26,6 +26,10 @@ public readonly struct NetworkQuestSolutionAccepted : ICommand
 
     [ProtoMember(7)]
     public readonly bool HasQuestDueTime;
+
+    [ProtoMember(8)]
+    public readonly string[] CreatedHeroIds;
+
     public NetworkQuestSolutionAccepted(
         string issueOwnerId,
         string issueId,
@@ -33,7 +37,8 @@ public readonly struct NetworkQuestSolutionAccepted : ICommand
         float difficultyMultiplier,
         byte[] captured,
         long questDueTimeTicks = 0,
-        bool hasQuestDueTime = false)
+        bool hasQuestDueTime = false,
+        string[] createdHeroIds = null)
     {
         IssueOwnerId = issueOwnerId;
         IssueId = issueId;
@@ -42,5 +47,6 @@ public readonly struct NetworkQuestSolutionAccepted : ICommand
         Captured = captured;
         QuestDueTimeTicks = questDueTimeTicks;
         HasQuestDueTime = hasQuestDueTime;
+        CreatedHeroIds = createdHeroIds;
     }
 }
