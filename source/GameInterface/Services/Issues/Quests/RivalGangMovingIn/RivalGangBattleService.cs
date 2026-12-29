@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using Common.Network;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
 using GameInterface.Services.MapEventSides.Patches;
@@ -14,6 +15,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
 
@@ -23,15 +25,12 @@ namespace GameInterface.Services.Issues.Quests.RivalGangMovingIn;
 internal interface IRivalGangBattleService
 {
     void Start(Quest quest);
-    bool Finish(Quest quest, bool won, bool betrayed);
+    bool Finish(Quest quest, BattleState result, bool betrayed);
     bool AwaitingHandIn(Quest quest);
-    void Dismiss(Quest quest);
     void Route(NetPeer peer, MapEventParty party, UniqueTroopDescriptor troop);
     void Abort(Quest quest);
     bool IsGangFight(MapEvent battle);
     void Release(Quest quest);
-    void SyncData(IDataStore store);
-    void RecoverAfterLoad();
 }
 
 /// <inheritdoc/>
@@ -42,20 +41,23 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
     private readonly IIssueOwnerResolver owners;
     private readonly IPlayerManager players;
     private readonly INetwork network;
-    private readonly List<RivalGangFight> fights = new();
-    private List<RivalGangFight> loaded;
+    private readonly QuestPartyCleanup cleanup;
+    private readonly Dictionary<Quest, (Hero Owner, MobileParty Party)> fights = new();
+    private readonly HashSet<Quest> handIns = new();
 
-    public RivalGangBattleService(IObjectManager objects, IIssueOwnerResolver owners, IPlayerManager players, INetwork network)
+    public RivalGangBattleService(IObjectManager objects, IIssueOwnerResolver owners, IPlayerManager players,
+        INetwork network, QuestPartyCleanup cleanup)
     {
         this.objects = objects;
         this.owners = owners;
         this.players = players;
         this.network = network;
+        this.cleanup = cleanup;
     }
 
     public void Start(Quest quest)
     {
-        if (fights.Any(f => f.Quest == quest)) return;
+        if (fights.ContainsKey(quest) || AwaitingHandIn(quest)) return;
         var owner = Hero.MainHero;
         var party = owner?.PartyBelongedTo;
         if (party == null || quest._questSettlement == null || party.CurrentSettlement != quest._questSettlement ||
@@ -71,8 +73,8 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         {
             quest.CreateRivalGangLeaderParty();
             quest.CreateAllyGangLeaderParty();
+            TrackFight(quest, owner, party);
             quest._preparationsComplete = true;
-            fights.Add(new RivalGangFight(quest, owner, party));
             quest._isFinalStage = true;
             quest._isReadyToBeFinalized = true;
             var battle = FieldBattleEventComponent.CreateFieldBattleEvent(party.Party, quest._rivalGangLeaderParty.Party).MapEvent;
@@ -88,6 +90,13 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
 
         Abort(quest);
         Send(quest, RivalGangNotice.Refused);
+    }
+
+    internal void TrackFight(Quest quest, Hero owner, MobileParty party)
+    {
+        cleanup.Track(quest._rivalGangLeaderParty, quest._rivalGangLeaderHenchmanHero);
+        cleanup.Track(quest._allyGangLeaderParty, quest._allyGangLeaderHenchmanHero);
+        fights.Add(quest, (owner, party));
     }
 
     private bool Send(Quest quest, RivalGangNotice notice)
@@ -109,13 +118,12 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         return true;
     }
 
-    public bool Finish(Quest quest, bool won, bool betrayed)
+    public bool Finish(Quest quest, BattleState result, bool betrayed)
     {
-        var fight = fights.Find(f => f.Quest == quest);
-        if (fight == null || fight.AwaitingHandIn) return false;
+        if (!fights.TryGetValue(quest, out var fight)) return false;
         var battle = fight.Party.MapEvent;
         if (battle == null || battle.IsFinalized || battle != quest._rivalGangLeaderParty?.MapEvent ||
-            battle != fight.Ally.MapEvent || fight.Owner.PartyBelongedTo != fight.Party)
+            battle != quest._allyGangLeaderParty?.MapEvent || fight.Owner.PartyBelongedTo != fight.Party)
         {
             Abort(quest);
             Send(quest, RivalGangNotice.Refused);
@@ -123,23 +131,39 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         }
 
         quest._hasBetrayedQuestGiver = betrayed;
-        fight.AwaitingHandIn = won && !betrayed;
-        EndBattle(fight, won ? BattleState.AttackerVictory : BattleState.DefenderVictory);
-        if (fight.AwaitingHandIn) Send(quest, RivalGangNotice.HandIn);
+        EndBattle(quest, result);
+        if (result == BattleState.AttackerVictory && !betrayed)
+        {
+            handIns.Add(quest);
+            Send(quest, RivalGangNotice.HandIn);
+        }
+        else RemoveParties(quest);
         return true;
     }
 
-    public bool AwaitingHandIn(Quest quest) => fights.Any(f => f.Quest == quest && f.AwaitingHandIn);
+    public bool AwaitingHandIn(Quest quest) => handIns.Contains(quest);
+
+    public bool IsGangFight(MapEvent battle) => FindQuest(battle) != null;
+
+    private Quest FindQuest(MapEvent battle)
+    {
+        if (battle == null) return null;
+        foreach (var pair in fights)
+        {
+            if (pair.Value.Party.MapEvent == battle && pair.Key._rivalGangLeaderParty?.MapEvent == battle)
+                return pair.Key;
+        }
+        return null;
+    }
 
     public void Route(NetPeer peer, MapEventParty party, UniqueTroopDescriptor troop)
     {
         var battle = party.Party.MapEvent;
-        if (battle == null || battle.IsFinalized) return;
-        var fight = fights.Find(f => !f.AwaitingHandIn && f.Party.MapEvent == battle && f.Ally.MapEvent == battle);
-        if (fight == null) return;
-        var issue = IssueManager.GetIssueOfQuest(fight.Quest);
+        var quest = FindQuest(battle);
+        if (quest == null || battle.IsFinalized || quest._allyGangLeaderParty?.MapEvent != battle) return;
+        var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null ||
-            !owners.TryResolveRequestingOwner(issue, peer, out _, out _, out var owner) || owner != fight.Party ||
+            !owners.TryResolveRequestingOwner(issue, peer, out _, out _, out var owner) || owner != fights[quest].Party ||
             party.Troops == null || !party.Troops._elementDictionary.TryGetValue(troop, out var fighter) ||
             fighter.IsKilled || fighter.IsWounded || fighter.IsRouted) return;
 
@@ -148,78 +172,67 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
 
     public void Release(Quest quest)
     {
-        var fight = fights.Find(f => f.Quest == quest);
-        if (fight == null) return;
-        fights.Remove(fight);
-        EndBattle(fight, BattleState.None);
+        handIns.Remove(quest);
+        EndBattle(quest, BattleState.None);
+        RemoveParties(quest);
     }
 
-    private static void EndBattle(RivalGangFight fight, BattleState result)
+    private void EndBattle(Quest quest, BattleState result)
     {
+        if (!fights.TryGetValue(quest, out var fight)) return;
         var battle = fight.Party.MapEvent;
-        if (battle == null || battle.IsFinalized || battle != fight.Quest._rivalGangLeaderParty?.MapEvent) return;
-        using var scope = new MainHeroSubstitutionScope(fight.Owner, fight.Party);
+        // FinalizeEvent checks for post-battle screens before detaching the parties. Keep this fight
+        // identifiable until then, including when the client could not open the mission.
+        try
+        {
+            if (battle == null || battle.IsFinalized || battle != quest._rivalGangLeaderParty?.MapEvent) return;
+            FinalizeBattle(quest, fight.Owner, fight.Party, battle, result);
+        }
+        finally
+        {
+            fights.Remove(quest);
+        }
+    }
+
+    private static void FinalizeBattle(Quest quest, Hero hero, MobileParty party, MapEvent battle, BattleState result)
+    {
+        using var scope = new MainHeroSubstitutionScope(hero, party);
         // Score hits arrive before the result. Commit just the owner's hit XP. The BattleState setter
         // would also run field battle rewards, loot and captivity for the whole campaign party.
-        var owner = battle.AttackerSide.Parties.FirstOrDefault(p => p.Party == fight.Party.Party);
+        var owner = battle.AttackerSide.Parties.FirstOrDefault(p => p.Party == party.Party);
         try
         {
             if (owner?.Troops != null) owner.CommitXpGain();
         }
         catch (Exception e)
         {
-            Logger.Error(e, "Could not apply gang fight XP for {quest}", fight.Quest.StringId);
+            Logger.Error(e, "Could not apply gang fight XP for {quest}", quest.StringId);
         }
         battle._battleState = result;
         battle.FinalizeEvent();
     }
 
-    public bool IsGangFight(MapEvent battle) => battle != null && fights.Any(f =>
-        f.Party.MapEvent == battle && f.Quest._rivalGangLeaderParty?.MapEvent == battle);
-
-    public void Dismiss(Quest quest)
+    private void RemoveParties(Quest quest)
     {
-        // Disconnect dismissal bypasses QuestBase.FinalizeQuest. Loaded battles are cleaned separately.
-        if (fights.Any(f => f.Quest == quest)) quest.OnFinalize();
+        var rival = quest._rivalGangLeaderParty;
+        var ally = quest._allyGangLeaderParty;
+        var rivalHenchman = quest._rivalGangLeaderHenchmanHero;
+        var allyHenchman = quest._allyGangLeaderHenchmanHero;
+        // Clear references before destruction can trigger more quest events or the failure consequences run.
+        quest._rivalGangLeaderParty = null;
+        quest._allyGangLeaderParty = null;
+        quest._rivalGangLeaderHenchmanHero = null;
+        quest._allyGangLeaderHenchmanHero = null;
+        cleanup.RemoveWhenFree(rival, rivalHenchman);
+        cleanup.RemoveWhenFree(ally, allyHenchman);
     }
 
     public void Abort(Quest quest)
     {
         // Let the owner try again if the mission failed to open.
         Release(quest);
-        quest.OnFinalize();
-        quest._rivalGangLeaderParty = null;
-        quest._allyGangLeaderParty = null;
-        quest._rivalGangLeaderHenchmanHero = null;
-        quest._allyGangLeaderHenchmanHero = null;
         quest._isReadyToBeFinalized = false;
         quest._isFinalStage = false;
         quest._hasBetrayedQuestGiver = false;
-    }
-
-    public void SyncData(IDataStore store)
-    {
-        var saved = store.IsLoading ? null : fights;
-        store.SyncData("_coop_rival_gang_fights", ref saved);
-        if (store.IsLoading) loaded = saved;
-    }
-
-    public void RecoverAfterLoad()
-    {
-        // The issue can already be dismissed. Only destroy the parties once loaded battles have detached them.
-        if (loaded == null) return;
-        foreach (var fight in loaded)
-        {
-            try
-            {
-                fight.BindAfterLoad();
-                fight.Quest.OnFinalize();
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, "Could not clean up the loaded gang fight for {quest}", fight.Quest?.StringId);
-            }
-        }
-        loaded = null;
     }
 }

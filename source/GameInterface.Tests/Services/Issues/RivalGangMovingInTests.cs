@@ -103,11 +103,13 @@ public class RivalGangMovingInTests
     }
 
     [Theory]
-    [InlineData((byte)Branch.LoyalVictory, true, false)]
-    [InlineData((byte)Branch.LoyalDefeat, false, false)]
-    [InlineData((byte)Branch.BetrayalVictory, true, true)]
-    [InlineData((byte)Branch.BetrayalDefeat, false, true)]
-    public void ServerReadsTheOwnersResultAndSideFromTheSameRequest(byte proof, bool won, bool betrayed)
+    [InlineData((byte)Branch.LoyalVictory, BattleState.AttackerVictory, false)]
+    [InlineData((byte)Branch.LoyalDefeat, BattleState.DefenderVictory, false)]
+    [InlineData((byte)Branch.LoyalRetreat, BattleState.None, false)]
+    [InlineData((byte)Branch.BetrayalVictory, BattleState.AttackerVictory, true)]
+    [InlineData((byte)Branch.BetrayalDefeat, BattleState.DefenderVictory, true)]
+    [InlineData((byte)Branch.BetrayalRetreat, BattleState.None, true)]
+    public void ServerReadsTheOwnersResultAndSideFromTheSameRequest(byte proof, BattleState state, bool betrayed)
     {
         var received = RoundTrip(new RequestQuestBranch("giver", "generation", proof));
 
@@ -115,7 +117,7 @@ public class RivalGangMovingInTests
 
         Assert.Equal("generation", received.IssueId);
         Assert.True(result.HasValue);
-        Assert.Equal((won, betrayed), result.Value);
+        Assert.Equal((state, betrayed), result.Value);
     }
 
     private static Issue WithDeadlines(long preparation, long timeout)

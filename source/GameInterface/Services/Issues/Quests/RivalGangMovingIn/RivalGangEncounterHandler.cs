@@ -6,7 +6,6 @@ using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
 using GameInterface.Services.MapEvents.Initialization;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Serilog;
@@ -60,7 +59,6 @@ internal sealed class RivalGangEncounterHandler : IHandler
         this.dispatcher = dispatcher;
         this.battles = battles;
         this.barrier = barrier;
-        broker.Subscribe<LoadedMapEventsCleaned>(LoadedBattlesCleaned);
         if (!feature.IsEnabled) return;
         broker.Subscribe<NetworkRivalGangBattle>(Receive);
         broker.Subscribe<RequestRivalGangRout>(Routed);
@@ -68,12 +66,9 @@ internal sealed class RivalGangEncounterHandler : IHandler
 
     public void Dispose()
     {
-        broker.Unsubscribe<LoadedMapEventsCleaned>(LoadedBattlesCleaned);
         broker.Unsubscribe<NetworkRivalGangBattle>(Receive);
         broker.Unsubscribe<RequestRivalGangRout>(Routed);
     }
-
-    private void LoadedBattlesCleaned(MessagePayload<LoadedMapEventsCleaned> payload) => battles.RecoverAfterLoad();
 
     public void ReportRout(MapEventParty party, UniqueTroopDescriptor troop)
     {
@@ -217,12 +212,13 @@ internal sealed class RivalGangEncounterHandler : IHandler
         return true;
     }
 
-    public bool RecordResult(bool won)
+    public bool RecordResult(Mission current, MissionResult result)
     {
-        if (fighting == null || PlayerEncounter.Battle != battle) return false;
+        if (!OwnsMission(current)) return false;
         if (cancelled || !fighting.IsOngoing) return true;
-        // StartFight changes mission teams only. Vanilla measures victory relative to the player's original map side.
-        battle._battleState = won ? BattleState.AttackerVictory : BattleState.DefenderVictory;
+        // StartFight changes mission teams only. Keep victory relative to the player's original map side.
+        if (result?.PlayerVictory == true) battle._battleState = BattleState.AttackerVictory;
+        else if (result?.PlayerDefeated == true) battle._battleState = BattleState.DefenderVictory;
         return true;
     }
 
@@ -231,7 +227,7 @@ internal sealed class RivalGangEncounterHandler : IHandler
         if (fighting == null || !fighting._isReadyToBeFinalized) return;
         var quest = fighting;
         var interrupted = cancelled || !quest.IsOngoing;
-        var won = !interrupted && battle.WinningSide == BattleSideEnum.Attacker;
+        var result = battle.BattleState;
         RestoreTown();
         if (interrupted)
         {
@@ -239,6 +235,16 @@ internal sealed class RivalGangEncounterHandler : IHandler
             return;
         }
 
+        // An ordered retreat ends the mission without a result. The quest fails, but the party hasn't lost a field battle.
+        if (result == BattleState.None)
+        {
+            var branch = quest._hasBetrayedQuestGiver ? Branch.BetrayalRetreat : Branch.LoyalRetreat;
+            dispatcher.BeforeQuestBranch(quest, (byte)branch);
+            GameMenu.SwitchToMenu("town");
+            return;
+        }
+
+        var won = result == BattleState.AttackerVictory;
         if (quest._hasBetrayedQuestGiver)
         {
             if (won) quest.OnBattleWonWithBetrayal();

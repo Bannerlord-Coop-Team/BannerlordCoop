@@ -111,7 +111,7 @@ internal static class RivalGangWorldPatches
         }
 
         if (ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles)) battles.Release(__instance);
-        return true;
+        return false;
     }
 
     [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
@@ -119,6 +119,6 @@ internal static class RivalGangWorldPatches
     private static void Dismissed(IssueBase __instance)
     {
         if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing &&
-            ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles)) battles.Dismiss(quest);
+            ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles)) battles.Release(quest);
     }
 }

@@ -58,11 +58,17 @@ internal static class RivalGangEncounterPatches
 
     [HarmonyPatch(typeof(CampaignMissionComponent), nameof(CampaignMissionComponent.OnMissionResultReady))]
     [HarmonyPrefix]
-    private static bool Result(MissionResult missionResult)
+    private static bool Result(CampaignMissionComponent __instance, MissionResult missionResult)
     {
         return !ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) ||
-            !handler.RecordResult(missionResult.PlayerVictory);
+            !handler.RecordResult(__instance.Mission, missionResult);
     }
+
+    // This mission returns directly to town and never opens a field battle's loot or prisoner screens.
+    [HarmonyPatch(typeof(PostBattleScreens), nameof(PostBattleScreens.Enter))]
+    [HarmonyPrefix]
+    private static bool EnterScreens(MapEvent mapEvent) =>
+        !ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles) || !battles.IsGangFight(mapEvent);
 
     [HarmonyPatch(typeof(Behavior), nameof(Behavior.rival_gang_quest_after_fight_init))]
     [HarmonyPrefix]

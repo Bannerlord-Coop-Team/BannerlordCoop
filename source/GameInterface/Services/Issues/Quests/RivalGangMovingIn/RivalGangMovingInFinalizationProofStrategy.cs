@@ -5,6 +5,7 @@ using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.Core;
 using Branch = GameInterface.Services.Issues.Quests.RivalGangMovingIn.RivalGangMovingInBranch;
 using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
 
@@ -35,18 +36,16 @@ internal sealed class RivalGangMovingInFinalizationProofStrategy : IFinalization
                 if (battles.AwaitingHandIn(gang)) PayOwner(gang);
                 else Logger.Warning("Skipped gang hand-in without a loyal win for {quest}", gang.StringId);
                 break;
-            case Branch.AttackedGiver:
-                if (!gang._isReadyToBeFinalized) gang.OnPlayerAttackedQuestGiverAlley();
-                break;
             default:
                 var result = FightResult(branch);
                 if (!result.HasValue) return false;
-                var (won, betrayed) = result.Value;
-                if (!battles.Finish(gang, won, betrayed))
+                var (state, betrayed) = result.Value;
+                if (!battles.Finish(gang, state, betrayed))
                 {
                     Logger.Warning("Skipped {branch} without an active gang fight for {quest}", branch, gang.StringId);
                     break;
                 }
+                var won = state == BattleState.AttackerVictory;
                 if (betrayed) Betray(gang, won);
                 else if (!won)
                 {
@@ -61,12 +60,14 @@ internal sealed class RivalGangMovingInFinalizationProofStrategy : IFinalization
         return true;
     }
 
-    internal static (bool Won, bool Betrayed)? FightResult(Branch branch) => branch switch
+    internal static (BattleState State, bool Betrayed)? FightResult(Branch branch) => branch switch
     {
-        Branch.LoyalVictory => (true, false),
-        Branch.LoyalDefeat => (false, false),
-        Branch.BetrayalVictory => (true, true),
-        Branch.BetrayalDefeat => (false, true),
+        Branch.LoyalVictory => (BattleState.AttackerVictory, false),
+        Branch.LoyalDefeat => (BattleState.DefenderVictory, false),
+        Branch.LoyalRetreat => (BattleState.None, false),
+        Branch.BetrayalVictory => (BattleState.AttackerVictory, true),
+        Branch.BetrayalDefeat => (BattleState.DefenderVictory, true),
+        Branch.BetrayalRetreat => (BattleState.None, true),
         _ => null
     };
 

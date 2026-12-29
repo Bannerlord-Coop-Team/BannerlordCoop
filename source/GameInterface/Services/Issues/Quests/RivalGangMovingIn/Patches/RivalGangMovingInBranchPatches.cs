@@ -28,10 +28,6 @@ internal static class RivalGangMovingInBranchPatches
     [HarmonyPrefix]
     private static bool Defeat(Quest __instance) => BeforeBranch(__instance, Branch.LoyalDefeat);
 
-    [HarmonyPatch(nameof(Quest.OnPlayerAttackedQuestGiverAlley))]
-    [HarmonyPrefix]
-    private static bool AttackedGiver(Quest __instance) => BeforeBranch(__instance, Branch.AttackedGiver);
-
     private static bool BeforeBranch(Quest quest, Branch branch)
     {
         if (ModInformation.IsServer) return true;
@@ -42,7 +38,7 @@ internal static class RivalGangMovingInBranchPatches
             GameMenu.ExitToLast();
             GameMenu.ActivateGameMenu("town");
         }
-        else if (branch != Branch.AttackedGiver) GameMenu.SwitchToMenu("town");
+        else GameMenu.SwitchToMenu("town");
         return false;
     }
 }

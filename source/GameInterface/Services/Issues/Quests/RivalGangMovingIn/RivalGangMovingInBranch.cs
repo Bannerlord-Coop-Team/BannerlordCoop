@@ -10,5 +10,6 @@ internal enum RivalGangMovingInBranch : byte
     BetrayalVictory,
     BetrayalDefeat,
     HandIn,
-    AttackedGiver,
+    LoyalRetreat,
+    BetrayalRetreat,
 }
