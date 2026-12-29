@@ -8,7 +8,7 @@ using static TaleWorlds.CampaignSystem.ComponentInterfaces.MapWeatherModel;
 
 namespace GameInterface.Services.Weather.Commands;
 
-/// <summary>Inspect the campaign cache separately from the scene samples that feed it.</summary>
+/// <summary>Debug commands that read or set the weather cache and export the scene samples that feed it.</summary>
 internal class WeatherCommands
 {
     /// <summary>Reports the event under a party and a digest of the entire cache.</summary>

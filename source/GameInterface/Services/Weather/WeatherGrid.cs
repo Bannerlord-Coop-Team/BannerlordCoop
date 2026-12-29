@@ -74,8 +74,10 @@ internal sealed class WeatherGrid : IWeatherGrid
 
             cache[index] = weather;
             // The cache is [y, x], but MapWeatherCampaignBehavior stores nodes as [x, y].
-            int node = ((index % dimension) * dimension) + (index / dimension);
-            nodes?[node]?.SetVisualDirty();
+            int x = index % dimension;
+            int y = index / dimension;
+            int nodeIndex = (x * dimension) + y;
+            nodes?[nodeIndex]?.SetVisualDirty();
         }
     }
 
