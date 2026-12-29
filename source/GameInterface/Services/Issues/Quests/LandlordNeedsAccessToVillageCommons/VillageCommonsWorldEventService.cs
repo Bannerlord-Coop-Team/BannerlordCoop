@@ -1,11 +1,10 @@
 ﻿using Common;
 using Coop.Api.Messaging;
-using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
-using GameInterface.Services.MapEventSides.Patches;
+using GameInterface.Services.MapEventSides;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -33,31 +32,28 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
     private readonly IVillageCommonsParties parties;
     private readonly IRetreatedMapEventPartyTracker retreats;
     private readonly Dictionary<Quest, MapEvent> ownerBattles = new();
-    private readonly QuestPartyCleanup cleanup;
+    private readonly IScriptedPartyJoinScope joins;
 
     public VillageCommonsWorldEventService(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IQuestFeatureFlag feature,
-        QuestPartyCleanup cleanup)
+        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IScriptedPartyJoinScope joins)
     {
         this.broker = broker;
         this.dispatcher = dispatcher;
         this.parties = parties;
         this.retreats = retreats;
-        this.cleanup = cleanup;
-        if (feature.IsEnabled) broker.Subscribe<PlayerJoinedBattle>(Joined);
-        else broker.Subscribe<QuestBeingPurged>(Purging);
+        this.joins = joins;
+        broker.Subscribe<PlayerJoinedBattle>(Joined);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<PlayerJoinedBattle>(Joined);
-        broker.Unsubscribe<QuestBeingPurged>(Purging);
         ownerBattles.Clear();
     }
 
     public void HourlyTick()
     {
-        List<Quest> withoutParty = null;
+        var withoutParty = new List<Quest>();
         dispatcher.RunAsOwners<Quest>(quest =>
         {
             if (quest.QuestDueTime.IsPast)
@@ -67,34 +63,28 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
             }
 
             if (MobileParty.MainParty == null)
-                (withoutParty ??= new List<Quest>()).Add(quest);
+                withoutParty.Add(quest);
             else
                 TickParties(quest);
         });
 
         // A captive owner's scope clears MainParty. Run the AI encounter in the ordinary campaign context
         // because vanilla reads PartyBase.MainParty on both start and teardown. PartyDestroyed restores the owner.
-        if (withoutParty == null) return;
         foreach (var quest in withoutParty)
             GameThread.RunSafe(() => TickParties(quest));
     }
 
     private void TickParties(Quest quest)
     {
-        // Only the staged AI battle may expire after five hours. A player mission owns its own result.
         var rival = quest._rivalMobileParty;
-        if (quest._battleStarted)
-        {
-            if (rival?.MapEvent == null) quest._battleStarted = false;
-            else if (!rival.MapEvent.IsInvulnerable || rival.MapEvent.ContainsPlayerParty()) return;
-        }
+        var battle = rival?.MapEvent;
+        // Vanilla reads the rival's battle start time whenever this flag is set.
+        if (battle == null) quest._battleStarted = false;
+        if (quest._battleStarted && !battle.IsStagedAiBattle()) return;
 
         quest.HourlyTick();
         if (quest.IsOngoing && rival == null && quest._rivalMobileParty != null)
-        {
-            cleanup.Track(quest._rivalMobileParty);
-            parties.Send(quest);
-        }
+            parties.TrackAndSend(quest);
     }
 
     public void BattleStarted(MapEvent battle)
@@ -128,7 +118,10 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
         ownerBattles[quest] = battle;
         var herders = quest._herdersMobileParty;
         if (owner.MapEventSide != rival.MapEventSide && herders?.IsActive == true && herders.MapEvent == null)
-            MapEventSidePatches.JoinWithPlayer(herders.Party, owner.MapEventSide);
+        {
+            using (joins.Enter(herders.Party))
+                herders.Party.MapEventSide = owner.MapEventSide;
+        }
     }
 
     public void BattleEnded(MapEvent battle) => dispatcher.RunAsOwners<Quest>(quest =>
@@ -137,8 +130,9 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
 
         BattleSideEnum SideOf(MobileParty party) => party?.MapEvent == battle ? party.Party.Side : BattleSideEnum.None;
         var owner = Hero.MainHero.PartyBelongedTo;
-        FinishFight(quest, OwnerWon(SideOf(owner), SideOf(quest._rivalMobileParty),
-            battle.WinningSide, retreats.IsRetreated(battle, owner?.Party)));
+        var won = OwnerWon(owner: SideOf(owner), rival: SideOf(quest._rivalMobileParty),
+            winner: battle.WinningSide, retreated: retreats.IsRetreated(battle, owner?.Party));
+        FinishFight(quest, won);
     });
 
     internal static bool OwnerWon(BattleSideEnum owner, BattleSideEnum rival, BattleSideEnum winner, bool retreated) =>
@@ -160,7 +154,8 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
             {
                 quest._rivalMobileParty = null;
                 var owner = Hero.MainHero.PartyBelongedTo?.Party;
-                FinishFight(quest, destroyer != null && (destroyer == owner || destroyer == quest._herdersMobileParty?.Party));
+                var won = destroyer != null && (destroyer == owner || destroyer == quest._herdersMobileParty?.Party);
+                FinishFight(quest, won);
             }
         });
     }
@@ -181,22 +176,6 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
     public void End(Quest quest)
     {
         ownerBattles.Remove(quest);
-        var herders = quest._herdersMobileParty;
-        var rival = quest._rivalMobileParty;
-        // Dismissal calls this with the quest still ongoing. Destruction must not trigger another ending.
-        quest._herdersMobileParty = null;
-        quest._rivalMobileParty = null;
-        var battle = rival?.MapEvent;
-        if (quest._battleStarted && battle != null && !battle.IsFinalized && battle == herders?.MapEvent &&
-            battle.IsInvulnerable && !battle.ContainsPlayerParty())
-            battle.FinalizeEvent();
-
-        cleanup.RemoveWhenFree(herders);
-        cleanup.RemoveWhenFree(rival);
-    }
-
-    private void Purging(MessagePayload<QuestBeingPurged> payload)
-    {
-        if (payload.What.Quest is Quest quest) End(quest);
+        parties.Remove(quest);
     }
 }

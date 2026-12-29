@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommonsIssueBehavior.LandlordNeedsAccessToVillageCommonsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommons.Patches;
@@ -17,6 +18,16 @@ internal class VillageCommonsPatches
     [HarmonyPrefix]
     private static bool Dialogs() => ModInformation.IsClient;
 
+    // Other players' parties can contain the same villager troops and come from the same village.
+    [HarmonyPatch(typeof(Quest), nameof(Quest.HerdersTalkOnCondition))]
+    [HarmonyPrefix]
+    private static bool Herders(Quest __instance) => MobileParty.ConversationParty == __instance._herdersMobileParty;
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.RivalPartyTalkOnCondition))]
+    [HarmonyPrefix]
+    private static bool Rival(Quest __instance) => MobileParty.ConversationParty == __instance._rivalMobileParty;
+
+    // Vanilla also spawns the herdsmen here. The server does that in the accept strategy.
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
     [HarmonyPrefix]
     private static bool Accepted(Quest __instance)

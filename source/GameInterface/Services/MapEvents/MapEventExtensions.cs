@@ -6,6 +6,10 @@ namespace GameInterface.Services.MapEvents;
 
 public static class MapEventExtensions
 {
+    // Vanilla protects staged battles until a player joins.
+    internal static bool IsStagedAiBattle(this MapEvent battle) =>
+        battle != null && !battle.IsFinalized && battle.IsInvulnerable && !battle.ContainsPlayerParty();
+
     public static bool ContainsPlayerParty(this MapEvent mapEvent)
     {
         if (mapEvent?.InvolvedParties is null) return false;

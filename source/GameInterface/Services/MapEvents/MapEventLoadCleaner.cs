@@ -71,7 +71,6 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         // A save can hold an AI battle left with no healthy troops on one side, which nothing ends on its own.
         stalledMapEventResolver.ResolveStalledMapEvents();
         ReleaseEndedMapEventLinks();
-        messageBroker.Publish(this, new LoadedMapEventsCleaned());
     }
 
     // Each stage is caught on its own, so one broken battle cannot stop the server from starting.
