@@ -44,6 +44,10 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(5)]
     public int Generation { get; }
 
+    /// <summary>Server-issued membership of the sender on forwarded reliable ordered relays.</summary>
+    [ProtoMember(6)]
+    public Guid SourceCredential { get; }
+
     /// <summary>
     /// Whether this is the server's entry barrier (see <see cref="EntryBarrier"/>), which carries no payload; derived, so
     /// it never goes on the wire. Null counts too, since an empty payload can arrive either way.
@@ -56,14 +60,20 @@ public readonly struct RelayPacket : IPacket
     {
     }
 
+    /// <summary>Only ordered relays need the sender's credential. Unreliable packets must still fit one datagram.</summary>
+    public RelayPacket ForwardedBy(string controllerId, Guid peerCredential) =>
+        new RelayPacket(DeliveryMethod, InstanceId, controllerId, Payload, 0, QueuesBehindEntryBarrier ? peerCredential : default);
+
     // Sets every field; only the entry barrier passes a generation.
-    private RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload, int generation)
+    private RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload, int generation,
+        Guid sourceCredential = default)
     {
         DeliveryMethod = deliveryMethod;
         InstanceId = instanceId;
         ControllerId = controllerId;
         Payload = payload;
         Generation = generation;
+        SourceCredential = sourceCredential;
     }
 
     /// <summary>
