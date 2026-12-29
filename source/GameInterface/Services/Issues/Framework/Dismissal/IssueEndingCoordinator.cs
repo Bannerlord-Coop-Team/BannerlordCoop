@@ -57,7 +57,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         this.outcomes = outcomes;
     }
 
-    public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome)
+    public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool atStartup = false)
     {
         // The daily retry finishes an issue whose ending threw, ending the issue again would rerun that ending with another outcome
         if (failedEndings.ContainsKey(issue)) return;
@@ -70,7 +70,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
             }
             else
             {
-                Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue));
+                Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue, atStartup));
                 FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
             }
         });

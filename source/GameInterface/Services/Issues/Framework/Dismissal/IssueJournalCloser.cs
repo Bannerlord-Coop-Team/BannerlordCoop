@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.UI.Notifications;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -39,17 +40,27 @@ internal class IssueJournalCloser : IIssueJournalCloser
         archive.Update(archive.GetEntries().Union(issue.JournalEntries).ToMBList(), ending);
     }
 
-    public void CancelOwnerJournal(IssueBase issue)
+    public void CancelOwnerJournal(IssueBase issue, bool atStartup)
     {
-        var journals = Campaign.Current.GetCampaignBehavior<JournalLogsCampaignBehavior>();
-        if (journals == null) return;
-
         var archive = FindLastJournal(issue);
         // A journal row vanilla already ended before its ending threw keeps that ending, a cancel would overwrite it
         if (archive != null && archive.IsEnded()) return;
-        if (!ownerResolver.TryResolveOwnerHero(issue, out var owner)) return;
 
         var quest = issue.IssueQuest;
+        // Player registrations may not have loaded yet. Only close rows the save attributes to a player.
+        if (atStartup && archive != null)
+        {
+            if (archive is not PlayerJournalLogEntry saved || string.IsNullOrEmpty(saved.OwnerControllerId)) return;
+
+            var entries = saved.GetEntries().ToMBList();
+            if (quest?.IsOngoing == true) saved.Update(entries, QuestBase.QuestCompleteDetails.Cancel);
+            saved.Update(entries, IssueBase.IssueUpdateDetails.IssueCancel);
+            return;
+        }
+
+        var journals = Campaign.Current.GetCampaignBehavior<JournalLogsCampaignBehavior>();
+        if (journals == null || !ownerResolver.TryResolveOwnerHero(issue, out var owner)) return;
+
         // IssueFinalized detaches the issue without raising vanilla's journal completion callback, so the cancel is written here
         using (new MainHeroSubstitutionScope(owner, owner.PartyBelongedTo))
         {

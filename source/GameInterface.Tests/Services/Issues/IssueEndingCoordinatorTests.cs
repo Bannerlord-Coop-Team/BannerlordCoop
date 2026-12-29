@@ -117,7 +117,7 @@ public class IssueEndingCoordinatorTests
             steps.Add("dismiss");
             isInManager = false;
         });
-        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Callback(() =>
+        journalCloser.Setup(value => value.CancelOwnerJournal(issue, false)).Callback(() =>
         {
             steps.Add("cancel journal");
             throw new InvalidOperationException("journal write failed");
