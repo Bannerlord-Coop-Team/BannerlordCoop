@@ -146,6 +146,10 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         {
             var leader = Server.GetRegisteredObject<PartyBase>(besiegerId);
             var town = Server.GetRegisteredObject<Settlement>(siege.SettlementId);
+            // CreateSyncedSiege skips both scene initializers. The walls commit needs their engine containers.
+            town.SiegeEvent.BesiegerCamp.SiegeEngines = new SiegeEvent.SiegeEnginesContainer(BattleSideEnum.Attacker, null);
+            town.SiegeEngines = new SiegeEvent.SiegeEnginesContainer(BattleSideEnum.Defender, null);
+            town.SiegeEvent.BesiegerCamp._faction = leader.MapFaction;
             EnsureEncounterModel();
             Server.GetRegisteredObject<PartyBase>(reliefId).MobileParty.Position = town.GatePosition;
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(leader, town.Party);
@@ -158,11 +162,14 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         relief.Call(() =>
         {
             encounter._encounteredParty = relief.GetRegisteredObject<Settlement>(siege.SettlementId).Party;
+            Assert.True(PlayerEncounter.EncounteredBattle?.IsSiegeAssault);
+            Assert.True(PlayerEncounter.EncounteredBattle.ContainsPlayerParty());
             var behavior = Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>();
             behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(Campaign.Current.CurrentMenuContext, null));
             Assert.Equal("join_siege_event", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
             Assert.Null(PartyBase.MainParty.MapEventSide);
-        }, WithoutNetworkDelivery());
+        }, WithoutNetworkDelivery()
+            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage))));
 
         var join = Assert.Single(relief.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
         Assert.Equal(BattleSideEnum.Defender, join.Side);
