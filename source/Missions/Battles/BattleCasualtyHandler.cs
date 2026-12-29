@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
+using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
@@ -10,7 +11,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Roster;
-using TaleWorlds.Core;
 
 namespace Missions.Battles;
 
@@ -27,11 +27,16 @@ internal class BattleCasualtyHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IBattleTroopResolver troopResolver;
 
-    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager)
+    public BattleCasualtyHandler(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        IBattleTroopResolver troopResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.troopResolver = troopResolver;
 
         messageBroker.Subscribe<NetworkRequestBattleCasualty>(Handle_NetworkRequestBattleCasualty);
     }
@@ -61,18 +66,17 @@ internal class BattleCasualtyHandler : IHandler
                 return;
             }
 
-            // The casualty is addressed by the troop character's coop object id (never a raw StringId);
-            // resolve the character through the object manager.
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(msg.TroopCharacterId, out var troop))
                 return;
 
-            if (FindCasualty(mapEventParty.Troops, troop, msg.TroopSeed) is not { } descriptor)
+            if (troopResolver.Find(mapEventParty.Troops, troop, msg.TroopSeed) is not { } soldier || IsCasualty(soldier))
             {
-                Logger.Warning("[BattleSync] Casualty for {Char} in party {Party} dropped: no live matching troop in the server roster",
-                    msg.TroopCharacterId, msg.MapEventPartyId);
+                Logger.Warning("[BattleSync] Casualty for {Char} with seed {Seed} in party {Party} dropped: soldier already counted, or no live matching troop in the server roster",
+                    msg.TroopCharacterId, msg.TroopSeed, msg.MapEventPartyId);
                 return;
             }
 
+            var descriptor = soldier.Descriptor;
             if (msg.Wounded)
             {
                 try
@@ -111,22 +115,6 @@ internal class BattleCasualtyHandler : IHandler
                 messageBroker.Publish(this, new OnTroopKilledAttempted(mapEventParty, descriptor.UniqueSeed));
             }
         });
-    }
-
-    private static UniqueTroopDescriptor? FindCasualty(FlattenedTroopRoster roster, CharacterObject troop, int seed)
-    {
-        if (roster == null) return null;
-
-        // Hero.IsWounded can change before the casualty arrives. Use the battle roster's state.
-        var descriptor = new UniqueTroopDescriptor(seed);
-        if (roster._elementDictionary.TryGetValue(descriptor, out var casualty) && casualty.Troop == troop)
-            return IsCasualty(casualty) ? null : descriptor;
-
-        // A rebuilt roster may no longer contain the spawn seed.
-        foreach (var element in roster)
-            if (element.Troop == troop && !IsCasualty(element)) return element.Descriptor;
-
-        return null;
     }
 
     private static bool IsCasualty(FlattenedTroopRosterElement element) =>

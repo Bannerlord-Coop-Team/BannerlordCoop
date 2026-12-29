@@ -36,7 +36,7 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
     public TroopScoreHitVerticalTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void ReportedTroopScoreHit_AfterAttackerKilled_UpdatesContributionEverywhere()
+    public void ReportedTroopScoreHit_AfterRosterReflattenAndAttackerKilled_StillCountsContribution()
     {
         var (partyId, troopSeed, victimId) = SetupScoredBattleOnServer();
 
@@ -50,16 +50,18 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
             var captain = Server.CreateRegisteredObject<CharacterObject>("e2e_captain");
             Assert.True(Server.ObjectManager.TryGetId(captain, out string captainId));
 
-            // A casualty report from another client can arrive before this projectile's delayed hit.
-            party.Troops.OnTroopKilled(new UniqueTroopDescriptor(troopSeed));
-            Assert.Contains(party.Troops, element =>
-                element.Descriptor.UniqueSeed == troopSeed && element.IsKilled);
+            // The roster was rebuilt after spawn and the shooter died before his projectile landed.
+            party.Update();
+            var current = party.Troops.Single(element => element.Troop == attacker).Descriptor;
+            Assert.NotEqual(troopSeed, current.UniqueSeed);
+            party.Troops.OnTroopKilled(current);
 
             int before = party.ContributionToBattle;
 
-            // The blow-applying client reports the hit; the server accounts it.
+            // The client still reports the spawn seed. Only the killed soldier matches by character.
             Server.Resolve<IMessageBroker>().Publish(this,
-                new NetworkTroopScoreHit(partyId, attackerId, victimId, damage: 30, isFatal: true, isSimulatedHit: false, attackerWeapon: null, captainId: captainId));
+                new NetworkTroopScoreHit(partyId, attackerId, victimId, damage: 30, isFatal: true, isSimulatedHit: false,
+                    attackerWeapon: null, captainId: captainId, attackerTroopSeed: troopSeed));
 
             Assert.True(party.ContributionToBattle > before,
                 $"Server contribution did not increase (before={before}, after={party.ContributionToBattle})");
@@ -69,12 +71,8 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
             var xpModel = Assert.IsType<FixedCombatXpModel>(Campaign.Current.Models.CombatXpModel);
             Assert.Same(captain, xpModel.LastCaptain);
 
-            // The non-hero attacker banked the hit's xp in the authoritative roster.
-            foreach (var element in party.Troops)
-            {
-                if (element.Troop != attacker) continue;
-                Assert.True(element.XpGained > 0, "Attacker troop gained no xp from the scored hit");
-            }
+            Assert.True(party.Troops[current].IsKilled);
+            Assert.Equal(ScoreHitXp, party.Troops[current].XpGained);
         });
 
         AssertClientsConvergedOn(partyId, serverContribution);
@@ -168,8 +166,7 @@ public class TroopScoreHitVerticalTests : MissionTestEnvironment
             var attacker = reporter.GetRegisteredObject<CharacterObject>("e2e_attacker");
             var victim = reporter.GetRegisteredObject<CharacterObject>("e2e_victim");
 
-            // The origin still carries the old spawn descriptor. The report must use attacker character
-            // identity so the server selects the replacement descriptor from its current roster.
+            // The old spawn seed no longer matches, so the server falls back to the attacker character.
             IAgentOriginBase origin = new CoopAgentOrigin(attacker, clientParty.Party, 0, null, new UniqueTroopDescriptor(troopSeed));
 
             origin.OnScoreHit(victim, null, damage: 30, isFatal: true, isTeamKill: false, attackerWeapon: null);

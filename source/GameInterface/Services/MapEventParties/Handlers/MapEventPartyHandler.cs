@@ -7,7 +7,6 @@ using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
-using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -22,12 +21,18 @@ internal class MapEventPartyHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IBattleTroopResolver troopResolver;
 
-    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public MapEventPartyHandler(
+        IMessageBroker messageBroker,
+        INetwork network,
+        IObjectManager objectManager,
+        IBattleTroopResolver troopResolver)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.troopResolver = troopResolver;
 
         messageBroker.Subscribe<OnTroopKilledAttempted>(Handle_OnTroopKilledAttempted);
         messageBroker.Subscribe<NetworkTroopKilled>(Handle_NetworkTroopKilled);
@@ -284,10 +289,15 @@ internal class MapEventPartyHandler : IHandler
                 objectManager.TryGetObjectWithLogging(obj.CaptainId, out captain);
             }
 
-            if (FindAttacker(mapEventParty, attackingTroop, obj.AttackerTroopSeed) is not { } descriptor) return;
+            if (troopResolver.Find(mapEventParty.Troops, attackingTroop, obj.AttackerTroopSeed) is not { } attacker)
+            {
+                Logger.Warning("Score hit for {AttackingTroop} with seed {Seed} dropped: no matching troop in party {Party}'s current roster",
+                    obj.AttackingTroopId, obj.AttackerTroopSeed, obj.MapEventPartyId);
+                return;
+            }
 
             mapEventParty.OnTroopScoreHit(
-                descriptor,
+                attacker.Descriptor,
                 attackedTroop,
                 obj.Damage,
                 obj.IsFatal,
@@ -296,35 +306,5 @@ internal class MapEventPartyHandler : IHandler
                 obj.IsSimulatedHit,
                 captain);
         }, context: nameof(Handle_NetworkTroopScoreHit));
-    }
-
-    private static UniqueTroopDescriptor? FindAttacker(MapEventParty mapEventParty, CharacterObject attackingTroop, int seed)
-    {
-        var roster = mapEventParty.Troops;
-        if (roster != null)
-        {
-            // A projectile can land after its shooter dies. Count the hit without giving a survivor his xp.
-            var descriptor = new UniqueTroopDescriptor(seed);
-            if (roster._elementDictionary.TryGetValue(descriptor, out var attacker) && attacker.Troop == attackingTroop)
-                return descriptor;
-
-            // Battle setup can rebuild the roster after the client received its spawn seeds.
-            UniqueTroopDescriptor? fallbackDescriptor = null;
-            foreach (var element in roster)
-            {
-                if (element.Troop != attackingTroop) continue;
-                fallbackDescriptor ??= element.Descriptor;
-                if (!element.IsKilled && !element.IsWounded && !element.IsRouted)
-                    return element.Descriptor;
-            }
-
-            if (fallbackDescriptor.HasValue) return fallbackDescriptor;
-        }
-
-        Logger.Warning(
-            "Score hit for {AttackingTroop} dropped: no matching troop in party {Party}'s current roster",
-            attackingTroop.StringId,
-            mapEventParty.Party?.Id);
-        return null;
     }
 }

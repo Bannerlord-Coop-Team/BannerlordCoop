@@ -24,7 +24,7 @@ public readonly struct OnTroopScoreHitAttempted : IEvent
     public readonly CharacterObject Captain;
     public readonly int AttackerTroopSeed;
 
-    public OnTroopScoreHitAttempted(MapEventParty mapEventParty, CharacterObject attackingTroop, CharacterObject attackedTroop, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, CharacterObject captain, int attackerTroopSeed = 0)
+    public OnTroopScoreHitAttempted(MapEventParty mapEventParty, CharacterObject attackingTroop, CharacterObject attackedTroop, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, CharacterObject captain, int attackerTroopSeed)
     {
         MapEventParty = mapEventParty;
         AttackingTroop = attackingTroop;

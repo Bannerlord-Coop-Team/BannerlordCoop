@@ -24,7 +24,7 @@ public class NetworkRequestBattleCasualty : IEvent
     [ProtoMember(4)]
     public readonly int TroopSeed;
 
-    public NetworkRequestBattleCasualty(string mapEventPartyId, string troopCharacterId, bool wounded, int troopSeed = 0)
+    public NetworkRequestBattleCasualty(string mapEventPartyId, string troopCharacterId, bool wounded, int troopSeed)
     {
         MapEventPartyId = mapEventPartyId;
         TroopCharacterId = troopCharacterId;

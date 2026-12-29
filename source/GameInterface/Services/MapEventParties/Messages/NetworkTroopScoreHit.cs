@@ -31,7 +31,7 @@ public readonly struct NetworkTroopScoreHit : ICommand
     [ProtoMember(9)]
     public readonly int AttackerTroopSeed;
 
-    public NetworkTroopScoreHit(string mapEventPartyId, string attackingTroopId, string attackedTroopId, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, string captainId, int attackerTroopSeed = 0)
+    public NetworkTroopScoreHit(string mapEventPartyId, string attackingTroopId, string attackedTroopId, int damage, bool isFatal, bool isSimulatedHit, WeaponComponentData attackerWeapon, string captainId, int attackerTroopSeed)
     {
         MapEventPartyId = mapEventPartyId;
         AttackingTroopId = attackingTroopId;
