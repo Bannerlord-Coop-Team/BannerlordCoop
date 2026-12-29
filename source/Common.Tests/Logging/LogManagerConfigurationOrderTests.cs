@@ -39,6 +39,7 @@ public class LogManagerConfigurationOrderTests
 
             logManager.GetMethod(nameof(LogManager.CloseAndFlush))!.Invoke(null, null);
             Assert.Equal(new[] { "last event", "[LOG REPEATED +1]" }, File.ReadAllLines(path));
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
         });
     }
 
