@@ -13,12 +13,8 @@ internal readonly struct NetworkBattleSimulationCancelled : ICommand
     [ProtoMember(1)]
     public readonly string MapEventId;
 
-    [ProtoMember(2)]
-    public readonly bool StartTimedOut;
-
-    public NetworkBattleSimulationCancelled(string mapEventId, bool startTimedOut = false)
+    public NetworkBattleSimulationCancelled(string mapEventId)
     {
         MapEventId = mapEventId;
-        StartTimedOut = startTimedOut;
     }
 }

@@ -97,16 +97,22 @@ internal class BattleStartCoordinator : IHandler
     /// <summary>[Server -&gt; Client] A mode handler answered; complete the matching blocking request.</summary>
     private void Handle_NetworkBattleStartReply(MessagePayload<NetworkBattleStartReply> payload)
     {
-        if (pendingRequests.TryGetValue(payload.What.RequestId, out var pending))
+        var reply = payload.What;
+        if (!pendingRequests.TryGetValue(reply.RequestId, out var pending))
         {
-            pending.Accepted = payload.What.Accepted;
-
-            // A retry must not open its scoreboard ahead of a queued cancellation for the same map event.
-            if (pending.Mode == BattleStartMode.Simulation)
-                GameThread.RunSafe(pending.Completed.Set);
-            else
-                pending.Completed.Set();
+            Logger.Warning("Received battle start reply for unknown or expired RequestId={RequestId} Accepted={Accepted}",
+                reply.RequestId, reply.Accepted);
+            return;
         }
+
+        pending.Accepted = reply.Accepted;
+
+        // Queue the simulation reply behind any cancellation so it can't close the retry's scoreboard.
+        // Mission replies complete immediately so the menu consequence unwinds before the mission opens.
+        if (pending.Mode == BattleStartMode.Simulation)
+            GameThread.RunSafe(pending.Completed.Set);
+        else
+            pending.Completed.Set();
     }
 
     private sealed class PendingRequest

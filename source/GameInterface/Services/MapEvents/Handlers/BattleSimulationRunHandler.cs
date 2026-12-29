@@ -276,7 +276,8 @@ internal class BattleSimulationRunHandler : IHandler
             if (!TryGetActiveSimulation(mapEventId, out var simulation)) return;
 
             var timedOutRequestId = payload.What.TimedOutStartRequestId;
-            if (timedOutRequestId != null && timedOutRequestId != simulation.StartRequestId)
+            bool startTimedOut = timedOutRequestId != null;
+            if (startTimedOut && timedOutRequestId != simulation.StartRequestId)
                 return;
 
             if (simulation.Peer != requestingPeer)
@@ -285,10 +286,10 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
 
-            if (!CancelSimulationSession(mapEventId, simulation, startTimedOut: timedOutRequestId != null))
+            if (!CancelSimulationSession(mapEventId, simulation))
                 return;
 
-            if (timedOutRequestId == null)
+            if (!startTimedOut)
                 LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent);
 
             mapEventLogger.DebugMapEvent(simulation.MapEvent,
@@ -341,12 +342,7 @@ internal class BattleSimulationRunHandler : IHandler
             if (!objectManager.TryGetId(side.MapEvent, out var mapEventId))
                 return;
 
-            ActiveSimulation sim;
-            lock (simLock)
-            {
-                if (!activeSimulations.TryGetValue(mapEventId, out sim))
-                    return;
-            }
+            if (!TryGetActiveSimulation(mapEventId, out var sim)) return;
 
             if (sim.MapEvent.IsUnsupportedMultiPlayerHostileAction())
             {
@@ -430,12 +426,7 @@ internal class BattleSimulationRunHandler : IHandler
 #if DEBUG
         if (observation != null) observation.SimulationAdvanceStage = "session-lookup";
 #endif
-        ActiveSimulation sim;
-        lock (simLock)
-        {
-            if (!activeSimulations.TryGetValue(mapEventId, out sim))
-                return;
-        }
+        if (!TryGetActiveSimulation(mapEventId, out var sim)) return;
 
 #if DEBUG
         if (observation != null)
@@ -771,11 +762,6 @@ internal class BattleSimulationRunHandler : IHandler
             if (encounter != null && ReferenceEquals(encounter.BattleSimulation, simulation))
             {
                 encounter.BattleSimulation = null;
-
-                // Opening the spectator scoreboard closed the menu, but a timed-out start leaves the battle open.
-                if (payload.What.StartTimedOut && mapStateOwnsSimulation && PlayerEncounter.Battle == simulation.MapEvent &&
-                    Campaign.Current.CurrentMenuContext == null)
-                    GameMenu.ActivateGameMenu("encounter");
             }
         }, context: nameof(Handle_NetworkBattleSimulationCancelled));
     }
@@ -991,7 +977,7 @@ internal class BattleSimulationRunHandler : IHandler
     /// [Server, main thread] End an unfinished session; when this call released the simulation claim,
     /// tell every client it was cancelled. True when the claim was released here.
     /// </summary>
-    private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim, bool startTimedOut = false)
+    private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim)
     {
         lock (simLock)
             activeSimulations.Remove(mapEventId);
@@ -1001,7 +987,7 @@ internal class BattleSimulationRunHandler : IHandler
         if (!ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
             return false;
 
-        network.SendAll(new NetworkBattleSimulationCancelled(mapEventId, startTimedOut));
+        network.SendAll(new NetworkBattleSimulationCancelled(mapEventId));
         network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         return true;
     }
