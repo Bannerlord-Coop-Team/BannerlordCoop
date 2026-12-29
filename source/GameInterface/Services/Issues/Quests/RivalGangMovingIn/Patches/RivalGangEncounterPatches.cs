@@ -1,0 +1,58 @@
+﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents;
+using HarmonyLib;
+using SandBox.Missions.MissionLogics;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.Core;
+using Behavior = SandBox.Issues.RivalGangMovingInIssueBehavior;
+using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
+
+namespace GameInterface.Services.Issues.Quests.RivalGangMovingIn.Patches;
+
+/// <summary>Keep the local combat mission out of the field battle result and encounter cleanup paths.</summary>
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch]
+internal static class RivalGangEncounterPatches
+{
+    [HarmonyPatch(typeof(Quest), nameof(Quest.StartAlleyBattle))]
+    [HarmonyPrefix]
+    private static bool Start(Quest __instance)
+    {
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+            dispatcher.BeforeQuestBranch(__instance, (byte)RivalGangMovingInBranch.StartFight);
+        return false;
+    }
+
+    [HarmonyPatch(typeof(CampaignMissionComponent), nameof(CampaignMissionComponent.OnMissionResultReady))]
+    [HarmonyPrefix]
+    private static bool Result(MissionResult missionResult)
+    {
+        return !ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) ||
+            !handler.RecordResult(missionResult.PlayerVictory);
+    }
+
+    [HarmonyPatch(typeof(Behavior), nameof(Behavior.rival_gang_quest_after_fight_init))]
+    [HarmonyPrefix]
+    private static bool AfterFight()
+    {
+        if (ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler)) handler.AfterFight();
+        return false;
+    }
+
+    [HarmonyPatch(typeof(NearbyPartyReinforcer), nameof(NearbyPartyReinforcer.CanReinforce))]
+    [HarmonyPrefix]
+    private static bool KeepFighters(MapEvent mapEvent, ref bool __result)
+    {
+        if (!ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles) || !battles.IsGangFight(mapEvent))
+            return true;
+        __result = false;
+        return false;
+    }
+
+    // The registry has already detached the parties. Its fallback Finish(true) would also eject the owner from town.
+    [HarmonyPatch(typeof(MapEventRegistry), "CloseDestroyedMapEventEncounterIfNeeded")]
+    [HarmonyPrefix]
+    private static bool KeepTown(MapEvent mapEvent) =>
+        !ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) || !handler.KeepsTown(mapEvent);
+}

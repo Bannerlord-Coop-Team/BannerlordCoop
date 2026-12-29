@@ -22,6 +22,7 @@ using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 using GameInterface.Services.Issues.Quests.VillageNeedsTools;
 using System;
 using GameInterface.Services.Issues.Quests.RevenueFarming;
+using GameInterface.Services.Issues.Quests.RivalGangMovingIn;
 using GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
 using GameInterface.Services.Issues.Quests.ExtortionByDeserters;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
@@ -105,6 +106,7 @@ internal class IssuesModule : Module
             .AsImplementedInterfaces()
             .SingleInstance();
 
+        builder.RegisterType<RivalGangBattleService>().As<IRivalGangBattleService>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingSessionStore>().As<IRevenueFarmingSessionStore>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingExecutionScope>().As<IRevenueFarmingExecutionScope>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingActions>().As<IRevenueFarmingActions>().InstancePerDependency();
