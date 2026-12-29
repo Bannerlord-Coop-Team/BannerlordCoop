@@ -183,7 +183,7 @@ internal static class SiegeEngineFixtureCommands
         {
             new ExpectedArgs("settlementId", "Settlement name or id; quote names with spaces."),
 #if DEBUG
-            new ExpectedArgs("profile", "Optional defender_interactables profile.", isRequired: false),
+            new ExpectedArgs("profile", "Optional defender_interactables or boulders profile.", isRequired: false),
 #endif
         };
 
@@ -196,7 +196,7 @@ internal static class SiegeEngineFixtureCommands
             }
 
 #if DEBUG
-            if (args.Count > 1 && args[1] != "defender_interactables")
+            if (args.Count > 1 && args[1] != "defender_interactables" && args[1] != "boulders")
                 return Failed("Unknown siege machine staging profile.");
 #endif
             if (!ContainerProvider.TryResolve<ISiegeEventInterface>(out var siegeEventInterface))
@@ -224,7 +224,12 @@ internal static class SiegeEngineFixtureCommands
                 (Side: BattleSideEnum.Defender, Type: DefaultSiegeEngineTypes.Ballista, Index: 0),
             };
 #if DEBUG
-            if (args.Count > 1)
+            if (args.Count > 1 && args[1] == "boulders")
+            {
+                machines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.Trebuchet, 1));
+                machines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.FireOnager, 2));
+            }
+            else if (args.Count > 1)
                 machines.Add((BattleSideEnum.Defender, DefaultSiegeEngineTypes.Catapult, 1));
 #endif
             var staged = new List<string>();

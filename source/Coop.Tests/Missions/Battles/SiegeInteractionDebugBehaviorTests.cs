@@ -1415,10 +1415,10 @@ public class SiegeInteractionDebugBehaviorTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void AmmoSupply_BindsSharedCurrentPointAndRejectsMissingOrAmbiguousPile(int ownerCount)
+    [InlineData(0, typeof(Trebuchet), 0)]
+    [InlineData(1, typeof(Mangonel), 2)]
+    [InlineData(2, typeof(Mangonel), null)]
+    public void AmmoSupply_ReportsWeaponCountIndependentlyOfPileBinding(int ownerCount, Type type, int? remaining)
     {
         var harmony = new Harmony("coop.tests.ammo-supply");
         try
@@ -1426,7 +1426,9 @@ public class SiegeInteractionDebugBehaviorTests
             harmony.Patch(AccessTools.Method(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents"),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeInteractionDebugBehaviorTests), nameof(SkipScriptComponentCache))));
 #pragma warning disable SYSLIB0050
-            var weapon = (Mangonel)FormatterServices.GetUninitializedObject(typeof(Mangonel));
+            var weapon = (RangedSiegeWeapon)FormatterServices.GetUninitializedObject(type);
+            weapon.StartingAmmoCount = remaining.HasValue ? 20 : 0;
+            AccessTools.Property(typeof(RangedSiegeWeapon), "AmmoCount").SetValue(weapon, remaining ?? 0);
             var pickup = (StandingPoint)FormatterServices.GetUninitializedObject(typeof(StandingPoint));
             var load = (StandingPointWithWeaponRequirement)FormatterServices.GetUninitializedObject(typeof(StandingPointWithWeaponRequirement));
             var unrelated = (StandingPoint)FormatterServices.GetUninitializedObject(typeof(StandingPoint));
@@ -1444,12 +1446,14 @@ public class SiegeInteractionDebugBehaviorTests
                 return pile;
             }).ToArray();
 #pragma warning restore SYSLIB0050
-            var supply = JObject.FromObject(SiegeInteractionDebugBehavior.DescribeAmmoSupply(weapon, piles));
+            var supply = JObject.FromObject(SiegeInteractionDebugBehavior.DescribeAmmoSupply(weapon, piles, null));
+            Assert.Equal(remaining, (int?)supply["remaining"]);
             Assert.Equal(1554, (int)supply["weaponId"]);
             Assert.Equal(1546, (int)supply["loadPointId"]);
             Assert.Equal(0, (int)supply["loadPointIndex"]);
             var selected = Assert.Single(supply["pickupPoints"]);
             Assert.Equal(1556, (int)selected["pointId"]);
+            Assert.Equal(1, (int)selected["weaponPointIndex"]);
             Assert.Equal(ownerCount == 1 ? (int?)1564 : null, (int?)selected["machineId"]);
             Assert.Equal(ownerCount == 1 ? 0 : -1, (int)selected["pointIndex"]);
         }

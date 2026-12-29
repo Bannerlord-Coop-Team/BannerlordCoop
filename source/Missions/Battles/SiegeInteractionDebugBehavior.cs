@@ -1599,13 +1599,21 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         return machines.Where(machine => !selectedId.HasValue || machine.Id.Id == selectedId.Value);
     }
 
-    internal static object DescribeAmmoSupply(Mangonel weapon, IEnumerable<UsableMachine> machines)
+    internal static object DescribeAmmoSupply(RangedSiegeWeapon weapon, IEnumerable<UsableMachine> machines,
+        INetworkAgentRegistry registry)
     {
         var piles = machines.OfType<SiegeMachineStonePile>().ToArray();
+        var loader = weapon.LoadAmmoStandingPoint?.UserAgent ?? weapon.ReloaderAgent;
+        CoopAgentInfo loaderInfo = null;
+        if (loader != null) registry?.TryGetAgentInfo(loader, out loaderInfo);
         return new
         {
             weaponId = weapon.Id.Id,
             itemId = weapon.OriginalMissileItem?.StringId,
+            remaining = weapon.StartingAmmoCount > 0 ? (int?)weapon.AmmoCount : null,
+            loadedItemId = weapon.LoadedMissileItem?.StringId,
+            loaderId = loaderInfo?.AgentId.ToString("N"),
+            pilotPointIndex = weapon.StandingPoints.IndexOf(weapon.PilotStandingPoint),
             loadPointId = weapon.LoadAmmoStandingPoint?.Id.Id,
             loadPointIndex = weapon.StandingPoints.IndexOf(weapon.LoadAmmoStandingPoint),
             pickupPoints = weapon.AmmoPickUpPoints.Where(point => weapon.StandingPoints.Contains(point)).Select(point =>
@@ -1614,6 +1622,7 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
                 return new
                 {
                     pointId = point.Id.Id,
+                    weaponPointIndex = weapon.StandingPoints.IndexOf(point),
                     machineId = owners.Length == 1 ? (int?)owners[0].Id.Id : null,
                     pointIndex = owners.Length == 1 ? owners[0].StandingPoints.IndexOf(point) : -1,
                     active = !point.IsDeactivated && !point.IsDisabledForPlayers,
@@ -1697,8 +1706,9 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
                 rangedStateName = (machine as RangedSiegeWeapon)?.State.ToString(),
                 authority = controller?.DebugSiegeMachineState?.ObserveMachineAuthority(machine),
                 manualReloadRequired = (machine as RangedSiegeWeapon)?.AttackClickWillReload,
-                ammoSupply = machine is Mangonel mangonel
-                    ? DescribeAmmoSupply(mangonel, Mission.MissionObjects.OfType<UsableMachine>()) : null,
+                ammoSupply = machine is Mangonel || machine is Trebuchet
+                    ? DescribeAmmoSupply((RangedSiegeWeapon)machine, Mission.MissionObjects.OfType<UsableMachine>(), registry)
+                    : null,
                 standingPoints = machine.StandingPoints.Select((point, index) =>
                 {
                     try
