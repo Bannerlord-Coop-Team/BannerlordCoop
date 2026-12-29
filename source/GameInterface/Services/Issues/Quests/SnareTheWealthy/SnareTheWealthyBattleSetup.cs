@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using GameInterface.Services.MapEventSides.Patches;
+using GameInterface.Services.MapEventSides;
 using Helpers;
 using Serilog;
 using System.Linq;
@@ -33,11 +33,12 @@ internal sealed class SnareTheWealthyBattleSetup
         this.choice = choice;
         gang = quest._gangParty;
         caravan = quest._caravanParty;
+        Attacker = AttackerFor(quest, choice);
         originalGangClan = gang.ActualClan;
         originalCaravanClan = caravan.ActualClan;
     }
 
-    public MobileParty Attacker => AttackerFor(quest, choice);
+    public MobileParty Attacker { get; }
     public PartyBase Defender => owner.Party;
     public Quest Escort => quest;
 
@@ -95,7 +96,7 @@ internal sealed class SnareTheWealthyBattleSetup
         gang.ActualClan = originalGangClan;
     }
 
-    public static void JoinThirdParty(Quest quest, MapEvent battle, MobileParty owner)
+    public static void JoinThirdParty(Quest quest, MapEvent battle, MobileParty owner, IScriptedPartyJoinScope joins)
     {
         var choice = quest._playerChoice;
         if (choice == Choice.None || owner?.MapEventSide != battle.DefenderSide) return;
@@ -106,7 +107,8 @@ internal sealed class SnareTheWealthyBattleSetup
         var gangAttacks = attacker == quest._gangParty;
         var third = gangAttacks ? quest._caravanParty : quest._gangParty;
         var side = battle.GetMapEventSide(gangAttacks ? sides.Caravan : sides.Gang);
-        if (third?.IsActive == true && third.MapEvent == null)
-            MapEventSidePatches.JoinWithPlayer(third.Party, side);
+        if (third?.IsActive != true || third.MapEvent != null) return;
+        using (joins.Enter(third.Party))
+            third.Party.MapEventSide = side;
     }
 }

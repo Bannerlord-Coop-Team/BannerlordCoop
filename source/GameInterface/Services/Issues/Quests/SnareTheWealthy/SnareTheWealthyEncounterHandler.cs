@@ -209,7 +209,11 @@ internal class SnareTheWealthyEncounterHandler : IHandler
         }
 
         if (!objects.TryGetIdWithLogging(quest._caravanParty, out var caravanId) ||
-            !objects.TryGetIdWithLogging(quest._gangParty, out var gangId)) return;
+            !objects.TryGetIdWithLogging(quest._gangParty, out var gangId))
+        {
+            Refused(request, "caravan or gang has no network id");
+            return;
+        }
 
         network.Send(peer, new NetworkSnareTheWealthyParties(request.IssueOwnerId, request.IssueId, caravanId,
             gangId, quest.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray()));

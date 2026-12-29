@@ -1,8 +1,10 @@
-﻿using Coop.Api.Messaging;
+﻿using Common.Network;
+using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
+using GameInterface.Services.MapEventSides;
 using LiteNetLib;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,16 +35,19 @@ internal sealed class SnareTheWealthyBattleService : ISnareTheWealthyBattleServi
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IMapEventInitializationBarrier initialization;
     private readonly IRetreatedMapEventPartyTracker retreats;
-    private readonly Dictionary<NetPeer, SnareTheWealthyBattleSetup> pendingBattles = new();
+    private readonly IScriptedPartyJoinScope joins;
+    private readonly Dictionary<NetPeer, SnareTheWealthyBattleSetup> pendingBattles = new(ReferenceComparer<NetPeer>.Instance);
     private readonly HashSet<(Quest Quest, MapEvent Battle)> ownerBattles = new();
 
     public SnareTheWealthyBattleService(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        IMapEventInitializationBarrier initialization, IRetreatedMapEventPartyTracker retreats, IQuestFeatureFlag feature)
+        IMapEventInitializationBarrier initialization, IRetreatedMapEventPartyTracker retreats,
+        IScriptedPartyJoinScope joins, IQuestFeatureFlag feature)
     {
         this.broker = broker;
         this.dispatcher = dispatcher;
         this.initialization = initialization;
         this.retreats = retreats;
+        this.joins = joins;
         if (feature.IsEnabled) broker.Subscribe<PlayerJoinedBattle>(Joined);
     }
 
@@ -87,7 +92,7 @@ internal sealed class SnareTheWealthyBattleService : ISnareTheWealthyBattleServi
         var owner = Hero.MainHero.PartyBelongedTo;
         if (quest._caravanParty == null || owner?.MapEvent != battle) return;
         ownerBattles.Add((quest, battle));
-        SnareTheWealthyBattleSetup.JoinThirdParty(quest, battle, owner);
+        SnareTheWealthyBattleSetup.JoinThirdParty(quest, battle, owner, joins);
     });
 
     private void Joined(MessagePayload<PlayerJoinedBattle> payload)

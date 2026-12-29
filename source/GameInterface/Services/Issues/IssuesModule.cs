@@ -66,7 +66,7 @@ internal class IssuesModule : Module
         builder.RegisterType<CaravanAmbushWorldEventService>().As<ICaravanAmbushWorldEventService>().InstancePerLifetimeScope();
         builder.RegisterType<VillageCommonsParties>().As<IVillageCommonsParties>().InstancePerDependency();
         builder.Register(context => context.Resolve<VillageCommonsWorldEventService>()).As<IVillageCommonsWorldEventService>();
-        builder.Register(context => context.Resolve<SnareTheWealthyWorldEventService>()).As<ISnareTheWealthyWorldEventService>();
+        builder.RegisterType<SnareTheWealthyWorldEventService>().As<ISnareTheWealthyWorldEventService>().InstancePerDependency();
         builder.Register(context => context.Resolve<SnareTheWealthyBattleService>()).As<ISnareTheWealthyBattleService>();
         builder.RegisterType<HeadmanHerdCleanup>().As<IHeadmanHerdCleanup>().SingleInstance();
         builder.RegisterType<IssueCancellationCoordinator>().As<IIssueCancellationCoordinator>().InstancePerLifetimeScope();

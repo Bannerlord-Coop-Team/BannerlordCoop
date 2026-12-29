@@ -1,6 +1,4 @@
-﻿using Coop.Api.Messaging;
-using GameInterface.Services.Issues.Framework.Dismissal;
-using GameInterface.Services.Issues.Framework.Interface;
+﻿using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -22,26 +20,18 @@ internal interface ISnareTheWealthyWorldEventService
 }
 
 /// <inheritdoc/>
-internal class SnareTheWealthyWorldEventService : ISnareTheWealthyWorldEventService, IHandler
+internal sealed class SnareTheWealthyWorldEventService : ISnareTheWealthyWorldEventService
 {
-    private readonly IMessageBroker broker;
     private readonly IOutcomeDispatcher dispatcher;
     private readonly ISnareTheWealthyBattleService battles;
-    private readonly QuestPartyCleanup cleanup;
+    private readonly IQuestPartyCleanup cleanup;
 
-    public SnareTheWealthyWorldEventService(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        ISnareTheWealthyBattleService battles, QuestPartyCleanup cleanup, IQuestFeatureFlag feature)
+    public SnareTheWealthyWorldEventService(IOutcomeDispatcher dispatcher,
+        ISnareTheWealthyBattleService battles, IQuestPartyCleanup cleanup)
     {
-        this.broker = broker;
         this.dispatcher = dispatcher;
         this.battles = battles;
         this.cleanup = cleanup;
-        if (!feature.IsEnabled) broker.Subscribe<QuestBeingPurged>(Purging);
-    }
-
-    public void Dispose()
-    {
-        broker.Unsubscribe<QuestBeingPurged>(Purging);
     }
 
     public void HourlyTick() => dispatcher.RunAsOwners<Quest>(quest =>
@@ -108,10 +98,5 @@ internal class SnareTheWealthyWorldEventService : ISnareTheWealthyWorldEventServ
         // Keep the battle factions until detach. MobileParty.OnRemoveParty clears ActualClan.
         cleanup.RemoveWhenFree(caravan);
         cleanup.RemoveWhenFree(gang);
-    }
-
-    private void Purging(MessagePayload<QuestBeingPurged> payload)
-    {
-        if (payload.What.Quest is Quest quest) End(quest);
     }
 }

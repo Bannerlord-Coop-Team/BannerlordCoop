@@ -463,7 +463,7 @@ internal class MapEventCreationCoordinator : IHandler
         string mapEventId = null;
 
         var parties = GetMapEventParties(attacker, defender);
-        if (ambush != null && (ambush.Attacker?.Party != parties.Attacker || ambush.Defender != parties.Defender))
+        if (ambush != null && (ambush.Attacker.Party != parties.Attacker || ambush.Defender != parties.Defender))
             ambush = null;
 
         MapEvent mapEvent = null;

@@ -47,8 +47,19 @@ public class SnareTheWealthyTests : MapEventTestBase
         gangId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var villageId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var componentId = TestEnvironment.CreateRegisteredObject<Village>();
+        var townId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townComponentId = TestEnvironment.CreateRegisteredObject<Town>();
         scenario = new QuestScenario(TestEnvironment, (instance, giver) =>
-            new Issue(giver, instance.GetRegisteredObject<Hero>(merchantId).CharacterObject));
+        {
+            var town = instance.GetRegisteredObject<Settlement>(townId);
+            town.SetSettlementComponent(instance.GetRegisteredObject<Town>(townComponentId));
+            var merchant = instance.GetRegisteredObject<Hero>(merchantId);
+            giver.Occupation = Occupation.GangLeader;
+            merchant.Occupation = Occupation.Merchant;
+            giver.Clan = merchant.Clan = null;
+            giver.StayingInSettlement = merchant.StayingInSettlement = town;
+            return new Issue(giver, merchant.CharacterObject);
+        });
 
         // The headless map has no nearest town. Supply its bound village after the real constructor runs.
         using var target = new MethodCallRecorder(AccessTools.Method(typeof(Quest), nameof(Quest.GetTargetSettlement)));
@@ -58,8 +69,11 @@ public class SnareTheWealthyTests : MapEventTestBase
             Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
             var village = instance.GetRegisteredObject<Settlement>(villageId);
             village.SetSettlementComponent(instance.GetRegisteredObject<Village>(componentId));
+            village.Village.Bound = instance.GetRegisteredObject<Settlement>(townId);
             var hero = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var other = instance.GetRegisteredObject<Hero>(scenario.OtherHeroId);
             hero.Clan.SetLeader(hero);
+            other.Clan.SetLeader(other);
             if (instance == Owner)
             {
                 Game.Current.PlayerTroop = hero.CharacterObject;
@@ -75,10 +89,13 @@ public class SnareTheWealthyTests : MapEventTestBase
 
         mirror = Attach(Server);
         local = Attach(Owner);
+        Owner.Call(() => local.StartQuest());
         Server.Call(() =>
         {
             mirror._caravanParty = Server.GetRegisteredObject<MobileParty>(caravanId);
             mirror._gangParty = Server.GetRegisteredObject<MobileParty>(gangId);
+            mirror._caravanParty.SetPartyUsedByQuest(true);
+            mirror._gangParty.SetPartyUsedByQuest(true);
             Server.Resolve<ISnareTheWealthyWorldEventService>().TrackParties(mirror);
         });
     }
@@ -86,7 +103,7 @@ public class SnareTheWealthyTests : MapEventTestBase
     [Fact]
     public void OnlyTheOwnerReceivesBothPartiesAndTracksTheCaravanWithOneMerchantLog()
     {
-        Server.Call(() => mirror.AddLog(mirror.TalkedToMerchantLogText));
+        Server.Call(() => mirror._journalEntries.Add(new JournalLog(CampaignTime.Now, mirror.TalkedToMerchantLogText)));
         // Reopening the merchant dialogue resends the same parties and journal.
         SendAction(HireEscort);
         SendAction(HireEscort);
@@ -138,7 +155,7 @@ public class SnareTheWealthyTests : MapEventTestBase
                 var rejected = RequestBattle(SideWithGang, caravanId);
                 Assert.Equal(MapEventCreationOutcome.Rejected, rejected.Outcome);
                 Assert.Null(rejected.MapEventId);
-                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventInitialized>().Where(message => message.IsTerminal));
+                Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventInitialized>()).IsTerminal);
             }
             finally
             {
@@ -171,6 +188,8 @@ public class SnareTheWealthyTests : MapEventTestBase
     {
         WithBanditClan(bandits =>
         {
+            var caravan = mirror._caravanParty;
+            var gang = mirror._gangParty;
             var reply = RequestBattle(action, action == SideWithGang ? caravanId : gangId);
             Assert.Equal(MapEventCreationOutcome.Created, reply.Outcome);
             // Keep ordinary battle loot out of the quest payout.
@@ -182,8 +201,6 @@ public class SnareTheWealthyTests : MapEventTestBase
                 var other = Server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
                 var giver = mirror.QuestGiver;
                 var merchant = Server.GetRegisteredObject<Hero>(merchantId);
-                var caravan = mirror._caravanParty;
-                var gang = mirror._gangParty;
                 Assert.Same(battle.DefenderSide, hero.PartyBelongedTo.MapEventSide);
                 Assert.Same(battle.GetMapEventSide(caravanSide), caravan.MapEventSide);
                 Assert.Same(battle.GetMapEventSide(gangSide), gang.MapEventSide);
@@ -211,7 +228,10 @@ public class SnareTheWealthyTests : MapEventTestBase
                 Assert.Equal(otherGiver, other.GetRelation(giver));
                 Assert.Equal(otherMerchant, other.GetRelation(merchant));
             }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize))));
+            Server.PumpGameThread();
             Assert.Equal(outcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+            Assert.False(caravan.IsActive);
+            Assert.False(gang.IsActive);
         });
     }
 
@@ -238,6 +258,8 @@ public class SnareTheWealthyTests : MapEventTestBase
         var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         SeedPartyTroopOnAll(scenario.OwnerPartyId, troopId, 20);
+        SeedPartyTroopOnAll(caravanId, troopId, 10);
+        SeedPartyTroopOnAll(gangId, troopId, 10);
         var bandits = Server.GetRegisteredObject<Clan>(clanId);
         Server.Call(() =>
         {
@@ -250,6 +272,7 @@ public class SnareTheWealthyTests : MapEventTestBase
             bandits.IsBanditFaction = true;
             Campaign.Current.CampaignObjectManager.AddClan(bandits);
             var playerClan = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Clan;
+            playerClan.Culture = mirror.QuestGiver.Culture;
             mirror.QuestGiver.SupporterOf = playerClan;
             mirror._caravanParty.Owner.SupporterOf = playerClan;
         });
