@@ -1,7 +1,9 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Issues.Quests.ArmyOfPoachers.Patches;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System.Linq;
@@ -190,6 +192,14 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
         // (#3903); this finishes the encounter itself, otherwise the stale assault menu stays up with only Leave
         if (siegeEventInterface?.TryRouteToAftermath(playerEncounter._mapEvent) == true)
             return;
+
+        if (PoachersMenuPatches.HasBattleResult(playerEncounter))
+        {
+            // The leave reply calls Finish, which would otherwise finalize the destroyed field battle again.
+            playerEncounter._mapEvent = null;
+            PlayerLeaveSettlementPatch.LeaveQuestVillage();
+            return;
+        }
 
         PlayerEncounter.Finish(true);
     }

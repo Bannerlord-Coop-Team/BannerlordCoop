@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -81,7 +82,7 @@ internal class PoachersQuestEventPatches
                     if (hero.IsPrisoner) EndCaptivityAction.ApplyByPeace(hero);
                 }, context: nameof(PoachersQuestEventPatches));
         }
-        else if (Campaign.Current.CurrentMenuContext?.GameMenu.StringId == "army_of_poachers_village")
+        else if (PoachersMenuPatches.IsVillageMenu && !PoachersMenuPatches.HasBattleResult(PlayerEncounter.Current))
         {
             PlayerLeaveSettlementPatch.LeaveQuestVillage();
         }

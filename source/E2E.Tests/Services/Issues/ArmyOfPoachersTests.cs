@@ -2,6 +2,7 @@
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
+using Coop.Core.Server.Services.MobileParties.Messages;
 using GameInterface.CoopSessionData;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -26,7 +27,9 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Encyclopedia;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -38,6 +41,7 @@ using TaleWorlds.Localization;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 using Issue = TaleWorlds.CampaignSystem.Issues.MerchantArmyOfPoachersIssueBehavior.MerchantArmyOfPoachersIssue;
+using MissionState = TaleWorlds.MountAndBlade.MissionState;
 using Quest = TaleWorlds.CampaignSystem.Issues.MerchantArmyOfPoachersIssueBehavior.MerchantArmyOfPoachersIssueQuest;
 
 namespace E2E.Tests.Services.Issues;
@@ -431,6 +435,63 @@ public class ArmyOfPoachersTests : IDisposable
             Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         else
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
+    public void VictoryWhileTheScoreboardIsOpenKeepsTheResultsThenLeavesTheVillage()
+    {
+        Accept();
+        AttachParty();
+        scenario.OpenVillageMenu("army_of_poachers_village");
+        Server.Call(() => MapEventBattleFactory.CreateMapEvent(Get<MobileParty>(Server, poachersId).Party,
+            Get<MobileParty>(Server, playerA.MobilePartyId).Party, default));
+
+        Owner.Call(() =>
+        {
+            var encounter = PlayerEncounter.Current;
+            var battle = MobileParty.MainParty.MapEvent;
+            Assert.NotNull(battle);
+            encounter._mapEvent = battle;
+            encounter.PlayerSide = BattleSideEnum.Defender;
+            encounter._alternativeReceivedLootShips = new();
+            var previousMission = MissionState.Current;
+            try
+            {
+                MissionState.Current = ObjectHelper.SkipConstructor<MissionState>();
+                Server.Call(() =>
+                {
+                    // No survivors or loot to open a party or inventory screen in the headless campaign.
+                    var poachers = Get<MobileParty>(Server, poachersId);
+                    var serverBattle = poachers.MapEvent;
+                    poachers.MemberRoster.Clear();
+                    poachers.ItemRoster.Clear();
+                    serverBattle.BattleState = BattleState.DefenderVictory;
+                    serverBattle.FinalizeEvent();
+                }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+
+                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+                Assert.DoesNotContain(Campaign.Current.QuestManager.Quests, quest => quest is Quest);
+                Assert.DoesNotContain(battle, Campaign.Current.MapEventManager.MapEvents);
+                Assert.Same(battle, MobileParty.MainParty.MapEvent);
+                Assert.Same(encounter, PlayerEncounter.Current);
+                Assert.Equal(PlayerEncounterState.CaptureHeroes, encounter.EncounterState);
+                Assert.Empty(Owner.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>());
+            }
+            finally
+            {
+                MissionState.Current = previousMission;
+            }
+
+            var map = Assert.IsType<MapState>(Game.Current.GameStateManager.ActiveState);
+            map.OnMapModeTick(0.1f);
+            Assert.Null(MobileParty.MainParty.MapEvent);
+            Assert.Equal(PlayerEncounterState.End, encounter.EncounterState);
+        }, new[]
+        {
+            AccessTools.Method(typeof(Campaign), nameof(Campaign.RealTick)),
+            AccessTools.Method(typeof(Campaign), nameof(Campaign.Tick)),
+        });
+        scenario.AssertOwnerLeftVillage();
     }
 
     [Fact]

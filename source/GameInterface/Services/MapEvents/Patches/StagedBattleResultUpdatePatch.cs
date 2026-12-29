@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Quests.ArmyOfPoachers.Patches;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
@@ -35,8 +36,9 @@ internal static class StagedBattleResultUpdatePatch
     }
 
     // Whether a battle result encounter must stay open after its map event is destroyed: a battle that waits for server
-    // results on either side, a staged raid or siege capture result, or a siege assault defender.
+    // results on either side, a poachers village battle, a staged raid or siege capture result, or a siege assault defender.
     internal static bool HoldsBattleResultEncounter(PlayerEncounter encounter) =>
+        PoachersMenuPatches.HasBattleResult(encounter) ||
         encounter?._mapEvent is MapEvent mapEvent &&
         (mapEvent.WaitsForServerResults() ||
          KeepsStagedResultBattle(encounter) ||
