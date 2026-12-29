@@ -253,9 +253,11 @@ internal static class BattleDebugCommands
 
             var weapon = mission.MissionObjects.OfType<RangedSiegeWeapon>().FirstOrDefault(w => w.Id.Id == id);
             if (weapon == null) return Failed("No ranged siege weapon with that id.");
-            if (!SiegeInteractionDebugBehavior.HasLooseAmmoPile(weapon) || !weapon.GameEntity.IsVisibleIncludeParents() ||
-                weapon.StartingAmmoCount <= 0 || weapon.AmmoPickUpPoints.Count == 0 || count > weapon.AmmoCount)
-                return Failed("Expected a visible finite trebuchet or mangonel with at least that much ammo.");
+            bool hasFinitePile = SiegeInteractionDebugBehavior.HasLooseAmmoPile(weapon) &&
+                weapon.StartingAmmoCount > 0 && weapon.AmmoPickUpPoints.Count > 0;
+            if (!hasFinitePile || !weapon.GameEntity.IsVisibleIncludeParents())
+                return Failed("Expected a visible trebuchet or mangonel with a finite pile.");
+            if (count > weapon.AmmoCount) return Failed("The pile has fewer rounds than that.");
 
             int before = weapon.AmmoCount;
             weapon.SetAmmo(count);
