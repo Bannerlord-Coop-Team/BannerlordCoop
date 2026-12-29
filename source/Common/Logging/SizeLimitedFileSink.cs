@@ -14,6 +14,7 @@ namespace Common.Logging;
 /// </summary>
 public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
 {
+    private const int MaximumRepeatTextLength = 16 * 1024;
     private const int MarkerReserveBytes = 1024;
     private const string TruncationMarkerPrefix = "[LOG TRUNCATED ";
 
@@ -30,6 +31,8 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
     private int markerLength;
     private long truncationCount;
     private long removedBytes;
+    private string previousEvent;
+    private int repeatCount;
     private bool disposed;
 
     public SizeLimitedFileSink(
@@ -71,7 +74,7 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
             using (var writer = new StringWriter(CultureInfo.InvariantCulture))
             {
                 formatter.Format(logEvent, writer);
-                Write(encoding.GetBytes(writer.ToString()));
+                Write(writer.ToString());
             }
         }
         catch (Exception ex)
@@ -80,32 +83,65 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
         }
     }
 
-    private void Write(byte[] eventBytes)
+    private void Write(string text)
     {
         lock (syncRoot)
         {
             if (disposed) return;
 
-            var beginningReserve = preservedBeginningLength >= 0
-                ? preservedBeginningLength
-                : Math.Min(preservedBeginningBytes, stream.Length);
-            var maximumEventBytes = maxFileSizeBytes - beginningReserve - MarkerReserveBytes;
-            var eventBytesRemoved = 0L;
-
-            if (eventBytes.LongLength > maximumEventBytes)
+            // Compare the complete formatted event, including its timestamp and any exception.
+            if (text == previousEvent && repeatCount < int.MaxValue)
             {
-                var originalLength = eventBytes.LongLength;
-                eventBytes = KeepUtf8Suffix(eventBytes, (int)maximumEventBytes);
-                eventBytesRemoved = originalLength - eventBytes.LongLength;
+                repeatCount++;
+                return;
             }
 
-            if (stream.Length + eventBytes.LongLength > maxFileSizeBytes || eventBytesRemoved > 0)
-                Compact(eventBytes.Length, eventBytesRemoved);
-
-            stream.Position = stream.Length;
-            stream.Write(eventBytes, 0, eventBytes.Length);
-            stream.Flush();
+            FlushRepeats();
+            previousEvent = null;
+            Append(text);
+            if (text.Length <= MaximumRepeatTextLength)
+                previousEvent = text;
         }
+    }
+
+    private void FlushRepeats()
+    {
+        if (repeatCount == 0) return;
+
+        try
+        {
+            Append($"[LOG REPEATED +{repeatCount}]{Environment.NewLine}");
+        }
+        catch (Exception ex)
+        {
+            // A failed summary must not prevent the next distinct event from being written.
+            SelfLog.WriteLine("Unable to write log repeat count to {0}: {1}", filePath, ex);
+        }
+        repeatCount = 0;
+    }
+
+    private void Append(string text)
+    {
+        var eventBytes = encoding.GetBytes(text);
+        var beginningReserve = preservedBeginningLength >= 0
+            ? preservedBeginningLength
+            : Math.Min(preservedBeginningBytes, stream.Length);
+        var maximumEventBytes = maxFileSizeBytes - beginningReserve - MarkerReserveBytes;
+        var eventBytesRemoved = 0L;
+
+        if (eventBytes.LongLength > maximumEventBytes)
+        {
+            var originalLength = eventBytes.LongLength;
+            eventBytes = KeepUtf8Suffix(eventBytes, (int)maximumEventBytes);
+            eventBytesRemoved = originalLength - eventBytes.LongLength;
+        }
+
+        if (stream.Length + eventBytes.LongLength > maxFileSizeBytes || eventBytesRemoved > 0)
+            Compact(eventBytes.Length, eventBytesRemoved);
+
+        stream.Position = stream.Length;
+        stream.Write(eventBytes, 0, eventBytes.Length);
+        stream.Flush();
     }
 
     private void Compact(int appendedBytes, long eventBytesRemoved)
@@ -215,6 +251,7 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
         {
             if (disposed) return;
 
+            FlushRepeats();
             stream.Flush();
             stream.Dispose();
             disposed = true;
