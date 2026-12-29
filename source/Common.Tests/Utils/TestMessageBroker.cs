@@ -47,7 +47,7 @@ public class TestMessageBroker : MessageBroker
                 continue;
             }
 
-            weakDelegate.Invoke(new object[] { payload });
+            weakDelegate.Invoke(payload);
         }
     }
 

@@ -1,6 +1,6 @@
 ﻿using System;
-using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 namespace Common.Messaging
 {
@@ -20,6 +20,7 @@ namespace Common.Messaging
 
         public WeakDelegate(Delegate @delegate)
         {
+            // A combined delegate exposes its last target and method, so only that handler is called and compared.
             reference = new WeakReference(@delegate.Target);
             method = @delegate.Method;
         }
@@ -32,7 +33,12 @@ namespace Common.Messaging
             var handler = new WeakDelegate(subscription);
             if (subscription.Target == null) return handler;
 
-            // The last method and target are also what Equals uses for multicast subscriptions.
+            // Struct instance methods need a receiver by reference and virtual generic methods cannot bind open.
+            var isStructMethod = !handler.method.IsStatic && subscription.Target is ValueType;
+            var isVirtualGeneric = handler.method.IsVirtual && handler.method.IsGenericMethod;
+            if (isStructMethod || isVirtualGeneric) return handler;
+
+            // The target type is only known at runtime, so close Bind over it here.
             var bind = BindMethod.MakeGenericMethod(subscription.Target.GetType(), typeof(T));
             handler.invoke = (Action<object, object>)bind.Invoke(null, new object[] { handler.method });
             return handler;
@@ -40,18 +46,6 @@ namespace Common.Messaging
 
         private static Action<object, object> Bind<TTarget, T>(MethodInfo method)
         {
-            // Open delegates cannot bind virtual generic methods, and struct methods need the receiver by reference.
-            if (!method.IsStatic && (typeof(TTarget).IsValueType || (method.IsVirtual && method.IsGenericMethod)))
-            {
-                var instance = Expression.Parameter(typeof(object));
-                var argument = Expression.Parameter(typeof(object));
-                var receiver = typeof(TTarget).IsValueType
-                    ? Expression.Unbox(instance, typeof(TTarget))
-                    : Expression.Convert(instance, typeof(TTarget));
-                var body = Expression.Call(receiver, method, Expression.Convert(argument, typeof(T)));
-                return Expression.Lambda<Action<object, object>>(body, instance, argument).Compile();
-            }
-
             // Leave the first argument open so the cached delegate never owns the subscriber.
             var call = (Action<TTarget, T>)Delegate.CreateDelegate(typeof(Action<TTarget, T>), method);
             return (target, payload) => call((TTarget)target, (T)payload);
@@ -59,22 +53,32 @@ namespace Common.Messaging
 
         public T Invoke<T>(object[] parameters)
         {
-            return (T)Invoke(parameters);
+            var obj = reference.Target;
+            return (T)(obj == null ? null : method.Invoke(obj, parameters));
         }
 
         // DedicatedServer traces the single public non-generic Invoke for each subscriber.
-        public object Invoke(object parameters)
+        public object Invoke(object payload)
         {
             var obj = reference.Target;
-
             if (obj == null) return null;
 
-            // Time policies and test brokers still pass an argument array.
-            if (invoke == null || parameters is null or object[])
-                return method.Invoke(obj, (object[])parameters);
+            if (invoke != null)
+            {
+                invoke(obj, payload);
+                return null;
+            }
 
-            invoke(obj, parameters);
-            return null;
+            try
+            {
+                return method.Invoke(obj, new[] { payload });
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException != null)
+            {
+                // Only reflection wraps the handler's exception. Keep its original stack for the broker log.
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
         }
 
         public override bool Equals(object obj)
