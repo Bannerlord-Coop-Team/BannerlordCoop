@@ -3,6 +3,14 @@ using ProtoBuf;
 
 namespace GameInterface.Services.MobileParties.Messages.Unstuck;
 
+/// <summary>Unknown leaves client captivity alone when the server cannot confirm the hero or captor.</summary>
+internal enum UnstuckCaptivity
+{
+    Unknown,
+    Free,
+    Held
+}
+
 /// <summary>
 /// Server report of a <see cref="NetworkRequestPlayerUnstuck"/>: one line per exit it applied,
 /// failed, or skipped. The requesting client uses its arrival to clear the local-only encounter and
@@ -18,18 +26,20 @@ internal readonly struct NetworkPlayerUnstuckResult : IEvent
     [ProtoMember(2)]
     public string[] Actions { get; }
 
-    /// <summary>Null when the server could not determine the hero's captivity.</summary>
     [ProtoMember(3)]
     public string HeroId { get; }
 
-    /// <summary>For a known hero, null means the server has released them.</summary>
     [ProtoMember(4)]
     public string CaptorPartyId { get; }
 
-    public NetworkPlayerUnstuckResult(string partyId, string[] actions, string heroId = null, string captorPartyId = null)
+    [ProtoMember(5)]
+    public UnstuckCaptivity Captivity { get; }
+
+    public NetworkPlayerUnstuckResult(string partyId, string[] actions, UnstuckCaptivity captivity, string heroId, string captorPartyId)
     {
         PartyId = partyId;
         Actions = actions;
+        Captivity = captivity;
         HeroId = heroId;
         CaptorPartyId = captorPartyId;
     }

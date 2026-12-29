@@ -7,7 +7,7 @@ using GameInterface.Localization;
 using GameInterface.Services.BugReporting;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.PlayerCaptivityService.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements.Interfaces;
@@ -44,6 +44,7 @@ internal class PlayerUnstuckHandler : IHandler
     private readonly INetwork network;
     private readonly IBugReportService bugReportService;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerCaptivityInterface playerCaptivity;
     private readonly IPlayerManager playerManager;
     private readonly ISettlementInterface settlementInterface;
     private readonly IServerPlayerUnstuck serverPlayerUnstuck;
@@ -53,6 +54,7 @@ internal class PlayerUnstuckHandler : IHandler
         INetwork network,
         IBugReportService bugReportService,
         IObjectManager objectManager,
+        IPlayerCaptivityInterface playerCaptivity,
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IServerPlayerUnstuck serverPlayerUnstuck)
@@ -61,6 +63,7 @@ internal class PlayerUnstuckHandler : IHandler
         this.network = network;
         this.bugReportService = bugReportService;
         this.objectManager = objectManager;
+        this.playerCaptivity = playerCaptivity;
         this.playerManager = playerManager;
         this.settlementInterface = settlementInterface;
         this.serverPlayerUnstuck = serverPlayerUnstuck;
@@ -157,7 +160,7 @@ internal class PlayerUnstuckHandler : IHandler
     // Operator runs call the service directly, so only network requests reach it.
     private void ApplyServerUnstuck(Player player)
     {
-        serverPlayerUnstuck.Apply(player, includeCaptivity: false);
+        serverPlayerUnstuck.Apply(player, forceCaptivityRelease: false);
     }
 
     /// <summary>
@@ -182,8 +185,26 @@ internal class PlayerUnstuckHandler : IHandler
 
         var actions = new List<string>(data.Actions ?? Array.Empty<string>());
         var hero = Hero.MainHero;
-        if (data.HeroId != null && objectManager.TryGetId(hero, out var heroId) && heroId == data.HeroId)
-            ReconcileCaptivity(hero, data.CaptorPartyId);
+        if (data.Captivity != UnstuckCaptivity.Unknown)
+        {
+            var repairFailed = new TextObject("{=str_coop_unstuck_captivity_repair_failed}Failed to restore captivity status: {ERROR}");
+            TryStep(actions, "captivity repair", repairFailed, () =>
+            {
+                if (hero == null || !objectManager.TryGetId(hero, out var heroId) || heroId != data.HeroId) return null;
+
+                switch (data.Captivity)
+                {
+                    case UnstuckCaptivity.Free:
+                        playerCaptivity.SetCaptor(hero, null);
+                        break;
+                    case UnstuckCaptivity.Held:
+                        if (objectManager.TryGetObjectWithLogging<PartyBase>(data.CaptorPartyId, out var captor))
+                            playerCaptivity.SetCaptor(hero, captor);
+                        break;
+                }
+                return null;
+            });
+        }
 
         if (hero?.IsPrisoner == true)
         {
@@ -215,31 +236,12 @@ internal class PlayerUnstuckHandler : IHandler
         ShowReport(actions);
     }
 
-    private void ReconcileCaptivity(Hero hero, string captorPartyId)
-    {
-        PartyBase captor = null;
-        if (captorPartyId != null && !objectManager.TryGetObjectWithLogging(captorPartyId, out captor)) return;
-
-        using (new AllowedThread())
-        {
-            if (captor == null && hero.IsPrisoner)
-                hero.ChangeState(Hero.CharacterStates.Active);
-            else if (captor != null && !hero.IsPrisoner)
-                hero.ChangeState(Hero.CharacterStates.Prisoner);
-
-            // The setter drives the captivity menus only when the reference changes.
-            if (hero.PartyBelongedToAsPrisoner != captor)
-                hero.PartyBelongedToAsPrisoner = captor;
-            else if (Campaign.Current.PlayerCaptivity?._captorParty != captor)
-                messageBroker.Publish(this, new PlayerCaptivityChanged(captor));
-        }
-    }
-
     private static void TryStep(List<string> actions, string step, TextObject failedText, Func<TextObject> apply)
     {
         try
         {
-            actions.Add(apply().ToString());
+            var line = apply();
+            if (line != null) actions.Add(line.ToString());
         }
         catch (Exception e)
         {

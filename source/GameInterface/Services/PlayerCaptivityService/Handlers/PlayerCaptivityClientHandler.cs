@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Interfaces;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using Serilog;
 using System;
@@ -41,15 +42,18 @@ internal class PlayerCaptivityClientHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PlayerCaptivityClientHandler>();
     private readonly IObjectManager objectManager;
+    private readonly IPlayerCaptivityInterface playerCaptivity;
     private readonly INetwork network;
     private readonly IMessageBroker messageBroker;
 
     public PlayerCaptivityClientHandler(
         IObjectManager objectManager,
+        IPlayerCaptivityInterface playerCaptivity,
         INetwork network,
         IMessageBroker messageBroker)
     {
         this.objectManager = objectManager;
+        this.playerCaptivity = playerCaptivity;
         this.network = network;
         this.messageBroker = messageBroker;
 
@@ -60,6 +64,7 @@ internal class PlayerCaptivityClientHandler : IHandler
         messageBroker.Subscribe<EndPlayerCaptivityAttempted>(Handle_EndPlayerCaptivityAttempted);
         messageBroker.Subscribe<EndCaptivityAttempted>(Handle_EndCaptivityAttempted);
         messageBroker.Subscribe<NetworkPlayerCaptivityEnded>(Handle_NetworkPlayerCaptivityEnded);
+        messageBroker.Subscribe<NetworkPlayerCaptorCleared>(Handle_NetworkPlayerCaptorCleared);
         messageBroker.Subscribe<NetworkPlayerCaptivityReleasePositionSet>(Handle_NetworkPlayerCaptivityReleasePositionSet);
     }
 
@@ -70,6 +75,7 @@ internal class PlayerCaptivityClientHandler : IHandler
         messageBroker.Unsubscribe<EndPlayerCaptivityAttempted>(Handle_EndPlayerCaptivityAttempted);
         messageBroker.Unsubscribe<EndCaptivityAttempted>(Handle_EndCaptivityAttempted);
         messageBroker.Unsubscribe<NetworkPlayerCaptivityEnded>(Handle_NetworkPlayerCaptivityEnded);
+        messageBroker.Unsubscribe<NetworkPlayerCaptorCleared>(Handle_NetworkPlayerCaptorCleared);
         messageBroker.Unsubscribe<NetworkPlayerCaptivityReleasePositionSet>(Handle_NetworkPlayerCaptivityReleasePositionSet);
     }
 
@@ -287,27 +293,29 @@ internal class PlayerCaptivityClientHandler : IHandler
         });
     }
 
+    private void Handle_NetworkPlayerCaptorCleared(MessagePayload<NetworkPlayerCaptorCleared> payload)
+    {
+        if (ModInformation.IsServer) return;
+
+        var heroId = payload.What.HeroId;
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetObjectWithLogging<Hero>(heroId, out var hero))
+                playerCaptivity.SetCaptor(hero, null);
+        }, context: $"clear captor of released hero {heroId}");
+    }
+
     private void Handle_NetworkPlayerCaptivityReleasePositionSet(MessagePayload<NetworkPlayerCaptivityReleasePositionSet> payload)
     {
         if (ModInformation.IsServer) return;
 
         var playerPartyId = payload.What.PlayerPartyId;
         var releasePosition = payload.What.ReleasePosition;
-        var heroId = payload.What.PrisonerWithoutCaptorId;
 
         GameThread.RunSafe(() =>
         {
             using (new AllowedThread())
             {
-                if (heroId != null && objectManager.TryGetObjectWithLogging<Hero>(heroId, out var hero))
-                {
-                    // The old captor or its roster entry can survive only on this client.
-                    var roster = hero.PartyBelongedToAsPrisoner?.PrisonRoster;
-                    var count = roster?.GetTroopCount(hero.CharacterObject) ?? 0;
-                    if (count > 0) roster.RemoveTroop(hero.CharacterObject, count);
-                    hero.PartyBelongedToAsPrisoner = null;
-                }
-
                 if (!objectManager.TryGetObjectWithLogging<MobileParty>(playerPartyId, out var playerParty))
                     return;
 

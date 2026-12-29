@@ -686,6 +686,7 @@
     <string id="str_coop_time_map_mode_paused" text="Paused" />
     <string id="str_coop_time_map_time_label" text="Map Time: {MODE}" />
     <string id="str_coop_trade_or_peace_request" text="Let us discuss trade or peace." />
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Failed to restore captivity status: {ERROR}" />
     <string id="str_coop_unstuck_cleared_local_encounter" text="Cleared the local settlement/encounter state." />
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" />
     <string id="str_coop_unstuck_exited_menu" text="Exited the stuck game menu." />

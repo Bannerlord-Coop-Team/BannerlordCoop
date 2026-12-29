@@ -218,7 +218,7 @@ public class StalledMapEventTests : MapEventTestBase
                 captor.MapEvent._state = MapEventState.WaitingRemoval;
             }
 
-            result = Server.Resolve<IServerPlayerUnstuck>().Apply(player, includeCaptivity: false);
+            result = Server.Resolve<IServerPlayerUnstuck>().Apply(player, forceCaptivityRelease: false);
 
             Assert.True(hero.IsPrisoner);
             Assert.Same(captor.Party, hero.PartyBelongedToAsPrisoner);

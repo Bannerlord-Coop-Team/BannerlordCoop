@@ -153,7 +153,7 @@ internal class UnstuckCommand
                 output.Add($"Warning: the party is in hosted battle {mapEventId}; the player's battle scene may stay open.");
             }
 
-            var actions = serverPlayerUnstuck.Apply(player, includeCaptivity: true);
+            var actions = serverPlayerUnstuck.Apply(player, forceCaptivityRelease: true);
             output.AddRange(actions);
 
             Logger.Information("Operator unstuck for controller {ControllerId} (hero {HeroId}, party {PartyId}): {Actions}",

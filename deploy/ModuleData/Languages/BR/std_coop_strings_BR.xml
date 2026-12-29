@@ -709,6 +709,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="Pausado" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Tempo do Mapa: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Vamos conversar sobre comércio ou paz." /> <!-- Let us discuss trade or peace. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Falha ao restaurar o estado de cativeiro: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="O estado local de povoamento/encontro foi limpo." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Falha ao limpar o encontro local: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Saiu do menu do jogo travado." /> <!-- Exited the stuck game menu. -->

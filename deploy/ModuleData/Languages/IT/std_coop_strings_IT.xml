@@ -709,6 +709,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="In pausa" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Ora della mappa: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Parliamo di commercio o di pace." /> <!-- Let us discuss trade or peace. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Impossibile ripristinare lo stato di prigionia: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Stato locale di insediamento/incontro azzerato." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Impossibile azzerare l'incontro locale: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Uscito dal menu di gioco bloccato." /> <!-- Exited the stuck game menu. -->

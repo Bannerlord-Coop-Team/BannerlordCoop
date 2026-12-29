@@ -666,7 +666,10 @@ internal class PlayerCaptivityServerHandler : IHandler
             }
 
             // AutoSync can't broadcast a captor change when the reference was already null.
-            SyncReleasePosition(playerParty, releasePosition, captorParty == null ? playerHero : null);
+            if (captorParty == null && objectManager.TryGetIdWithLogging(playerHero, out var heroId))
+                network.SendAll(new NetworkPlayerCaptorCleared(heroId));
+
+            SyncReleasePosition(playerParty, releasePosition);
 
             // The visibility handler keeps offline/loading owners parked and rebuilds the map figure only
             // after campaign synchronization has completed.
@@ -700,15 +703,11 @@ internal class PlayerCaptivityServerHandler : IHandler
         return captorParty.Position;
     }
 
-    private void SyncReleasePosition(MobileParty playerParty, CampaignVec2 releasePosition, Hero prisonerWithoutCaptor)
+    private void SyncReleasePosition(MobileParty playerParty, CampaignVec2 releasePosition)
     {
         if (!objectManager.TryGetIdWithLogging(playerParty, out string playerPartyId)) return;
 
-        string heroId = null;
-        if (prisonerWithoutCaptor != null)
-            objectManager.TryGetIdWithLogging(prisonerWithoutCaptor, out heroId);
-
-        network.SendAll(new NetworkPlayerCaptivityReleasePositionSet(playerPartyId, releasePosition, heroId));
+        network.SendAll(new NetworkPlayerCaptivityReleasePositionSet(playerPartyId, releasePosition));
     }
 
     /// <summary>

@@ -33,12 +33,13 @@ public class UnstuckNetworkMessageSerializationTest
         var original = new NetworkPlayerUnstuckResult(
             "main_party",
             new[] { "Removed the party from settlement town_1.", "Warning: map event." },
-            "Hero_Player");
+            UnstuckCaptivity.Free, "Hero_Player", null);
 
         var copy = RoundTrip(original);
 
         Assert.Equal("main_party", copy.PartyId);
         Assert.Equal("Hero_Player", copy.HeroId);
+        Assert.Equal(UnstuckCaptivity.Free, copy.Captivity);
         Assert.Null(copy.CaptorPartyId);
         Assert.NotNull(copy.Actions);
         Assert.Equal(2, copy.Actions.Length);
@@ -51,12 +52,13 @@ public class UnstuckNetworkMessageSerializationTest
         // Protobuf collapses empty repeated fields; the handler null-guards Actions, so either
         // shape is acceptable on the wire — this documents that the consumer must not assume
         // an instance.
-        var original = new NetworkPlayerUnstuckResult("main_party", Array.Empty<string>(), "Hero_Player", "PartyBase_captor");
+        var original = new NetworkPlayerUnstuckResult("main_party", Array.Empty<string>(), UnstuckCaptivity.Held, "Hero_Player", "PartyBase_captor");
 
         var copy = RoundTrip(original);
 
         Assert.Equal("main_party", copy.PartyId);
         Assert.Equal("Hero_Player", copy.HeroId);
+        Assert.Equal(UnstuckCaptivity.Held, copy.Captivity);
         Assert.Equal("PartyBase_captor", copy.CaptorPartyId);
         Assert.True(copy.Actions == null || copy.Actions.Length == 0);
     }

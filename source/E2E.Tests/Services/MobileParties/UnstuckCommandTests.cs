@@ -357,6 +357,7 @@ public class UnstuckCommandTests : MapEventTestBase
 
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
         Assert.Equal(player.HeroId, result.HeroId);
+        Assert.Equal(UnstuckCaptivity.Held, result.Captivity);
         Assert.NotNull(result.CaptorPartyId);
         Assert.Single(Client.InternalMessages.GetMessages<PlayerUnstuckCompleted>());
         foreach (var instance in new[] { Server, Client })
@@ -368,6 +369,29 @@ public class UnstuckCommandTests : MapEventTestBase
                 Assert.Same(instance.GetRegisteredObject<PartyBase>(result.CaptorPartyId), hero.PartyBelongedToAsPrisoner);
             });
         }
+    }
+
+    [Fact]
+    public void ServerUnstuckRequest_WhenThePlayerCaptorIsOffline_KeepsCaptivity()
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("unstuck-requester");
+        TestEnvironment.ConnectRegisteredPlayer(Client, "unstuck-requester");
+        var (_, captorId) = CreatePlayerHeroParty("offline-captor");
+        DefeatPlayerPartyInBattle(heroId, partyId, captorId);
+        TestEnvironment.FlushCoalescer();
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+                Server.GetRegisteredObject<MobileParty>(captorId).IsActive = false;
+        });
+
+        Server.SimulateMessage(Client.NetPeer, new NetworkRequestPlayerUnstuck(partyId, heroId));
+
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
+        Assert.Equal(UnstuckCaptivity.Held, result.Captivity);
+        Assert.True(Server.GetRegisteredObject<Hero>(heroId).IsPrisoner);
+        AssertCaptivity(Server, heroId, captorId);
+        AssertPlayerPrisonerCount(Server, captorId, heroId, 1);
     }
 
     [Theory]
@@ -407,6 +431,7 @@ public class UnstuckCommandTests : MapEventTestBase
         }
 
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
+        Assert.Equal(UnstuckCaptivity.Free, result.Captivity);
         Assert.Single(result.Actions, action => action.StartsWith("Applied captivity release"));
         Assert.Same(Server.GetRegisteredObject<Hero>(heroId), Assert.Single(releases));
         foreach (var instance in Clients.Append(Server))
@@ -478,7 +503,7 @@ public class UnstuckCommandTests : MapEventTestBase
             }
         });
 
-        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(player.PartyId, new[] { "server action" }, player.HeroId));
+        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(player.PartyId, new[] { "server action" }, UnstuckCaptivity.Free, player.HeroId, null));
 
         Client.Call(() =>
         {
@@ -497,7 +522,7 @@ public class UnstuckCommandTests : MapEventTestBase
         SetupRegisteredMainHeroAndParty();
         var otherPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
 
-        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(otherPartyId, new[] { "server action" }));
+        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(otherPartyId, new[] { "server action" }, UnstuckCaptivity.Unknown, null, null));
 
         Assert.Empty(Client.InternalMessages.GetMessages<PlayerUnstuckCompleted>());
     }
