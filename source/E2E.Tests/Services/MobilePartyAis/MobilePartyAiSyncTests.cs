@@ -1,4 +1,5 @@
 ﻿using E2E.Tests.Util;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
 
@@ -15,6 +16,26 @@ namespace E2E.Tests.Services.MobilePartyAis
             _secondPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         }
 
+        [Fact]
+        public void TickInternal_ExpiredAiHold_EnablesAiOnTheObserver()
+        {
+            var observer = Clients.First();
+            Server.Call(() => Server.GetRegisteredObject<MobileParty>(_secondPartyId).Ai.DisableForHours(5));
+            TestEnvironment.PumpAndFlush();
+            observer.Call(() => Assert.True(observer.GetRegisteredObject<MobileParty>(_secondPartyId).Ai.IsDisabled));
+
+            Server.Call(() =>
+            {
+                var ai = Server.GetRegisteredObject<MobileParty>(_secondPartyId).Ai;
+                Campaign.Current.MapTimeTracker.Tick((float)CampaignTime.Hours(6).ToSeconds);
+                Assert.True(ai.EnableAgainAtHourIsPast());
+                ai.TickInternal();
+                Assert.False(ai.IsDisabled);
+            });
+
+            TestEnvironment.PumpAndFlush();
+            observer.Call(() => Assert.False(observer.GetRegisteredObject<MobileParty>(_secondPartyId).Ai.IsDisabled));
+        }
 
         [Fact]
         public void Server_MobilePartyAi_Fields()

@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.AutoSync;
@@ -92,10 +93,14 @@ public class AutoSyncPatcher : IAutoSyncPatcher
             harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
         }
 
-        // These sync through fields, so the property loop misses them when the kingdom actions and quest branches are patched.
+        // These sync through fields, so the property loop misses them.
         harmony.Patch(AccessTools.DeclaredMethod(typeof(Kingdom), nameof(Kingdom.DeactivateKingdom)));
         harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Clan), nameof(Clan.DebtToKingdom)));
         harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Town), nameof(Town.Prosperity)));
+
+        // CreatePoachersParty can inline DisableAi, and the generated patch visits TickInternal before EnableAi.
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.DisableAi)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.EnableAi)));
     }
 
     public void PatchAll()
