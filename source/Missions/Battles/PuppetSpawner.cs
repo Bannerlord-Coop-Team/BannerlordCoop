@@ -563,8 +563,9 @@ public class PuppetSpawner : IPuppetSpawner
         buildData.Controller(isOwnHero ? AgentControllerType.Player
             : isOwnAgent ? AgentControllerType.AI
             : AgentControllerType.None);
-        buildData.ClothingColor1(origin.FactionColor);
-        buildData.ClothingColor2(origin.FactionColor2);
+        bool stealth = data.SpawnEquipment?.IsStealth == true;
+        buildData.ClothingColor1(stealth ? CampaignData.StealthColor1 : origin.FactionColor);
+        buildData.ClothingColor2(stealth ? CampaignData.StealthColor2 : origin.FactionColor2);
 
         // Suppress capture for the duration of this spawn: a puppet is another owner's troop replicated to us,
         // not ours, so BattleAgentSpawnedPatch must not re-capture and re-broadcast it.
