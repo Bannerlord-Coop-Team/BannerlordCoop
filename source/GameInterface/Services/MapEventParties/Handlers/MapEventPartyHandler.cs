@@ -4,13 +4,17 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEventParties.Handlers;
@@ -22,18 +26,26 @@ internal class MapEventPartyHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerManager players;
+    private readonly IScriptedBattleTracker scriptedBattles;
 
-    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
+        IPlayerManager players, IScriptedBattleTracker scriptedBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.players = players;
+        this.scriptedBattles = scriptedBattles;
 
         messageBroker.Subscribe<OnTroopKilledAttempted>(Handle_OnTroopKilledAttempted);
         messageBroker.Subscribe<NetworkTroopKilled>(Handle_NetworkTroopKilled);
 
         messageBroker.Subscribe<OnTroopWoundedAttempted>(Handle_OnTroopWoundedAttempted);
         messageBroker.Subscribe<NetworkTroopWounded>(Handle_NetworkTroopWounded);
+
+        messageBroker.Subscribe<OnTroopRoutedAttempted>(Handle_OnTroopRoutedAttempted);
+        messageBroker.Subscribe<NetworkTroopRouted>(Handle_NetworkTroopRouted);
 
         messageBroker.Subscribe<OnTroopScoreHitAttempted>(Handle_OnTroopScoreHitAttempted);
         messageBroker.Subscribe<NetworkTroopScoreHit>(Handle_NetworkTroopScoreHit);
@@ -56,6 +68,9 @@ internal class MapEventPartyHandler : IHandler
 
         messageBroker.Unsubscribe<OnTroopWoundedAttempted>(Handle_OnTroopWoundedAttempted);
         messageBroker.Unsubscribe<NetworkTroopWounded>(Handle_NetworkTroopWounded);
+
+        messageBroker.Unsubscribe<OnTroopRoutedAttempted>(Handle_OnTroopRoutedAttempted);
+        messageBroker.Unsubscribe<NetworkTroopRouted>(Handle_NetworkTroopRouted);
 
         messageBroker.Unsubscribe<OnTroopScoreHitAttempted>(Handle_OnTroopScoreHitAttempted);
         messageBroker.Unsubscribe<NetworkTroopScoreHit>(Handle_NetworkTroopScoreHit);
@@ -221,6 +236,40 @@ internal class MapEventPartyHandler : IHandler
                 Logger.Error(ex, "Error handling NetworkTroopWounded message for MapEventParty with ID {MapEventPartyId}", obj.MapEventPartyId);
             }
         });
+    }
+
+    private void Handle_OnTroopRoutedAttempted(MessagePayload<OnTroopRoutedAttempted> payload)
+    {
+        var data = payload.What;
+        if (objectManager.TryGetIdWithLogging(data.MapEventParty, out var id))
+            network.SendAll(new NetworkTroopRouted(id, data.TroopSeed));
+    }
+
+    private void Handle_NetworkTroopRouted(MessagePayload<NetworkTroopRouted> payload)
+    {
+        if (ModInformation.IsClient || !(payload.Who is NetPeer peer)) return;
+        var data = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetObjectWithLogging<MapEventParty>(data.MapEventPartyId, out var party))
+                ApplyRout(peer, party, new UniqueTroopDescriptor(data.TroopSeed));
+        }, context: nameof(Handle_NetworkTroopRouted));
+    }
+
+    private void ApplyRout(NetPeer peer, MapEventParty party, UniqueTroopDescriptor troop)
+    {
+        var battle = party.Party?.MapEvent;
+        if (!scriptedBattles.Contains(battle) || battle.IsFinalized ||
+            !players.TryGetCurrentPlayer(peer, out var player) ||
+            !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var owner) ||
+            battle.AttackerSide.LeaderParty != owner.Party || owner.MapEvent != battle) return;
+
+        if (party.Troops == null || !party.Troops._elementDictionary.TryGetValue(troop, out var fighter) ||
+            fighter.IsKilled || fighter.IsWounded || fighter.IsRouted || fighter.Troop.HeroObject?.IsWounded == true) return;
+
+        party.OnTroopRouted(troop);
+        // RoutedInBattle only records regulars. Count a routed hero here too.
+        party.Party.MapEventSide.TroopCasualties++;
     }
 
     private void Handle_OnTroopScoreHitAttempted(MessagePayload<OnTroopScoreHitAttempted> payload)

@@ -12,33 +12,24 @@ namespace GameInterface.Services.Issues.Quests.RivalGangMovingIn.Patches;
 [HarmonyPatch(typeof(Quest))]
 internal static class RivalGangMovingInBranchPatches
 {
+    [HarmonyPatch(nameof(Quest.StartAlleyBattle))]
+    [HarmonyPrefix]
+    private static bool Start(Quest __instance)
+    {
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+            dispatcher.BeforeQuestBranch(__instance, (byte)Branch.StartFight);
+        return false;
+    }
+
     [HarmonyPatch(nameof(Quest.OnQuestSucceeded))]
     [HarmonyPrefix]
-    private static bool Success(Quest __instance) => BeforeBranch(__instance, Branch.HandIn);
-
-    [HarmonyPatch(nameof(Quest.OnBattleWonWithBetrayal))]
-    [HarmonyPrefix]
-    private static bool BetrayalWon(Quest __instance) => BeforeBranch(__instance, Branch.BetrayalVictory);
-
-    [HarmonyPatch(nameof(Quest.OnBattleLostWithBetrayal))]
-    [HarmonyPrefix]
-    private static bool BetrayalLost(Quest __instance) => BeforeBranch(__instance, Branch.BetrayalDefeat);
-
-    [HarmonyPatch(nameof(Quest.OnQuestFailedWithDefeat))]
-    [HarmonyPrefix]
-    private static bool Defeat(Quest __instance) => BeforeBranch(__instance, Branch.LoyalDefeat);
-
-    private static bool BeforeBranch(Quest quest, Branch branch)
+    private static bool Success(Quest __instance)
     {
         if (ModInformation.IsServer) return true;
         if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return false;
-        dispatcher.BeforeQuestBranch(quest, (byte)branch);
-        if (branch == Branch.HandIn)
-        {
-            GameMenu.ExitToLast();
-            GameMenu.ActivateGameMenu("town");
-        }
-        else GameMenu.SwitchToMenu("town");
+        dispatcher.BeforeQuestBranch(__instance, (byte)Branch.HandIn);
+        GameMenu.ExitToLast();
+        GameMenu.ActivateGameMenu("town");
         return false;
     }
 }

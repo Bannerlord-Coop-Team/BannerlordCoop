@@ -37,30 +37,44 @@ internal sealed class RivalGangMovingInFinalizationProofStrategy : IFinalization
                 else Logger.Warning("Skipped gang hand-in without a loyal win for {quest}", gang.StringId);
                 break;
             default:
-                var result = FightResult(branch);
-                if (!result.HasValue) return false;
-                var (state, betrayed) = result.Value;
-                if (!battles.Finish(gang, state, betrayed))
-                {
-                    Logger.Warning("Skipped {branch} without an active gang fight for {quest}", branch, gang.StringId);
-                    break;
-                }
-                var won = state == BattleState.AttackerVictory;
-                if (betrayed) Betray(gang, won);
-                else if (!won)
-                {
-                    gang.RelationshipChangeWithQuestGiver = -5;
-                    gang.AddLog(gang.OnQuestFailedWithDefeatLogText);
-                    gang.ApplyQuestFailConsequences();
-                    gang.CompleteQuestWithFail();
-                }
-                break;
+                return FinishFight(gang, branch);
         }
 
         return true;
     }
 
-    internal static (BattleState State, bool Betrayed)? FightResult(Branch branch) => branch switch
+    private bool FinishFight(Quest quest, Branch branch)
+    {
+        var result = FightResult(branch);
+        if (!result.HasValue) return false;
+        var (state, betrayed) = result.Value;
+        if (!battles.Finish(quest, state, betrayed))
+        {
+            Logger.Warning("Skipped {branch} without an active gang fight for {quest}", branch, quest.StringId);
+            return true;
+        }
+
+        // The loyal win pays only when the owner speaks to the henchman.
+        if (branch == Branch.LoyalVictory) return true;
+
+        // The menu patch suppresses SwitchToMenu on the server.
+        if (!betrayed) quest.OnQuestFailedWithDefeat();
+        else if (state == BattleState.AttackerVictory) quest.OnBattleWonWithBetrayal();
+        else quest.OnBattleLostWithBetrayal();
+        return true;
+    }
+
+    internal static Branch BranchFor(BattleState result, bool betrayed) => (result, betrayed) switch
+    {
+        (BattleState.None, false) => Branch.LoyalRetreat,
+        (BattleState.None, true) => Branch.BetrayalRetreat,
+        (BattleState.AttackerVictory, false) => Branch.LoyalVictory,
+        (BattleState.AttackerVictory, true) => Branch.BetrayalVictory,
+        (_, false) => Branch.LoyalDefeat,
+        (_, true) => Branch.BetrayalDefeat,
+    };
+
+    private static (BattleState State, bool Betrayed)? FightResult(Branch branch) => branch switch
     {
         Branch.LoyalVictory => (BattleState.AttackerVictory, false),
         Branch.LoyalDefeat => (BattleState.DefenderVictory, false),
@@ -74,26 +88,13 @@ internal sealed class RivalGangMovingInFinalizationProofStrategy : IFinalization
     private static void PayOwner(Quest quest)
     {
         quest._onQuestSucceededLog = quest.AddLog(quest.OnQuestSucceededLogText);
-        GainRenownAction.Apply(Hero.MainHero, 1f);
+        GainRenownAction.Apply(Hero.MainHero, Quest.RenownChangeOnSuccess);
         GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, quest._rewardGold);
         TraitLevelingHelper.OnIssueSolvedThroughQuest(quest.QuestGiver, new[] { Tuple.Create(DefaultTraits.Honor, 50) });
-        quest.QuestGiver.AddPower(10f);
-        quest._rivalGangLeader.AddPower(-10f);
-        quest.RelationshipChangeWithQuestGiver = 5;
-        ChangeRelationAction.ApplyPlayerRelation(quest._rivalGangLeader, -5);
+        quest.QuestGiver.AddPower(Quest.QuestGiverNotablePowerChangeOnSuccess);
+        quest._rivalGangLeader.AddPower(Quest.RivalGangLeaderPowerChangeOnSuccess);
+        quest.RelationshipChangeWithQuestGiver = Quest.QuestGiverRelationChangeOnSuccess;
+        ChangeRelationAction.ApplyPlayerRelation(quest._rivalGangLeader, Quest.RivalGangLeaderRelationChangeOnSuccess);
         quest.CompleteQuestWithSuccess();
-    }
-
-    private static void Betray(Quest quest, bool won)
-    {
-        quest.AddLog(quest.OnQuestFailedWithBetrayalLogText);
-        quest.RelationshipChangeWithQuestGiver = won ? -15 : -10;
-        if (!quest._rivalGangLeader.IsDead)
-            ChangeRelationAction.ApplyPlayerRelation(quest._rivalGangLeader, won ? 5 : -5);
-        if (won) GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, quest._rewardGold * 2);
-        TraitLevelingHelper.OnIssueSolvedThroughBetrayal(quest.QuestGiver, new[] { Tuple.Create(DefaultTraits.Honor, -100) });
-        quest._rivalGangLeader.AddPower(won ? 10f : -10f);
-        quest.ApplyQuestFailConsequences();
-        quest.CompleteQuestWithBetrayal();
     }
 }

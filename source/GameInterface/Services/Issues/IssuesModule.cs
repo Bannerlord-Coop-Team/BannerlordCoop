@@ -111,6 +111,7 @@ internal class IssuesModule : Module
             .SingleInstance();
 
         builder.RegisterType<RivalGangBattleService>().As<IRivalGangBattleService>().SingleInstance();
+        builder.RegisterType<RivalGangMission>().As<IRivalGangMission>().SingleInstance();
         builder.RegisterType<RevenueFarmingSessionStore>().As<IRevenueFarmingSessionStore>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingExecutionScope>().As<IRevenueFarmingExecutionScope>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingActions>().As<IRevenueFarmingActions>().InstancePerDependency();

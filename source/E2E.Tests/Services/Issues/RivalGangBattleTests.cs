@@ -45,7 +45,7 @@ public class RivalGangBattleTests : MapEventTestBase
             quest._rivalGangLeaderParty = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
             quest._allyGangLeaderParty = Server.GetRegisteredObject<MobileParty>(allyId);
             var service = Assert.IsType<RivalGangBattleService>(Server.Resolve<IRivalGangBattleService>());
-            service.TrackFight(quest, hero, party);
+            service.TrackFight(quest, hero, party, mapEvent);
 
             var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
             party.MemberRoster.AddToCounts(troop, 5, woundedCount: 1);
@@ -174,7 +174,7 @@ public class RivalGangBattleTests : MapEventTestBase
             quest._allyGangLeaderParty = Server.GetRegisteredObject<MobileParty>(allyId);
             quest._rivalGangLeaderParty = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
             var service = Assert.IsType<RivalGangBattleService>(Server.Resolve<IRivalGangBattleService>());
-            service.TrackFight(quest, Server.GetRegisteredObject<Hero>(heroId), party);
+            service.TrackFight(quest, Server.GetRegisteredObject<Hero>(heroId), party, party.MapEvent);
             Campaign.Current.MapEventManager.OnMapEventCreated(party.MapEvent);
         }, MapEventDisabledMethods);
         return (battle, quest);
