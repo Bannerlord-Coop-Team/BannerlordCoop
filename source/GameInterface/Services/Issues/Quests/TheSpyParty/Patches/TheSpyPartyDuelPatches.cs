@@ -1,11 +1,11 @@
 ﻿using Common;
 using HarmonyLib;
+using SandBox;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
-using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest;
 
@@ -56,11 +56,14 @@ internal class TheSpyPartyDuelPatches
         quest._startFightWithSpy = false;
     }
 
+    // The JIT can inline the CampaignMission forwarder into the town menu before Harmony patches it.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(CampaignMission), nameof(CampaignMission.OpenArenaDuelMission))]
-    private static void OpenDuel(Action<CharacterObject> onDuelEnd, IMission __result)
+    [HarmonyPatch(typeof(SandBoxMissions), nameof(SandBoxMissions.OpenArenaDuelMission),
+        new[] { typeof(string), typeof(Location), typeof(CharacterObject), typeof(bool), typeof(bool),
+            typeof(Action<CharacterObject>), typeof(float), typeof(string) })]
+    private static void OpenDuel(Action<CharacterObject> onDuelEnd, Mission __result)
     {
-        if (onDuelEnd?.Target is Quest quest && __result is Mission mission)
-            mission.AddMissionBehavior(new TheSpyPartyDuelLogic(quest));
+        if (onDuelEnd?.Target is Quest quest)
+            __result.AddMissionBehavior(new TheSpyPartyDuelLogic(quest));
     }
 }

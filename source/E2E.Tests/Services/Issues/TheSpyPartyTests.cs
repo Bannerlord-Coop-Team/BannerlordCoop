@@ -1,13 +1,17 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Quests.TheSpyParty;
+using HarmonyLib;
+using SandBox;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
@@ -15,6 +19,7 @@ using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 using Issue = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssue;
 using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest;
@@ -114,6 +119,61 @@ public class TheSpyPartyTests : IDisposable
             Assert.Single(quest.JournalEntries);
         });
         return quest;
+    }
+
+    [Fact]
+    public void TownMenuAttachesTheQuestLogicToTheDuel()
+    {
+        var quest = Accept();
+        Owner.Call(() =>
+        {
+            var complex = new LocationComplex();
+            var arena = new Location("arena", null, null, 0, false, false, null, null, null, null,
+                new[] { "arena_empire_a", "arena_empire_a", "arena_empire_a", "arena_empire_a" }, complex);
+            complex._locations.Add("arena", arena);
+            quest._selectedSettlement.LocationComplex = complex;
+            quest._selectedSettlement.Town.Buildings ??= new();
+            Campaign.Current.LocationEncounter = new TownEncounter(quest._selectedSettlement);
+            Campaign.Current.CampaignMissionManager = new CampaignMissionManager();
+            Campaign.Current.GameMenuManager.NextLocation = arena;
+            quest._duelCharacter = quest._selectedSpy.CharacterObject;
+            quest._startFightWithSpy = true;
+
+            // Stub only scene setup and loading. The town menu must pass the quest callback through both mission launchers.
+            var harmony = new Harmony("e2e.spy-arena");
+            var previousStates = GameStateManager.Current;
+            var previousMission = Mission._current;
+            try
+            {
+                harmony.Patch(AccessTools.Method(typeof(SandBoxMissions), nameof(SandBoxMissions.CreateSandBoxMissionInitializerRecord)),
+                    prefix: new HarmonyMethod(typeof(TheSpyPartyTests), nameof(SkipSceneSetup)));
+                harmony.Patch(AccessTools.Method(typeof(MissionState), nameof(MissionState.OpenNew)),
+                    prefix: new HarmonyMethod(typeof(TheSpyPartyTests), nameof(OpenMissionShell)));
+                var states = Game.Current.GameStateManager;
+                states._gameStates.Add(states.CreateState<MapState>());
+                GameStateManager._current = states;
+                var menu = ObjectHelper.SkipConstructor<MenuContext>();
+                menu.GameMenu = new GameMenu("town");
+                menu.GameMenu.PreInit(menu);
+
+                Assert.Null(Campaign.Current.GameMenuManager.NextLocation);
+                Assert.Single(Mission.Current.MissionBehaviors.OfType<TheSpyPartyDuelLogic>());
+            }
+            finally
+            {
+                GameStateManager._current = previousStates;
+                Mission._current = previousMission;
+                harmony.UnpatchAll(harmony.Id);
+            }
+        });
+    }
+
+    private static bool SkipSceneSetup() => false;
+
+    private static bool OpenMissionShell(ref Mission __result)
+    {
+        Mission._current = __result = new MockMission().Shell;
+        return false;
     }
 
     [Theory]
