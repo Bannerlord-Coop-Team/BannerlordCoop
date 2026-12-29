@@ -17,7 +17,6 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Library;
 
 namespace GameInterface.Services.MobileParties.Handlers;
 
@@ -43,6 +42,7 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IPartyNavigationRepair partyNavigationRepair;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
     private readonly IPartyPositionAuthority positionAuthority;
+    private readonly IPredictedPathReconciler predictedPathReconciler;
     private uint lastPointOrderSequence;
 
     public MobilePartyBehaviorHandler(
@@ -53,7 +53,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
         IPartyNavigationRepair partyNavigationRepair,
         IMenuOptionsRefresher menuOptionsRefresher,
-        IPartyPositionAuthority positionAuthority)
+        IPartyPositionAuthority positionAuthority,
+        IPredictedPathReconciler predictedPathReconciler)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -63,6 +64,7 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
         this.menuOptionsRefresher = menuOptionsRefresher;
         this.positionAuthority = positionAuthority;
+        this.predictedPathReconciler = predictedPathReconciler;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -109,7 +111,8 @@ internal class MobilePartyBehaviorHandler : IHandler
 
     public void Handle_UpdatePartyBehavior(MessagePayload<UpdatePartyBehavior> obj)
     {
-        var data = obj.What.BehaviorUpdateData;
+        var serverUpdate = obj.What.BehaviorUpdateData;
+        var data = serverUpdate;
 
         Action apply = () =>
         {
@@ -183,9 +186,10 @@ internal class MobilePartyBehaviorHandler : IHandler
                 if (ModInformation.IsClient)
                 {
                     // Two clicks on the same destination can have different starts.
-                    if (isSelfEcho && data.PointOrderSequence != 0 &&
-                        data.PointOrderSequence == obj.What.BehaviorUpdateData.PointOrderSequence)
-                        ReconcilePredictedPath(party, obj.What.BehaviorUpdateData);
+                    bool isReplyToLatestPointOrder = isSelfEcho && data.PointOrderSequence != 0 &&
+                        data.PointOrderSequence == serverUpdate.PointOrderSequence;
+                    if (isReplyToLatestPointOrder)
+                        predictedPathReconciler.Reconcile(party, serverUpdate);
 
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
                     if (!data.ForcePosition && !isSelfEcho && positionAuthority.TakesServerPosition(
@@ -225,52 +229,6 @@ internal class MobilePartyBehaviorHandler : IHandler
             apply();
         else
             GameThread.RunSafe(apply, context: nameof(MobilePartyBehaviorHandler));
-    }
-
-    private static void ReconcilePredictedPath(MobileParty party, PartyBehaviorUpdateData echo)
-    {
-        // The party may have passed its first turn by the time the reply arrives.
-        var target = party.MoveTargetPoint;
-        if (ModInformation.IsNavalEnabled || echo.ForcePosition || echo.ResetMovementToHold ||
-            echo.PartyMoveMode != MoveModeType.Point || party.PartyMoveMode != MoveModeType.Point ||
-            echo.MoveTargetPoint != target || echo.DesiredAiNavigationType != party.DesiredAiNavigationType ||
-            !party._pathMode || party.PathBegin != 0 || party._pathLastPosition != target || party.IsFleeing())
-            return;
-
-        // Only join a route that starts within one agent radius on the same land face.
-        const float LandAgentRadius = 0.3f;
-        var start = echo.PartyPosition;
-        var current = party.Position;
-        if (!start.IsOnLand || !current.IsOnLand || !target.IsOnLand || start.Distance(current) > LandAgentRadius ||
-            !start.Face.IsValid() || start.Face.FaceIndex != current.Face.FaceIndex)
-            return;
-
-        // Match MobileParty.ComputePath, including the order of the two region costs.
-        var scene = Campaign.Current.MapSceneWrapper;
-        var model = Campaign.Current.Models.PartyNavigationModel;
-        int[] excluded = model.GetInvalidTerrainTypesForNavigationType(party._lastComputedPathNavigationType);
-        var path = new NavigationPath();
-        if (!scene.GetPathBetweenAIFaces(start.Face, party.PathLastFace, start.ToVec2(), target.ToVec2(),
-                LandAgentRadius, path, excluded, 2f, party.GetRegionSwitchCostFromSeaToLand(), party.GetRegionSwitchCostFromLandToSea()) ||
-            path.Size == 0)
-            return;
-
-        // Steer straight to the first corner only if it is still ahead and reachable from here.
-        var first = path[0];
-        var here = current.ToVec2();
-        var fromHere = first - here;
-        if (fromHere.DotProduct(first - start.ToVec2()) <= 0f || fromHere.DotProduct(party.Path[0] - here) <= 0f ||
-            !scene.IsLineToPointClear(current.Face, here, first, LandAgentRadius))
-            return;
-
-        // The radius check has no terrain exclusions. Use the same mesh tolerance as Army.GetRelativePositionForParty.
-        var reachable = scene.GetLastPointOnNavigationMeshFromPositionToDestination(current.Face, here, first, excluded);
-        if ((reachable - first).LengthSquared > 2.25E-06f)
-            return;
-
-        party.Path = path;
-        party.NextTargetPosition = new CampaignVec2(first, isOnLand: true);
-        party.NextLongTermPathPoint = party.NextTargetPosition;
     }
 
     private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition,

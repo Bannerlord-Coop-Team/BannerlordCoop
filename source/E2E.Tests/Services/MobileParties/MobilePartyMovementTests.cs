@@ -249,6 +249,7 @@ public class MobilePartyMovementTests : SyncTestBase
     private static readonly Vec2 DirectStart = new(648.0408f, 387.76523f);
     private static readonly Vec2 AtEcho = new(647.96814f, 387.6063f);
     private static readonly Vec2 Destination = new(648.1498f, 306.83392f);
+    private static readonly Vec2 Detour = new(644.077f, 327.41138f);
     private static readonly Vec2 CommonCorner = new(641.17395f, 372.7378f);
     private static readonly Vec2 ExtraCorner = new(643.94495f, 379.96472f);
 
@@ -330,7 +331,7 @@ public class MobilePartyMovementTests : SyncTestBase
             }
             else
             {
-                MoveToPoint(new Vec2(644.077f, 327.41138f));
+                MoveToPoint(Detour);
             }
 
             MoveToPoint(Destination);
@@ -355,7 +356,7 @@ public class MobilePartyMovementTests : SyncTestBase
 
     private static void RedirectBackToTarget()
     {
-        MoveToPoint(new Vec2(644.077f, 327.41138f));
+        MoveToPoint(Detour);
         MoveToPoint(Destination);
     }
 
@@ -412,8 +413,7 @@ public class MobilePartyMovementTests : SyncTestBase
             Campaign.Current._mapSceneWrapper = scene.Object;
             var party = MobileParty.MainParty;
             party._position = new CampaignVec2(DirectStart, true);
-            party.SetMoveGoToPoint(new CampaignVec2(Destination, true), MobileParty.NavigationType.All);
-            party.Ai.CheckPartyNeedsUpdate();
+            MoveToPoint(Destination);
             AssertNextCorner(party, CommonCorner);
             party._position = new CampaignVec2(AtEcho, true);
         });
