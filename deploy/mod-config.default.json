@@ -337,6 +337,12 @@
     // true: Mercenaries count, and a full kingdom can't take on another mercenary either.
     "maxClansPerKingdomCountsMercenaries": false,
 
+    // Set the most players who can be connected to the server at once.
+    // (Default) 0: No limit.
+    // Above 0: Anyone joining a full server is told it's full. Players who are still loading in count too.
+    // After a crash or lost connection, a player's old connection can hold their place for up to a minute.
+    "maxPlayers": 0,
+
     // Toggle War Sails (NavalDLC) co-op on a dedicated server.
     // Only the dedicated server reads this. Hosting in game and joining follow the launcher's NavalDLC setting.
     // (Default) false: the dedicated server runs without NavalDLC.

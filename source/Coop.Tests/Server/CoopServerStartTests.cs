@@ -11,6 +11,7 @@ using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using LiteNetLib;
 using Moq;
@@ -144,6 +145,7 @@ public class CoopServerStartTests
             new UdpBindDiagnostics(),
             Mock.Of<ICommonSerializer>(),
             Mock.Of<IReliableMessageBatcher<NetPeer>>(),
-            cancellation);
+            cancellation,
+            Mock.Of<IModConfig>());
     }
 }

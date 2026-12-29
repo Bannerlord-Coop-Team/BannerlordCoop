@@ -369,6 +369,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="正在注册玩家控制权……" /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="服务器拒绝了连接。" /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="服务器密码错误。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="服务器已满。请稍后再试。" /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="正在重新尝试连接服务器……" /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="已收到主机存档数据。" /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="正在将你的角色发送给主机……" /> <!-- Sending your character to the host... -->

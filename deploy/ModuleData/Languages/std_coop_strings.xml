@@ -356,6 +356,7 @@
     <string id="str_coop_connection_registering_player_control" text="Registering player control..." />
     <string id="str_coop_connection_rejected" text="The server rejected the connection." />
     <string id="str_coop_connection_rejected_incorrect_password" text="The server password is incorrect." />
+    <string id="str_coop_connection_rejected_server_full" text="The server is full. Try again later." />
     <string id="str_coop_connection_retrying" text="Retrying connection to server..." />
     <string id="str_coop_connection_save_data_received" text="Host save data received." />
     <string id="str_coop_connection_sending_character" text="Sending your character to the host..." />
