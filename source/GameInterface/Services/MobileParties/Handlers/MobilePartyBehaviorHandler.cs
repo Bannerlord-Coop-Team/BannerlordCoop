@@ -203,7 +203,7 @@ internal class MobilePartyBehaviorHandler : IHandler
             if (ModInformation.IsServer)
             {
                 // Vanilla checks the target on the next movement tick, missing a detour ordered and cancelled between ticks.
-                if (data.PointOrderSequence != 0 && party._pathMode && party._pathLastPosition != party.MoveTargetPoint)
+                if (party._pathMode && party._pathLastPosition != party.MoveTargetPoint)
                     party.ResetPath();
 
                 // On a repeat the cached route already started elsewhere.

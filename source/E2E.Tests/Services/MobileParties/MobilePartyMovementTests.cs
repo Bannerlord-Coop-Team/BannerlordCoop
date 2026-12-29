@@ -303,8 +303,10 @@ public class MobilePartyMovementTests : SyncTestBase
         owner.Call(() => AssertNextCorner(MobileParty.MainParty, ExtraCorner));
     }
 
-    [Fact]
-    public void Server_ReturnToSameTargetBetweenTicks_ReplansOnceAndKeepsRouteOnRepeat()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Server_ReturnToSameTargetBetweenTicks_ReplansOnceAndKeepsRouteOnRepeat(bool chaseParty)
     {
         var owner = Clients.First();
         var partyId = BeginPointOrder(owner, DirectStart, ExtraCorner);
@@ -316,7 +318,22 @@ public class MobilePartyMovementTests : SyncTestBase
             party._position = new CampaignVec2(DetourStart, true);
         });
 
-        owner.Call(RedirectBackToTarget);
+        owner.Call(() =>
+        {
+            if (chaseParty)
+            {
+                var party = MobileParty.MainParty;
+                party.SetMoveEngageParty(owner.GetRegisteredObject<MobileParty>(TargetPartyId), MobileParty.NavigationType.All);
+                party.Ai.CheckPartyNeedsUpdate();
+                Assert.Equal(MoveModeType.Party, party.PartyMoveMode);
+            }
+            else
+            {
+                MoveToPoint(new Vec2(644.077f, 327.41138f));
+            }
+
+            MoveToPoint(Destination);
+        });
         TestEnvironment.PumpAndFlush();
         Server.Call(() =>
         {
@@ -337,10 +354,14 @@ public class MobilePartyMovementTests : SyncTestBase
 
     private static void RedirectBackToTarget()
     {
+        MoveToPoint(new Vec2(644.077f, 327.41138f));
+        MoveToPoint(Destination);
+    }
+
+    private static void MoveToPoint(Vec2 point)
+    {
         var party = MobileParty.MainParty;
-        party.SetMoveGoToPoint(new CampaignVec2(new Vec2(644.077f, 327.41138f), true), MobileParty.NavigationType.All);
-        party.Ai.CheckPartyNeedsUpdate();
-        party.SetMoveGoToPoint(new CampaignVec2(Destination, true), MobileParty.NavigationType.All);
+        party.SetMoveGoToPoint(new CampaignVec2(point, true), MobileParty.NavigationType.All);
         party.Ai.CheckPartyNeedsUpdate();
     }
 
