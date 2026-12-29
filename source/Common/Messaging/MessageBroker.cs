@@ -3,7 +3,6 @@ using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
-using System.Reflection;
 using Coop.Api.Messaging;
 
 namespace Common.Messaging;
@@ -76,13 +75,7 @@ public class MessageBroker : IMessageBroker, IDisposable
             try
             {
                 // Making synchronous to maintain sequencing of packets
-                weakDelegate.Invoke(new object[] { payload });
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                // MethodInfo.Invoke wraps what the handler threw, and the wrapper's own frames end here
-                Logger.Error(ex.InnerException, "Failed to run {Method} for {MessageType}",
-                    weakDelegate.Method?.Name ?? "<unknown>", typeof(T).Name);
+                weakDelegate.Invoke(payload);
             }
             catch (Exception ex)
             {
@@ -98,7 +91,7 @@ public class MessageBroker : IMessageBroker, IDisposable
     /// </summary>
     public virtual void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage
     {
-        var handler = new WeakDelegate(subscription);
+        var handler = WeakDelegate.Create(subscription);
         lock (subscriptionLock)
         {
             if (!subscribers.TryGetValue(typeof(T), out var list))

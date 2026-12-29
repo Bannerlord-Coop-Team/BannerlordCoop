@@ -28,6 +28,9 @@ public class MessageBrokerTests
     {
     }
 
+    /// <summary>Value-type message for the typed invocation path.</summary>
+    private readonly record struct ValueMessage(int Number) : IMessage;
+
     /// <summary>
     /// Subscriber whose instance method records what it received.
     /// </summary>
@@ -473,6 +476,25 @@ public class MessageBrokerTests
     }
 
     [Fact]
+    public void Publish_WithAMulticastDelegate_UsesOnlyTheLastMethodForDeliveryAndUnsubscribe()
+    {
+        var broker = new ProbeBroker();
+        var received = new List<int>();
+        Action<MessagePayload<ValueMessage>> subscription = payload => received.Add(-payload.What.Number);
+        Action<MessagePayload<ValueMessage>> last = payload => received.Add(payload.What.Number);
+        subscription += last;
+        broker.Subscribe(subscription);
+        Collect();
+
+        broker.Publish(this, new ValueMessage(42));
+        broker.Unsubscribe(last);
+        broker.Publish(this, new ValueMessage(43));
+
+        Assert.Equal(new[] { 42 }, received);
+        GC.KeepAlive(subscription);
+    }
+
+    [Fact]
     public void Publish_WithAnUnrootedLambdaSubscription_DoesNotReachItAfterCollection()
     {
         var broker = new ProbeBroker();
@@ -528,6 +550,7 @@ public class MessageBrokerTests
 
         var failure = Assert.Single(messages, message => message.Contains("Failed to run \"Handle\" for \"ProbeMessage\""));
         Assert.Contains("probe handler failure", failure);
+        Assert.Contains("ThrowingSubscriber.Handle(", failure);
         Assert.DoesNotContain(nameof(TargetInvocationException), failure);
         GC.KeepAlive(thrower);
     }

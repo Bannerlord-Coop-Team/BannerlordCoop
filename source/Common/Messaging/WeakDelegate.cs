@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Common.Messaging
 {
@@ -15,6 +16,7 @@ namespace Common.Messaging
 
         private WeakReference reference;
         private MethodInfo method;
+        private ConditionalWeakTable<object, Action<object>> invokers;
 
         public WeakDelegate(Delegate @delegate)
         {
@@ -22,18 +24,40 @@ namespace Common.Messaging
             method = @delegate.Method;
         }
 
+        internal static WeakDelegate Create<T>(Action<T> subscription)
+        {
+            var handler = new WeakDelegate(subscription);
+            if (subscription.Target == null) return handler;
+
+            // Method and Target describe only the last entry of a multicast delegate.
+            var entries = subscription.GetInvocationList();
+            var action = (Action<T>)entries[entries.Length - 1];
+
+            // The bound action stays callable while its target lives, but cannot keep the target alive.
+            handler.invokers = new ConditionalWeakTable<object, Action<object>>();
+            handler.invokers.Add(action.Target, payload => action((T)payload));
+            return handler;
+        }
+
         public T Invoke<T>(object[] parameters)
         {
             return (T)Invoke(parameters);
         }
 
-        public object Invoke(object[] parameters)
+        // DedicatedServer traces the single public non-generic Invoke for each subscriber.
+        public object Invoke(object parameters)
         {
             var obj = reference.Target;
 
             if (obj == null) return null;
 
-            return method.Invoke(obj, parameters);
+            // Time policies and test brokers still pass an argument array.
+            if (invokers == null || parameters is null or object[])
+                return method.Invoke(obj, (object[])parameters);
+
+            if (invokers.TryGetValue(obj, out var invoke))
+                invoke(parameters);
+            return null;
         }
 
         public override bool Equals(object obj)
