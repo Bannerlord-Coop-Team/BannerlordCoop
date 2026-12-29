@@ -1,5 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using System;
 using TaleWorlds.CampaignSystem.Issues;
@@ -12,11 +13,14 @@ internal class LandlordNeedsAccessToVillageCommonsQuestSolutionAcceptStrategy : 
 {
     private readonly IIssueOwnerResolver owners;
     private readonly IVillageCommonsParties parties;
+    private readonly QuestPartyCleanup cleanup;
 
-    public LandlordNeedsAccessToVillageCommonsQuestSolutionAcceptStrategy(IIssueOwnerResolver owners, IVillageCommonsParties parties)
+    public LandlordNeedsAccessToVillageCommonsQuestSolutionAcceptStrategy(IIssueOwnerResolver owners,
+        IVillageCommonsParties parties, QuestPartyCleanup cleanup)
     {
         this.owners = owners;
         this.parties = parties;
+        this.cleanup = cleanup;
     }
 
     // GenerateIssueQuest derives both party sizes and reward gold from the shared IssueDifficultyOverride.
@@ -37,6 +41,7 @@ internal class LandlordNeedsAccessToVillageCommonsQuestSolutionAcceptStrategy : 
             try
             {
                 quest.SpawnHerdersParty();
+                cleanup.Track(quest._herdersMobileParty);
                 parties.Send(quest);
             }
             catch

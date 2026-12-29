@@ -50,19 +50,18 @@ public class VillageCommonsTests
     }
 
     [Theory]
-    // Owner, rival, surviving herders, winner, retreat, success.
-    [InlineData(Attacker, Defender, Attacker, Attacker, false, true)]
-    [InlineData(Defender, Attacker, Defender, Defender, false, true)]
-    [InlineData(Attacker, Attacker, Defender, Attacker, false, false)]
-    [InlineData(Defender, Attacker, Defender, Attacker, false, false)]
-    [InlineData(Defender, Attacker, None, Defender, false, false)]
-    [InlineData(Defender, None, Defender, Defender, false, false)]
-    [InlineData(Defender, Attacker, Defender, Defender, true, false)]
-    [InlineData(None, Attacker, Defender, Defender, false, false)]
-    [InlineData(None, Attacker, None, None, false, false)]
-    public void OwnerMustDefeatTheRivalAndSaveTheHerders(BattleSideEnum owner, BattleSideEnum rival,
-        BattleSideEnum herders, BattleSideEnum winner, bool retreated, bool won)
+    // Owner, rival, winner, retreat, success. The last herdsman can die in a winning battle.
+    [InlineData(Attacker, Defender, Attacker, false, true)]
+    [InlineData(Defender, Attacker, Defender, false, true)]
+    [InlineData(Attacker, Attacker, Attacker, false, false)]
+    [InlineData(Defender, Attacker, Attacker, false, false)]
+    [InlineData(Defender, None, Defender, false, false)]
+    [InlineData(Defender, Attacker, Defender, true, false)]
+    [InlineData(None, Attacker, Defender, false, false)]
+    [InlineData(None, Attacker, None, false, false)]
+    public void OwnerMustDefeatTheRivalWithoutRetreating(BattleSideEnum owner, BattleSideEnum rival,
+        BattleSideEnum winner, bool retreated, bool won)
     {
-        Assert.Equal(won, VillageCommonsWorldEventService.OwnerWon(owner, rival, herders, winner, retreated));
+        Assert.Equal(won, VillageCommonsWorldEventService.OwnerWon(owner, rival, winner, retreated));
     }
 }

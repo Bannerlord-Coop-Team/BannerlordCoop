@@ -1,15 +1,13 @@
 ﻿using Common;
 using Coop.Api.Messaging;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEventSides.Patches;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -35,28 +33,26 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
     private readonly IVillageCommonsParties parties;
     private readonly IRetreatedMapEventPartyTracker retreats;
     private readonly Dictionary<Quest, MapEvent> ownerBattles = new();
-    private readonly Dictionary<MapEvent, List<MobileParty>> pendingRemoval = new();
+    private readonly QuestPartyCleanup cleanup;
 
     public VillageCommonsWorldEventService(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IQuestFeatureFlag feature)
+        IVillageCommonsParties parties, IRetreatedMapEventPartyTracker retreats, IQuestFeatureFlag feature,
+        QuestPartyCleanup cleanup)
     {
         this.broker = broker;
         this.dispatcher = dispatcher;
         this.parties = parties;
         this.retreats = retreats;
-        if (!feature.IsEnabled) return;
-        broker.Subscribe<PlayerJoinedBattle>(Joined);
-        broker.Subscribe<MapEventFinalized>(Finalized);
-        broker.Subscribe<LoadedMapEventsCleaned>(LoadedBattlesRepaired);
+        this.cleanup = cleanup;
+        if (feature.IsEnabled) broker.Subscribe<PlayerJoinedBattle>(Joined);
+        else broker.Subscribe<QuestBeingPurged>(Purging);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<PlayerJoinedBattle>(Joined);
-        broker.Unsubscribe<MapEventFinalized>(Finalized);
-        broker.Unsubscribe<LoadedMapEventsCleaned>(LoadedBattlesRepaired);
+        broker.Unsubscribe<QuestBeingPurged>(Purging);
         ownerBattles.Clear();
-        pendingRemoval.Clear();
     }
 
     public void HourlyTick()
@@ -94,7 +90,11 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
         }
 
         quest.HourlyTick();
-        if (quest.IsOngoing && rival == null && quest._rivalMobileParty != null) parties.Send(quest);
+        if (quest.IsOngoing && rival == null && quest._rivalMobileParty != null)
+        {
+            cleanup.Track(quest._rivalMobileParty);
+            parties.Send(quest);
+        }
     }
 
     public void BattleStarted(MapEvent battle)
@@ -137,16 +137,12 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
 
         BattleSideEnum SideOf(MobileParty party) => party?.MapEvent == battle ? party.Party.Side : BattleSideEnum.None;
         var owner = Hero.MainHero.PartyBelongedTo;
-        var herders = quest._herdersMobileParty;
-        // Vanilla destroys an empty party even on the winning side, after OnMapEventEnded.
-        var survived = herders?.IsActive == true && herders.Party.NumberOfAllMembers > 0;
         FinishFight(quest, OwnerWon(SideOf(owner), SideOf(quest._rivalMobileParty),
-            survived ? SideOf(herders) : BattleSideEnum.None, battle.WinningSide, retreats.IsRetreated(battle, owner?.Party)));
+            battle.WinningSide, retreats.IsRetreated(battle, owner?.Party)));
     });
 
-    internal static bool OwnerWon(BattleSideEnum owner, BattleSideEnum rival, BattleSideEnum herders,
-        BattleSideEnum winner, bool retreated) =>
-        !retreated && winner != BattleSideEnum.None && owner == winner && herders == winner &&
+    internal static bool OwnerWon(BattleSideEnum owner, BattleSideEnum rival, BattleSideEnum winner, bool retreated) =>
+        !retreated && winner != BattleSideEnum.None && owner == winner &&
         rival != BattleSideEnum.None && rival != winner;
 
     public void PartyDestroyed(MobileParty party, PartyBase destroyer)
@@ -195,56 +191,12 @@ internal class VillageCommonsWorldEventService : IVillageCommonsWorldEventServic
             battle.IsInvulnerable && !battle.ContainsPlayerParty())
             battle.FinalizeEvent();
 
-        RemoveWhenFree(herders);
-        RemoveWhenFree(rival);
+        cleanup.RemoveWhenFree(herders);
+        cleanup.RemoveWhenFree(rival);
     }
 
-    private void RemoveWhenFree(MobileParty party)
+    private void Purging(MessagePayload<QuestBeingPurged> payload)
     {
-        if (party?.IsActive != true) return;
-        var battle = party.MapEvent;
-        if (battle == null)
-        {
-            DestroyPartyAction.Apply(null, party);
-            return;
-        }
-
-        // OnMapEventEnded runs before the sides detach and destroy defeated parties.
-        if (!pendingRemoval.TryGetValue(battle, out var pending))
-        {
-            pending = new List<MobileParty>();
-            pendingRemoval.Add(battle, pending);
-        }
-        pending.Add(party);
-    }
-
-    private void LoadedBattlesRepaired(MessagePayload<LoadedMapEventsCleaned> payload)
-    {
-        // Startup dismisses quests before repairing player battles. Normal finalization messages are
-        // suppressed until the server is running, so collect survivors once the cleaner detaches them.
-        foreach (var entry in pendingRemoval.ToArray())
-        {
-            if (entry.Value.All(party => !party.IsActive || party.MapEvent == null))
-                RemoveSurvivors(entry.Key);
-        }
-    }
-
-    private void Finalized(MessagePayload<MapEventFinalized> payload) => RemoveSurvivors(payload.What.MapEvent);
-
-    private void RemoveSurvivors(MapEvent battle)
-    {
-        if (!pendingRemoval.TryGetValue(battle, out var pending)) return;
-        pendingRemoval.Remove(battle);
-        foreach (var party in pending)
-        {
-            if (!party.IsActive) continue;
-            // A defeated player may still be captive in the winning party when it leaves the battle.
-            foreach (var troop in party.PrisonRoster.GetTroopRoster().ToList())
-            {
-                var hero = troop.Character.HeroObject;
-                if (hero?.PartyBelongedToAsPrisoner == party.Party) EndCaptivityAction.ApplyByPeace(hero);
-            }
-            DestroyPartyAction.Apply(null, party);
-        }
+        if (payload.What.Quest is Quest quest) End(quest);
     }
 }

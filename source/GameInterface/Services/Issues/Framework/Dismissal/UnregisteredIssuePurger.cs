@@ -93,6 +93,7 @@ internal class UnregisteredIssuePurger : IHandler
                 // A save from a quests-enabled build can hold taken issues that nothing syncs once quests are off
                 if (!questFeatureFlag.IsEnabled)
                 {
+                    if (issue.IssueQuest != null) messageBroker.Publish(this, new QuestBeingPurged(issue.IssueQuest));
                     issueDismisser.Dismiss(issue);
                     dismissed++;
                     continue;
