@@ -1411,6 +1411,7 @@ public class SiegeInteractionDebugBehaviorTests
         return false;
     }
 
+    // Ammo part of the wire size sample. Its fields must match DescribeAmmoSupply so the size check counts new ones.
     private static object CreateFullAmmoSupply() => new
     {
         weaponId = 142, itemId = "grapeshot_stack", remaining = 12, loadedItemId = "grapeshot_stack",
