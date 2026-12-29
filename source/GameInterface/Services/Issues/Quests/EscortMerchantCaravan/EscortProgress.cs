@@ -5,12 +5,12 @@ using Common.Network.Coalescing;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -61,7 +61,7 @@ internal sealed class EscortProgress : IEscortProgress
             caravanId: PartyId(quest._questCaravanMobileParty), banditId: PartyId(quest._questBanditMobileParty),
             otherBanditId: PartyId(quest._otherBanditParty), visitedIds: quest._visitedSettlements.Select(Id).ToArray(),
             days: quest._daysSpentForEscorting, warned: quest._isPlayerNotifiedForDanger,
-            journal: CaptureJournal(quest.JournalEntries),
+            journal: quest.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray(),
             trackedParties: tracked.OfType<MobileParty>().Where(p => p.IsActive).Select(Id).ToArray(),
             trackedSettlements: tracked.OfType<Settlement>().Select(Id).ToArray(),
             followCaravan: followCaravan,
@@ -93,34 +93,6 @@ internal sealed class EscortProgress : IEscortProgress
     }
 
     private string PartyId(MobileParty party) => party?.IsActive == true ? Id(party) : null;
-
-    private byte[] CaptureJournal(IEnumerable<JournalLog> journal)
-    {
-        using (var stream = new MemoryStream())
-        using (var writer = new BinaryWriter(stream))
-        {
-            var entries = journal.ToArray();
-            writer.Write(entries.Length);
-            foreach (var log in entries)
-            {
-                writer.Write(log.LogTime.NumTicks);
-                WriteText(writer, log.LogText);
-                WriteText(writer, log.TaskName);
-                writer.Write(log.CurrentProgress);
-                writer.Write(log.Range);
-                writer.Write((int)log.Type);
-            }
-            return stream.ToArray();
-        }
-    }
-
-    private void WriteText(BinaryWriter writer, TextObject text)
-    {
-        var data = text == null ? Array.Empty<byte>() :
-            BinaryPackageSerializer.Serialize(packages.GetBinaryPackage<TextObjectBinaryPackage>(text));
-        writer.Write(data.Length);
-        writer.Write(data);
-    }
 }
 
 internal sealed class EscortProgressHandler : IHandler
@@ -178,7 +150,7 @@ internal sealed class EscortProgressHandler : IHandler
                 if (Resolve<MobileParty>(id) is { } party) tracked.Add(party);
             foreach (var id in state.TrackedSettlements ?? Array.Empty<string>())
                 if (Resolve<Settlement>(id) is { } settlement) tracked.Add(settlement);
-            var logs = ReadJournal(state.Journal);
+            var logs = (state.Journal ?? Array.Empty<IssueJournalEntry>()).Select(entry => entry.ToJournalLog()).ToArray();
 
             journalReplayer.Replace(quest, logs, () =>
             {
@@ -205,24 +177,5 @@ internal sealed class EscortProgressHandler : IHandler
         if (id == null) return null;
         if (!objects.TryGetObjectWithLogging<T>(id, out var value)) return null;
         return value;
-    }
-
-    private JournalLog[] ReadJournal(byte[] data)
-    {
-        using (var stream = new MemoryStream(data))
-        using (var reader = new BinaryReader(stream))
-        {
-            var logs = new JournalLog[reader.ReadInt32()];
-            for (var i = 0; i < logs.Length; i++)
-                logs[i] = new JournalLog(new CampaignTime(reader.ReadInt64()), ReadText(reader), ReadText(reader),
-                    reader.ReadInt32(), reader.ReadInt32(), (LogType)reader.ReadInt32());
-            return logs;
-        }
-    }
-
-    private TextObject ReadText(BinaryReader reader)
-    {
-        var data = reader.ReadBytes(reader.ReadInt32());
-        return data.Length == 0 ? null : BinaryPackageSerializer.Deserialize<TextObjectBinaryPackage>(data).Unpack<TextObject>(packages);
     }
 }
