@@ -265,10 +265,12 @@ internal class ServerSiegeEntryHandler : IHandler
     private void HandleAssault(MessagePayload<NetworkRequestSiegeAssault> payload)
     {
         var obj = payload.What;
+        var peer = payload.Who as NetPeer;
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out _)) return;
+            if (!playerManager.IsSenderControllingParty(peer, obj.PartyId)) return;
+            if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
 
             var camp = settlement.SiegeEvent?.BesiegerCamp;
@@ -278,11 +280,25 @@ internal class ServerSiegeEntryHandler : IHandler
                 return;
             }
 
+            if (!ReferenceEquals(party.BesiegerCamp, camp))
+            {
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not in its besieger camp", obj.PartyId, obj.SettlementId);
+                network.Send(peer, new SendInformationMessage("Unable to start the assault: your party is no longer besieging the settlement."));
+                return;
+            }
+
             // Create the assault authoritatively with patches LIVE so the map event registers + replicates and
             // SiegeAssaultPromptPatches fires SiegeAssaultStarted (broadcasting the attacker/defender prompts). The
             // camp leader is the authoritative attacker, matching vanilla lead_assault_on_consequence.
             if (settlement.Party.MapEvent == null)
             {
+                if (!ReferenceEquals(camp.LeaderParty, party))
+                {
+                    Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not leading its besieger camp", obj.PartyId, obj.SettlementId);
+                    network.Send(peer, new SendInformationMessage("Unable to start the assault: only the siege leader can command the assault."));
+                    return;
+                }
+
                 // SiegeEntryFlowPatches only reroutes the assault menu consequence, so the vanilla
                 // preparation-complete on_condition is bypassed; enforce it authoritatively here.
                 if (!camp.IsPreparationComplete)
@@ -291,7 +307,7 @@ internal class ServerSiegeEntryHandler : IHandler
                     return;
                 }
 
-                StartBattleAction.ApplyStartAssaultAgainstWalls(camp.LeaderParty, settlement);
+                StartBattleAction.ApplyStartAssaultAgainstWalls(party, settlement);
                 return;
             }
 
