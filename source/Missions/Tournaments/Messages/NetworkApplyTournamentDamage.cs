@@ -26,6 +26,9 @@ public sealed class NetworkApplyTournamentDamage : IEvent
     public readonly Blow Blow;
     [ProtoMember(9)]
     public readonly AttackCollisionData CollisionData;
+    // Older senders leave this unset, so their blows still use local health.
+    [ProtoMember(10)]
+    public readonly bool? IsKnockout;
 
     public NetworkApplyTournamentDamage(
         string sessionId,
@@ -36,7 +39,8 @@ public sealed class NetworkApplyTournamentDamage : IEvent
         Guid victimAgentId,
         Guid attackerAgentId,
         Blow blow,
-        AttackCollisionData collisionData)
+        AttackCollisionData collisionData,
+        bool? isKnockout = null)
     {
         SessionId = sessionId;
         MatchId = matchId;
@@ -47,5 +51,6 @@ public sealed class NetworkApplyTournamentDamage : IEvent
         AttackerAgentId = attackerAgentId;
         Blow = blow;
         CollisionData = collisionData;
+        IsKnockout = isKnockout;
     }
 }
