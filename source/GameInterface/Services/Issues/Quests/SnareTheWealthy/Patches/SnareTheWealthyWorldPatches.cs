@@ -46,19 +46,21 @@ internal class SnareTheWealthyWorldPatches
 
     [HarmonyPatch(typeof(MapEventBattleFactory), nameof(MapEventBattleFactory.CreateMapEvent))]
     [HarmonyPrefix]
-    private static bool Creating(PartyBase attacker, PartyBase defender, out SnareTheWealthyBattleSetup __state)
+    private static bool Creating(PartyBase attacker, PartyBase defender,
+        out (SnareTheWealthyWorldEventHandler Events, SnareTheWealthyBattleSetup Setup) __state)
     {
-        __state = null;
-        if (ModInformation.IsClient || !ContainerProvider.TryResolve<SnareTheWealthyWorldEventHandler>(out var events))
-            return true;
-        return events.BeginBattle(attacker, defender, out __state);
+        __state = default;
+        if (ModInformation.IsClient || !ContainerProvider.TryResolve(out __state.Events)) return true;
+        return __state.Events.BeginBattle(attacker, defender, out __state.Setup);
     }
 
     [HarmonyPatch(typeof(MapEventBattleFactory), nameof(MapEventBattleFactory.CreateMapEvent))]
     [HarmonyFinalizer]
-    private static void Created(MapEvent __result, SnareTheWealthyBattleSetup __state, Exception __exception)
+    private static void Created(ref MapEvent __result, Exception __exception,
+        (SnareTheWealthyWorldEventHandler Events, SnareTheWealthyBattleSetup Setup) __state)
     {
-        if (__result == null || __exception != null) __state?.RollBack();
+        if (__state.Setup != null && !__state.Events.FinishBattleCreation(__state.Setup, __exception == null ? __result : null))
+            __result = null;
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))]

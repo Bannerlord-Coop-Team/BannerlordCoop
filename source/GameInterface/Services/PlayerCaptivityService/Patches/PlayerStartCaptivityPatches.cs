@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -64,7 +65,7 @@ internal class PlayerStartCaptivityPatches
     // (PlayerCaptivityServerHandler), so native's loop no longer re-processes the captured hero.
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.CaptureDefeatedPartyMembers))]
     [HarmonyPrefix]
-    private static bool Prefix_CaptureDefeatedPartyMembers(MapEvent __instance, MBReadOnlyList<MapEventParty> winnerParties, MBReadOnlyList<MapEventParty> defeatedParties)
+    private static bool Prefix_CaptureDefeatedPartyMembers(MapEvent __instance, MBReadOnlyList<MapEventParty> winnerParties, ref MBReadOnlyList<MapEventParty> defeatedParties)
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
@@ -76,9 +77,18 @@ internal class PlayerStartCaptivityPatches
         if (__instance.RetreatingSide != BattleSideEnum.None)
             return true;
 
-        CaptureDefeatedPlayerHeroes(winnerParties, defeatedParties);
+        defeatedParties = CaptureDefeatedPlayerHeroes(winnerParties, defeatedParties);
 
         return true;
+    }
+
+    // Only the veto runs as the player. The capture itself must still run as the server.
+    internal static bool CanCapturePlayer(Hero hero, MobileParty party)
+    {
+        var allowed = true;
+        using (new MainHeroSubstitutionScope(hero, party))
+            CampaignEventDispatcher.Instance.CanHeroBecomePrisoner(hero, ref allowed);
+        return allowed;
     }
 
     /// <summary>
@@ -89,8 +99,10 @@ internal class PlayerStartCaptivityPatches
     /// clears the player party's roster on the server (PlayerCaptivityServerHandler), so the loop can no
     /// longer re-process or scatter the captured hero's men.
     /// </summary>
-    internal static void CaptureDefeatedPlayerHeroes(MBReadOnlyList<MapEventParty> winnerParties, MBReadOnlyList<MapEventParty> defeatedParties)
+    internal static MBReadOnlyList<MapEventParty> CaptureDefeatedPlayerHeroes(
+        MBReadOnlyList<MapEventParty> winnerParties, MBReadOnlyList<MapEventParty> defeatedParties)
     {
+        MBList<MapEventParty> capturable = null;
         foreach (var party in defeatedParties)
         {
             var defeatedParty = party.Party?.MobileParty;
@@ -116,6 +128,15 @@ internal class PlayerStartCaptivityPatches
             if (playerHero.IsPrisoner)
                 continue;
 
+            if (!CanCapturePlayer(playerHero, defeatedParty))
+            {
+                // Both subsequent capture loops would scatter or take the remaining roster.
+                // Filter their input without changing the actual side or its battle result.
+                capturable ??= new MBList<MapEventParty>(defeatedParties);
+                capturable.Remove(party);
+                continue;
+            }
+
             if (!TryResolveCaptorParty(winnerParties, out var captorParty))
             {
                 Logger.Warning("Could not resolve a captor party for defeated player party {PartyId}, skipping prisoner capture", defeatedParty.StringId);
@@ -130,6 +151,7 @@ internal class PlayerStartCaptivityPatches
 
             ScheduleBesiegerCampClear(defeatedParty);
         }
+        return capturable ?? defeatedParties;
     }
 
     /// <summary>

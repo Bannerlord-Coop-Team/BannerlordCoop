@@ -775,7 +775,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
         // which this reimplementation replaces — so it must be invoked explicitly. It runs FIRST because
         // capturing a player clears that party's roster on the server (PlayerCaptivityServerHandler), so
         // the loop below (which skips player heroes) cannot re-process or scatter the captured hero's men.
-        PlayerStartCaptivityPatches.CaptureDefeatedPlayerHeroes(winnerParties, defeatedParties);
+        defeatedParties = PlayerStartCaptivityPatches.CaptureDefeatedPlayerHeroes(winnerParties, defeatedParties);
 
         MBList<KeyValuePair<MapEventParty, float>> woundedCaptureChances;
         MBList<KeyValuePair<MapEventParty, float>> healthyCaptureChances;

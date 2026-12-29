@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using System.Collections.Generic;
@@ -22,16 +23,19 @@ internal class SnareTheWealthyWorldEventHandler : IHandler
     private readonly IMessageBroker broker;
     private readonly IOutcomeDispatcher dispatcher;
     private readonly SnareTheWealthyFinalizationProofStrategy outcomes;
+    private readonly IMapEventInitializationBarrier initialization;
     private readonly Dictionary<MobileParty, SnareTheWealthyBattleSetup> pendingBattles = new();
     private readonly HashSet<(Quest Quest, MapEvent Battle)> ownerBattles = new();
     private List<MobileParty> pendingRemoval = new();
 
     public SnareTheWealthyWorldEventHandler(IMessageBroker broker, IOutcomeDispatcher dispatcher,
-        SnareTheWealthyFinalizationProofStrategy outcomes, IQuestFeatureFlag feature)
+        SnareTheWealthyFinalizationProofStrategy outcomes, IMapEventInitializationBarrier initialization,
+        IQuestFeatureFlag feature)
     {
         this.broker = broker;
         this.dispatcher = dispatcher;
         this.outcomes = outcomes;
+        this.initialization = initialization;
         if (!feature.IsEnabled) return;
         broker.Subscribe<PlayerJoinedBattle>(Joined);
         broker.Subscribe<MapEventFinalized>(Finalized);
@@ -118,6 +122,18 @@ internal class SnareTheWealthyWorldEventHandler : IHandler
         pendingBattles.Remove(party);
         setup = pending;
         return setup.Begin();
+    }
+
+    public bool FinishBattleCreation(SnareTheWealthyBattleSetup setup, MapEvent battle)
+    {
+        // Registration can abort after OnMapEventStarted and return the detached event.
+        if (battle != null && setup.Attacker.MapEvent == battle && setup.Defender.MapEvent == battle &&
+            initialization.IsCommitted(battle)) return true;
+
+        ownerBattles.RemoveWhere(entry => entry.Quest == setup.Escort &&
+            (entry.Battle == battle || !initialization.IsCommitted(entry.Battle)));
+        setup.RollBack();
+        return false;
     }
 
     public void BattleStarted(MapEvent battle) => dispatcher.RunAsOwners<Quest>(quest =>

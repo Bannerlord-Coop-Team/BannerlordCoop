@@ -52,16 +52,10 @@ internal class SnareTheWealthyFinalizationProofStrategy : IFinalizationProofStra
         if (caravan == null || (!ownerJoined && caravan.MapEvent != battle)) return;
 
         var owner = Hero.MainHero.PartyBelongedTo;
-        var gang = quest._gangParty;
-        BattleSideEnum SideOf(MobileParty party) => party?.MapEvent == battle ? party.Party.Side : BattleSideEnum.None;
-        var ally = quest._playerChoice == Choice.SidedWithGang ? gang : caravan;
-        var allySurvived = quest._playerChoice == Choice.BetrayedBoth ||
-            (ally?.IsActive == true && ally.Party.NumberOfAllMembers > 0);
         var ownerStillFighting = ownerJoined && owner?.IsActive == true && owner.Party.NumberOfAllMembers > 0 &&
             !retreats.IsRetreated(battle, owner.Party);
 
-        switch (Classify(quest._playerChoice, SideOf(owner), SideOf(caravan), SideOf(gang),
-            battle.WinningSide, ownerStillFighting, allySurvived))
+        switch (Classify(quest._playerChoice, battle, owner?.Party, caravan.Party, quest._gangParty?.Party, ownerStillFighting))
         {
             case SnareTheWealthyBranch.RobbedCaravan: quest.OnSuccess1(); break;
             case SnareTheWealthyBranch.LostEscort: quest.OnFail1(); break;
@@ -73,13 +67,18 @@ internal class SnareTheWealthyFinalizationProofStrategy : IFinalizationProofStra
         }
     }
 
-    internal static SnareTheWealthyBranch Classify(Choice choice, BattleSideEnum owner, BattleSideEnum caravan,
-        BattleSideEnum gang, BattleSideEnum winner, bool ownerStillFighting, bool allySurvived)
+    internal static SnareTheWealthyBranch Classify(Choice choice, MapEvent battle, PartyBase ownerParty,
+        PartyBase caravanParty, PartyBase gangParty, bool ownerStillFighting)
     {
+        // An empty ally still fought on its side. Vanilla removes it after OnMapEventEnded.
+        BattleSideEnum SideOf(PartyBase party) => party?.MapEvent == battle ? party.Side : BattleSideEnum.None;
+        var owner = SideOf(ownerParty);
+        var caravan = SideOf(caravanParty);
+        var gang = SideOf(gangParty);
         if (caravan == BattleSideEnum.None || gang == BattleSideEnum.None)
             return SnareTheWealthyBranch.LostEscort;
 
-        var won = ownerStillFighting && owner == BattleSideEnum.Defender && winner == owner && allySurvived;
+        var won = ownerStillFighting && owner == BattleSideEnum.Defender && battle.WinningSide == owner;
         switch (choice)
         {
             case Choice.SidedWithGang:

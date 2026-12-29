@@ -33,6 +33,7 @@ internal sealed class SnareTheWealthyBattleSetup
 
     public MobileParty Attacker => choice == Choice.SidedWithGang ? caravan : gang;
     public PartyBase Defender => owner.Party;
+    public Quest Escort => quest;
 
     public bool Begin()
     {
