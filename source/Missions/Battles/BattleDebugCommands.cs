@@ -229,6 +229,43 @@ internal static class BattleDebugCommands
 #endif
 
 #if DEBUG
+    /// <summary>Reduces one finite pile before Ready. Peers only receive counts included in SiegeMachineStateReplicator snapshots.</summary>
+    public sealed class LimitSiegeAmmoCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+        public string Name => "limit_siege_ammo";
+        public string Description => "Limits loose rounds on a deployed trebuchet or mangonel. Peers only receive counts that SiegeMachineStateReplicator snapshots.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("machine_id", "Deployed weapon id from dump_machines all."),
+            new ExpectedArgs("count", "Positive number of rounds to leave in the pile.")
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var battle = mission?.GetMissionBehavior<CoopBattleController>();
+            if (mission?.IsSiegeBattle != true || battle?.Session.IsLocalHost != true || battle.Deployment.IsCommitted)
+                return Failed("Run on the mission host during siege deployment.");
+            if (!int.TryParse(args[0], out int id) || !int.TryParse(args[1], out int count) || count < 1)
+                return Failed("Expected a weapon id and a positive count.");
+
+            var weapon = mission.MissionObjects.OfType<RangedSiegeWeapon>().FirstOrDefault(w => w.Id.Id == id);
+            if (weapon == null) return Failed("No ranged siege weapon with that id.");
+            if (!SiegeInteractionDebugBehavior.HasLooseAmmoPile(weapon) || !weapon.GameEntity.IsVisibleIncludeParents() ||
+                weapon.StartingAmmoCount <= 0 || weapon.AmmoPickUpPoints.Count == 0 || count > weapon.AmmoCount)
+                return Failed("Expected a visible finite trebuchet or mangonel with at least that much ammo.");
+
+            int before = weapon.AmmoCount;
+            weapon.SetAmmo(count);
+            return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
+            {
+                weaponId = id, before, remaining = weapon.AmmoCount
+            }));
+        }
+    }
+
     public sealed class SiegeInteractionObserveCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.battle";
@@ -325,11 +362,14 @@ internal static class BattleDebugCommands
 
     public sealed class SiegeInteractionRequestCoopCommand : ICoopCommand
     {
-        private static readonly string[] AttackerActions = { "capture", "dismount", "man", "handler-stop", "restore" };
+        private static readonly string[] AttackerActions =
+        {
+            "capture", "dismount", "man", "handler-stop", "handler-fire", "handler-reload", "restore"
+        };
         private static readonly string[] DefenderOnlyActions =
         {
             "stage", "approach", "aim", "watch", "arm-use", "arm-stop", "use", "fire", "attack", "stop",
-            "handler-use", "handler-fire", "handler-reload", "prepare-arrows", "handler-throw"
+            "handler-use", "prepare-arrows", "handler-throw"
         };
 
         private readonly IPlayerManager players;
