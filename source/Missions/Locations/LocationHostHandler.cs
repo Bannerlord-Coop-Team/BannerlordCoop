@@ -13,10 +13,10 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
+using CampaignMission = TaleWorlds.CampaignSystem.CampaignMission;
 
 namespace Missions.Locations;
 
@@ -74,23 +74,21 @@ internal class LocationHostHandler : IHandler
         this.controllerIdProvider = controllerIdProvider;
         this.missionCharacters = missionCharacters;
 
-        messageBroker.Subscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Subscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Subscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
     }
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
         messageBroker.Unsubscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Unsubscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
     }
-
-    private void Handle_PlayerLeftLocation(MessagePayload<PlayerLeftLocation> payload) => missionCharacters.ClearClient();
 
     /// <summary>[Client] The location mission FINISHED LOADING (we are mission-ready, SR-010): ask the
     /// server to elect (or report) the NPC host. The server records these requests in arrival order, so
@@ -107,6 +105,8 @@ internal class LocationHostHandler : IHandler
         network.SendAll(new NetworkRequestLocationHost(instanceId, controllerIdProvider.ControllerId, entries));
         Logger.Information("[LocationHost] Mission ready — requested host election for location {InstanceId}", instanceId);
     }
+
+    private void Handle_PlayerLeftLocation(MessagePayload<PlayerLeftLocation> payload) => missionCharacters.ClearClient();
 
     /// <summary>[Server] Elect the host (first MISSION-READY requester wins, SR-010) and append later
     /// ready requesters to the successor line in arrival order; broadcast the assignment. A duplicate/late
@@ -197,10 +197,10 @@ internal class LocationHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
-            missionCharacters.RemoveOnServer(instanceId, controllerId, isInstanceEmpty);
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
 
+            missionCharacters.RemoveOnServer(instanceId, controllerId, isInstanceEmpty);
             // SR-016: no players remain in the mission instance — clear the assignment outright,
             // regardless of whether the departed controller was the recorded host. The epoch watermark
             // survives (issuedEpochs), so a re-entered settlement location elects at a higher epoch.
