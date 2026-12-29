@@ -120,7 +120,7 @@ public sealed class LiveTestUi : ILiveTestUi
             throw new UiAutomationException("stale_reference", "Target content or geometry changed; inspect again.");
         // Click and toggle don't edit the label, and SameTarget already compared the full text and value.
         if ((previous.ContentTruncated || target.ContentTruncated) && action != "click" && action != "toggle")
-            throw new UiAutomationException("not_interactable", "Target content exceeds inspection limits; actions are disabled.");
+            throw new UiAutomationException("not_interactable", "Target content exceeds inspection limits; only click and toggle are allowed.");
         if (target.Redacted || !target.Visible || !target.Enabled || !target.HitTestable)
             throw new UiAutomationException("not_interactable", "Target is hidden, clipped, disabled, covered or protected.");
         if (!target.Actions.Contains(action))

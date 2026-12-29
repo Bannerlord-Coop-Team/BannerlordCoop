@@ -667,9 +667,11 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
                 Mission.IsMainAgentObjectInteractionEnabled && IsVacantCrewPoint(machine, point, agent);
         }
 
-        return ReferenceEquals(interaction?._currentInteractableObject, point) &&
-            ReferenceEquals(interaction.CurrentFocusedMachine, machine) &&
-            !machine.IsDeactivated && !machine.IsDisabled && !point.IsDeactivated && !point.IsDisabledForPlayers &&
+        bool isFocused = ReferenceEquals(interaction?._currentInteractableObject, point) &&
+            ReferenceEquals(interaction.CurrentFocusedMachine, machine);
+        if (!isFocused) return false;
+
+        return !machine.IsDeactivated && !machine.IsDisabled && !point.IsDeactivated && !point.IsDisabledForPlayers &&
             !point.IsDisabledForAgent(agent) && agent.ObjectHasVacantPosition(point);
     }
 

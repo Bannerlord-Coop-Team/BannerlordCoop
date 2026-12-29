@@ -426,19 +426,38 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(0, context._reinforcementSpawnedUnitCountPerFormation[0].troopCount);
             Assert.False(context.ReinforcementSpawnActive);
             Assert.Equal(0f, context.ReinforcementBatchPriority);
-
-            // If the owner disconnects again, both troops removed from the native queue must be recoverable.
-            client.Call(() =>
-            {
-                supplier.SetReserve(new[] { new PartyReserve(returning.PartyId, 1, returning.Entries) }, 5, 0, 1000);
-                Assert.Equal(2, supplier.ClaimRecoveryTroops(returning.PartyId, new Dictionary<string, int>(),
-                    _ => false, new HashSet<int>()));
-            });
         }
         finally
         {
             CoopTroopSupplierRegistry.ClearBattle(battleId);
         }
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-033")]
+    public void TroopsDroppedFromTheNativeQueue_AreRecoverableWhenThePartyComesBack()
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
+            var returning = new PartyReserve("returning", suppliedCount: 1, entries: Entries(characterId, 3, seedBase: 100));
+            var context = new MissionBattleSideSpawnContext(
+                new StubBattleSpawnLogic(default), supplier.Side, supplier, isPlayerSide: true);
+            supplier.NativeReservations = new NativeTroopReservations(context);
+            supplier.SetReserve(new[] { returning }, 3, 0, 1000);
+            context.SetSpawnWithHorses(false);
+            context.ReserveTroops(2);
+            Assert.Equal(2, context.ReservedTroopsCount);
+
+            supplier.SetReserve(Array.Empty<PartyReserve>(), 3, 0, 1000);
+            Assert.Empty(context._reservedTroops);
+            supplier.SetReserve(new[] { returning }, 3, 0, 1000);
+            supplier.ClaimRecoveryTroops(returning.PartyId, new Dictionary<string, int>(), _ => false, new HashSet<int>());
+
+            Assert.Equal(new[] { 101, 102 }, supplier.GetPendingRecovery().Select(origin => origin.UniqueSeed));
+        });
     }
 
     /// <summary>Minimal spawn-logic stand-in for the per-side context: only <c>SpawnSettings</c> is read by

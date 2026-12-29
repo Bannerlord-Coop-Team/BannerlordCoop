@@ -37,19 +37,15 @@ internal static class MarriageBarterDebugCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            const string leaderRequired = "Start a conversation with the other clan's leader on the owner client.";
             if (Campaign.Current?.ConversationManager?.IsConversationInProgress != true ||
-                Hero.MainHero?.IsControlledByThisInstance() != true || Hero.OneToOneConversationHero == null)
-                return CoopCommandResult.Fail(leaderRequired);
+                Hero.MainHero?.IsControlledByThisInstance() != true ||
+                Hero.OneToOneConversationHero is not Hero other || other.Clan?.Leader != other)
+                return CoopCommandResult.Fail("Start a conversation with the other clan's leader on the owner client.");
             if (MarriageBarterPatch.AuthorizedBarter != null)
                 return CoopCommandResult.Fail("A marriage barter is already open.");
             if (!resolver.TryResolveHero(args[0], out var proposed, out var error) ||
                 !resolver.TryResolveHero(args[1], out var proposer, out error))
                 return CoopCommandResult.Fail(error);
-
-            var other = Hero.OneToOneConversationHero;
-            if (other.Clan?.Leader != other)
-                return CoopCommandResult.Fail(leaderRequired);
 
             bool playerClanProposes = proposer.Clan == Hero.MainHero.Clan && proposed.Clan == other.Clan;
             bool otherClanProposes = proposer.Clan == other.Clan && proposed.Clan == Hero.MainHero.Clan;
