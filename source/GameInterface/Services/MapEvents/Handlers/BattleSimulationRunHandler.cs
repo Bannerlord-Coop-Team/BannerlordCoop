@@ -61,6 +61,7 @@ internal class BattleSimulationRunHandler : IHandler
 
     private sealed class ActiveSimulation
     {
+        public string StartRequestId;
         public NetPeer Peer;
         public MapEvent MapEvent;
         public ForwardingBattleObserver Observer;
@@ -216,6 +217,7 @@ internal class BattleSimulationRunHandler : IHandler
             {
                 activeSimulations[mapEventId] = new ActiveSimulation
                 {
+                    StartRequestId = payload.What.RequestId,
                     Peer = requestingPeer,
                     MapEvent = mapEvent,
                     Observer = observer,
@@ -256,7 +258,7 @@ internal class BattleSimulationRunHandler : IHandler
     }
 
     /// <summary>
-    /// Cancels an unfinished simulation for the client pacing it and retreats: a side leader finalizes the event, a joiner leaves it.
+    /// Cancels the pacing client's simulation. Only a scoreboard retreat finalizes the event or leaves the side.
     /// </summary>
     private void Handle_NetworkCancelBattleSimulation(MessagePayload<NetworkCancelBattleSimulation> payload)
     {
@@ -268,27 +270,29 @@ internal class BattleSimulationRunHandler : IHandler
             return;
         }
         
-        var mapEventId = payload.What.MapEventId;
-        ActiveSimulation simulation;
-
-        lock (simLock)
+        GameThread.RunCleanupSafe(() =>
         {
-            if (!activeSimulations.TryGetValue(mapEventId, out simulation)) return;
+            var mapEventId = payload.What.MapEventId;
+            if (!TryGetActiveSimulation(mapEventId, out var simulation)) return;
+
+            var timedOutRequestId = payload.What.TimedOutStartRequestId;
+            if (timedOutRequestId != null && timedOutRequestId != simulation.StartRequestId)
+                return;
 
             if (simulation.Peer != requestingPeer)
             {
                 Logger.Warning("Peer attempted to cancel a battle simulation it does not own. MapEventId={MapEventId}", mapEventId);
                 return;
             }
-        }
-        
-        GameThread.RunCleanupSafe(() =>
-        {
-            var releasedClaim = CancelSimulationSession(mapEventId, simulation);
-            // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
-            if (releasedClaim)
+
+            if (!CancelSimulationSession(mapEventId, simulation, startTimedOut: timedOutRequestId != null))
+                return;
+
+            if (timedOutRequestId == null)
                 LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent);
-            mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
+
+            mapEventLogger.DebugMapEvent(simulation.MapEvent,
+                "Battle simulation cancelled by initiating client. TimedOutStartRequestId={TimedOutStartRequestId}", timedOutRequestId);
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
     }
 
@@ -767,6 +771,11 @@ internal class BattleSimulationRunHandler : IHandler
             if (encounter != null && ReferenceEquals(encounter.BattleSimulation, simulation))
             {
                 encounter.BattleSimulation = null;
+
+                // Opening the spectator scoreboard closed the menu, but a timed-out start leaves the battle open.
+                if (payload.What.StartTimedOut && mapStateOwnsSimulation && PlayerEncounter.Battle == simulation.MapEvent &&
+                    Campaign.Current.CurrentMenuContext == null)
+                    GameMenu.ActivateGameMenu("encounter");
             }
         }, context: nameof(Handle_NetworkBattleSimulationCancelled));
     }
@@ -875,7 +884,9 @@ internal class BattleSimulationRunHandler : IHandler
         {
             foreach (var entry in orphaned)
             {
-                var sim = entry.Value;
+                // A timed-out start may already have released this simulation while disconnect cleanup waited.
+                if (!TryGetActiveSimulation(entry.Key, out var sim) || sim != entry.Value) continue;
+
                 ResolveRemainingRounds(entry.Key, sim);
                 FinishOrphanedSimulation(entry.Key, sim);
             }
@@ -970,11 +981,17 @@ internal class BattleSimulationRunHandler : IHandler
             messageBroker.Publish(requester, new PlayerLeaveBattleAttempted(party.Party));
     }
 
+    private bool TryGetActiveSimulation(string mapEventId, out ActiveSimulation simulation)
+    {
+        lock (simLock)
+            return activeSimulations.TryGetValue(mapEventId, out simulation);
+    }
+
     /// <summary>
     /// [Server, main thread] End an unfinished session; when this call released the simulation claim,
     /// tell every client it was cancelled. True when the claim was released here.
     /// </summary>
-    private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim)
+    private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim, bool startTimedOut = false)
     {
         lock (simLock)
             activeSimulations.Remove(mapEventId);
@@ -984,7 +1001,7 @@ internal class BattleSimulationRunHandler : IHandler
         if (!ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
             return false;
 
-        network.SendAll(new NetworkBattleSimulationCancelled(mapEventId));
+        network.SendAll(new NetworkBattleSimulationCancelled(mapEventId, startTimedOut));
         network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         return true;
     }

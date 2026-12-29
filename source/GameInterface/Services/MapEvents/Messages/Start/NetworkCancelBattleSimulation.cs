@@ -13,8 +13,13 @@ internal readonly struct NetworkCancelBattleSimulation : ICommand
     [ProtoMember(1)]
     public readonly string MapEventId;
 
-    public NetworkCancelBattleSimulation(string mapEventId)
+    // A timed-out start releases only this request. A normal scoreboard retreat has no request id.
+    [ProtoMember(2)]
+    public readonly string TimedOutStartRequestId;
+
+    public NetworkCancelBattleSimulation(string mapEventId, string timedOutStartRequestId = null)
     {
         MapEventId = mapEventId;
+        TimedOutStartRequestId = timedOutStartRequestId;
     }
 }
