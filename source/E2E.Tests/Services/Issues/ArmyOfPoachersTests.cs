@@ -177,6 +177,8 @@ public class ArmyOfPoachersTests : IDisposable
         });
 
         AssertOutcome(rewarded, securityChange, prosperityChange);
+        environment.PumpAndFlush();
+        Other.Call(() => Assert.Equal(1000 + prosperityChange, Get<Town>(Other, townComponentId).Prosperity));
         Owner.Call(() => Owner.Resolve<INetwork>().SendAll(new RequestQuestBranch(scenario.NotableId, QuestScenario.IssueId, branch)));
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Owner.Call(() => Assert.Equal(2, quest.JournalEntries.Count));

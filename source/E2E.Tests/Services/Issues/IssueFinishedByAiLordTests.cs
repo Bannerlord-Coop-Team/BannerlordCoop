@@ -1,6 +1,10 @@
 ﻿using E2E.Tests.Environment;
 using GameInterface.Services.Issues.Framework.Finalization;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Issues;
@@ -26,19 +30,37 @@ public class IssueFinishedByAiLordTests : IDisposable
     public void AnIssueFinishedByAnAiLordOnTheServerIsClearedOnEveryClient()
     {
         var aiLordId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
 
         scenario.Server.Call(() =>
         {
             Assert.True(scenario.Server.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var notable));
             Assert.True(scenario.Server.ObjectManager.TryGetObject<Hero>(aiLordId, out var aiLord));
-            notable.Issue.CompleteIssueWithAiLord(aiLord);
+            var settlement = scenario.Server.GetRegisteredObject<Settlement>(settlementId);
+            settlement._notablesCache = new MBList<Hero> { notable };
+            var behavior = new IssuesCampaignBehavior();
+            var gameStarted = Campaign.Current.GameStarted;
+            var random = Game.Current.RandomGenerator;
+            try
+            {
+                Campaign.Current.GameStarted = true;
+                // The first roll is below the 1% chance for a visiting lord to solve the issue.
+                Game.Current.RandomGenerator = new MBFastRandom(9u);
+                behavior.OnSettlementEntered(null, settlement, aiLord);
+                Assert.Null(notable.Issue);
+            }
+            finally
+            {
+                Game.Current.RandomGenerator = random;
+                Campaign.Current.GameStarted = gameStarted;
+            }
         });
 
         var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.IssueFinishedByAiLord, finalized.Outcome);
         Assert.Equal(QuestScenario.IssueId, finalized.IssueId);
 
-        foreach (var instance in new[] { scenario.Server, scenario.ClientA, scenario.ClientB })
+        foreach (var instance in TestEnvironment.Clients)
         {
             instance.Call(() =>
             {
