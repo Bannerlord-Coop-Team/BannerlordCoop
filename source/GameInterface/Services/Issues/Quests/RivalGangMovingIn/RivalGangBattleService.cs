@@ -180,10 +180,6 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         if (owner?.Troops != null)
             GameThread.RunSafe(() => owner.CommitXpGain(), context: nameof(FinalizeBattle));
 
-        // The solo mission reports kills and wounds to MapEventParty. Incidents read the side totals at MapEventEnded.
-        foreach (var side in battle.Sides)
-            side.TroopCasualties += side.Parties.Sum(p => p.DiedInBattle.TotalManCount + p.WoundedInBattle.TotalManCount);
-
         battle._battleState = result;
         battle.FinalizeEvent();
     }

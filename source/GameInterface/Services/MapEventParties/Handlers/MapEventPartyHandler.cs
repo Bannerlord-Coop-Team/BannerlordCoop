@@ -173,6 +173,10 @@ internal class MapEventPartyHandler : IHandler
                     var troop = mapEventParty.GetTroop(troopDescriptor);
                     mapEventParty.OnTroopKilled(troopDescriptor);
 
+                    // No battle host reports side totals for a scripted battle. Incidents read them when it ends.
+                    if (scriptedBattles.Contains(mapEventParty.Party?.MapEvent))
+                        mapEventParty.Party.MapEventSide.TroopCasualties++;
+
                     // Native mission origins only run on the client
                     if (troop.IsHero)
                         KillCharacterAction.ApplyByBattle(troop.HeroObject, null, false);
@@ -221,6 +225,9 @@ internal class MapEventPartyHandler : IHandler
                 if (ModInformation.IsServer)
                 {
                     mapEventParty.OnTroopWounded(troopDescriptor);
+
+                    if (scriptedBattles.Contains(mapEventParty.Party?.MapEvent))
+                        mapEventParty.Party.MapEventSide.TroopCasualties++;
                 }
                 else
                 {

@@ -63,6 +63,16 @@ internal class MapEventSidePatches
         return false;
     }
 
+    [HarmonyPatch(nameof(MapEventSide.OnTroopRouted))]
+    [HarmonyPrefix]
+    private static bool Prefix_OnTroopRouted(MapEventSide __instance, UniqueTroopDescriptor troopDesc1, bool isOrderRetreat)
+    {
+        if (!ReportOnly(__instance)) return true;
+        if (!isOrderRetreat && (__instance.MapEvent.EventType != MapEvent.BattleTypes.Siege || __instance.MissionSide == BattleSideEnum.Attacker))
+            __instance._allocatedTroops[troopDesc1].OnTroopRouted(troopDesc1);
+        return false;
+    }
+
     // Route player joins through the server so every client receives the same MapEventParty.
     [HarmonyPatch(nameof(MapEventSide.AddPartyInternal))]
     [HarmonyPrefix]

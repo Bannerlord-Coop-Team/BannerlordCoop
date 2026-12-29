@@ -141,6 +141,7 @@ public class RivalGangEndingTests : MapEventTestBase
             side.OnTroopKilled(fighters[0].Descriptor);
             side.OnTroopKilled(fighters[1].Descriptor);
             side.OnTroopWounded(fighters[2].Descriptor);
+            side.OnTroopRouted(fighters[3].Descriptor, isOrderRetreat: false);
             Assert.Equal(0, side.TroopCasualties);
             Assert.Equal(0f, side.CasualtyStrength);
         });
@@ -163,7 +164,7 @@ public class RivalGangEndingTests : MapEventTestBase
             {
                 CampaignEvents.MapEventEnded.ClearListeners(this);
             }
-            Assert.Equal((3, 0), Assert.Single(totals));
+            Assert.Equal((4, 0), Assert.Single(totals));
         }, BattleResultDisabledMethods);
     }
 
