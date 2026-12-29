@@ -219,7 +219,10 @@ internal class LocationHostHandler : IHandler
 
             // A catch-up spawn can have been sent before the death, on the independent mission channel.
             if (requester != null && fallen.TryGetValue(instanceId, out var dead))
-                network.Send(requester, new NetworkDespawnLocationAgents(dead.ToArray(), null));
+            {
+                var reasons = Enumerable.Repeat((byte)LocationDespawnReason.Died, dead.Count).ToArray();
+                network.Send(requester, new NetworkDespawnLocationAgents(dead.ToArray(), reasons, null));
+            }
             if (requester != null && fights.TryGetValue(instanceId, out var active))
                 network.Send(requester, active.WithState(LocationFightState.Start));
         });
