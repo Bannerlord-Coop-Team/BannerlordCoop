@@ -35,9 +35,10 @@ internal class LocationNativeSpawnSuppressionPatches
     [HarmonyPrefix]
     [HarmonyPriority(Priority.High)]
     private static bool SkipSpawnDefaultLocationCharacter(LocationCharacter locationCharacter)
-        => ShouldAllowDefaultLocationSpawn(
-            LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter),
-            !IsNativeSpawnAllowed());
+        => (ContainerProvider.TryResolve<ILocationMissionCharacters>(out var additions) && additions.IsSpawning(locationCharacter)) ||
+           ShouldAllowDefaultLocationSpawn(
+               LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter),
+               !IsNativeSpawnAllowed());
 
     internal static bool ShouldAllowDefaultLocationSpawn(bool isOwnedCompanion, bool suppressNativeSpawns)
         => isOwnedCompanion || !suppressNativeSpawns;

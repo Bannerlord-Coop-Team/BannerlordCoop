@@ -1,4 +1,4 @@
-﻿using Common.Logging;
+using Common.Logging;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
@@ -49,14 +49,11 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
     private readonly IObjectManager objectManager;
     private readonly ILocationNpcRoster roster;
-    private readonly ILocationMissionCharacters missionCharacters;
 
-    public LocationPuppetRosterBinder(IObjectManager objectManager, ILocationNpcRoster roster,
-        ILocationMissionCharacters missionCharacters)
+    public LocationPuppetRosterBinder(IObjectManager objectManager, ILocationNpcRoster roster)
     {
         this.objectManager = objectManager;
         this.roster = roster;
-        this.missionCharacters = missionCharacters;
     }
 
     public bool TryBindOrReconstruct(LocationCharacterData rosterData, out LocationCharacter entry)
@@ -99,7 +96,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         if (!string.IsNullOrEmpty(rosterData.SpecialItemId))
             objectManager.TryGetObjectWithLogging(rosterData.SpecialItemId, out specialItem);
 
-        entry = missionCharacters.Original(rosterData.EntryId) ?? LocationCharacterFactory.Create(
+        entry = LocationCharacterFactory.Create(
             character,
             originParty,
             specialItem,

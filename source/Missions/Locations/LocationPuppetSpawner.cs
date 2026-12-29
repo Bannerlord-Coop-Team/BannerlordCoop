@@ -654,7 +654,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private bool IsWithdrawn(string controllerId, out bool wasHost)
         => withdrawalState.IsWithdrawn(controllerId, out wasHost);
 
-    private bool IsTombstoned(Guid agentId)
+    public bool IsTombstoned(Guid agentId)
     {
         lock (tombstoneLock)
         {

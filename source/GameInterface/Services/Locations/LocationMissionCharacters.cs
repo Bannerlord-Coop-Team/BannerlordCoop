@@ -1,131 +1,207 @@
 ﻿using Common.Logging;
-using GameInterface.Services.Heroes.Extensions;
-using GameInterface.Services.Locations.Messages;
-using GameInterface.Services.Locations.Patches;
+using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.ObjectManager;
+using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
+using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations;
 
-/// <summary>Temporary characters requested by a player entering a shared location.</summary>
+/// <summary>Mission-only characters use the player's lifetime and their original native behavior delegates.</summary>
 public interface ILocationMissionCharacters
 {
-    IDisposable Capture();
+    IDisposable Capture(object owner, Func<bool> ongoing, Hero near = null);
     bool TryCapture(Location location, LocationCharacter entry);
-    LocationCharacterData[] Collect(Location location);
-    LocationCharacter Original(string entryId);
-    bool WaitingForAgents(Location location);
-    void ClearClient();
-    void AddOnServer(string instanceId, string controllerId, Location location, LocationCharacterData[] entries);
-    void RemoveOnServer(string instanceId, string controllerId, bool empty);
+    bool IsSpawning(LocationCharacter entry);
+    bool Ready(object owner);
+    void Reply(Guid requestId, bool approved);
+    void Tick(Action<Guid, string[]> request, Action<Agent> register, Action<Agent> remove);
+    void Clear();
 }
 
-/// <summary>Keep the caller's exact origins for dialog matching regardless of whether the puppet or the roster arrives first.</summary>
 internal sealed class LocationMissionCharacters : ILocationMissionCharacters
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LocationMissionCharacters>();
-    private readonly IObjectManager objectManager;
-    private readonly ILocationNpcRoster roster;
-    private readonly Dictionary<string, (Location Location, LocationCharacter Entry)> originals = new();
-    private readonly Dictionary<(string Instance, string Controller), List<(Location Location, LocationCharacter Entry)>> visits = new();
-    private bool capturing;
+    private readonly IObjectManager objects;
+    private readonly ILocationNpcAuthorityState authority;
+    private readonly ILocationConversationAgentGuard conversations;
+    private readonly List<Placement> placements = new();
+    private Placement capturing;
+    private LocationCharacter spawning;
 
-    public LocationMissionCharacters(IObjectManager objectManager, ILocationNpcRoster roster)
+    private sealed class Placement
     {
-        this.objectManager = objectManager;
-        this.roster = roster;
+        public readonly Guid Id = Guid.NewGuid();
+        public readonly List<LocationCharacter> Entries = new();
+        public readonly List<Agent> Agents = new();
+        public object Owner;
+        public Func<bool> Ongoing;
+        public Hero Near;
+        public Location Location;
+        public float? Deadline;
+        public bool? Approved;
     }
 
-    public IDisposable Capture() => new CaptureScope(this);
-
-    /// <summary>Only capture the placement listener itself, never ambient population or an unrelated add.</summary>
-    private sealed class CaptureScope : IDisposable
+    public LocationMissionCharacters(IObjectManager objects, ILocationNpcAuthorityState authority,
+        ILocationConversationAgentGuard conversations)
     {
-        private readonly LocationMissionCharacters owner;
-        private readonly bool previous;
+        this.objects = objects;
+        this.authority = authority;
+        this.conversations = conversations;
+    }
 
-        public CaptureScope(LocationMissionCharacters owner)
+    private sealed class Scope : IDisposable
+    {
+        private readonly LocationMissionCharacters service;
+        private readonly Placement previous;
+
+        public Scope(LocationMissionCharacters service, Placement placement)
         {
-            this.owner = owner;
-            previous = owner.capturing;
-            owner.capturing = true;
+            this.service = service;
+            previous = service.capturing;
+            service.capturing = placement;
         }
 
-        public void Dispose() => owner.capturing = previous;
+        public void Dispose() => service.capturing = previous;
+    }
+
+    public IDisposable Capture(object owner, Func<bool> ongoing, Hero near = null)
+    {
+        // BeforeMissionOpened can run for an arena too. Only keep this opening's uncollected group.
+        placements.RemoveAll(p => p.Owner == owner && p.Agents.Count == 0);
+        return new Scope(this, new Placement { Owner = owner, Ongoing = ongoing, Near = near });
     }
 
     public bool TryCapture(Location location, LocationCharacter entry)
     {
-        if (!capturing) return false;
-        if (originals.Values.Any(item => item.Entry == entry)) return true;
-
-        // Several characters can have the same template. Keep a different id for each placement.
-        originals.Add(Guid.NewGuid().ToString("N"), (location, entry));
+        if (capturing == null || location == null || entry == null) return false;
+        if (capturing.Location == null)
+        {
+            capturing.Location = location;
+            placements.Add(capturing);
+        }
+        if (location != capturing.Location) return false;
+        capturing.Entries.Add(entry);
         return true;
     }
 
-    public LocationCharacterData[] Collect(Location location)
-    {
-        if (originals.Count == 0 || location == null) return null;
-        if (!objectManager.TryGetIdWithLogging(location, out var locationId)) return null;
+    public bool IsSpawning(LocationCharacter entry) => entry != null && entry == spawning;
 
-        var entries = new List<LocationCharacterData>();
-        foreach (var pair in originals)
-        {
-            if (pair.Value.Location != location) continue;
-            if (LocationCharacterFactory.TryCreateData(objectManager, locationId, pair.Value.Entry, pair.Key, out var data))
-                entries.Add(data);
-            else
-                Logger.Warning("[LocationNpc] Missing character id for {Character}", pair.Value.Entry.Character.StringId);
-        }
-        return entries.ToArray();
+    public bool Ready(object owner) => placements.Any(p => p.Owner == owner &&
+        p.Location == CampaignMission.Current?.Location && p.Agents.Count == p.Entries.Count);
+
+    public void Reply(Guid requestId, bool approved)
+    {
+        var placement = placements.Find(p => p.Id == requestId);
+        if (placement != null) placement.Approved = approved;
     }
 
-    public LocationCharacter Original(string entryId)
-        => entryId != null && originals.TryGetValue(entryId, out var original) ? original.Entry : null;
-
-    public bool WaitingForAgents(Location location)
-        => originals.Values.Any(item => item.Location == location && !LocationCharacterGuardPatches.IsBoundToLiveAgent(item.Entry));
-
-    public void ClearClient() => originals.Clear();
-
-    public void AddOnServer(string instanceId, string controllerId, Location location, LocationCharacterData[] entries)
+    public void Tick(Action<Guid, string[]> request, Action<Agent> register, Action<Agent> remove)
     {
-        var key = (instanceId, controllerId);
-        if (!visits.TryGetValue(key, out var placed))
-            visits.Add(key, placed = new List<(Location, LocationCharacter)>());
-        foreach (var data in entries)
-        {
-            if (placed.Any(item => roster.GetEntryId(item.Entry) == data.EntryId)) continue;
-            if (!objectManager.TryGetObjectWithLogging(data.CharacterId, out CharacterObject character)) continue;
-            if (character.IsHero && (character.HeroObject.IsPlayerHero() ||
-                location._ownerComplex?.GetLocationOfCharacter(character.HeroObject) != null)) continue;
+        if (placements.Count == 0) return;
+        var mission = Mission.Current;
+        var location = CampaignMission.Current?.Location;
+        if (mission == null || location == null) return;
 
-            var entry = LocationCharacterFactory.Create(character, null, null, data.SpawnTag, data.ActionSetCode,
-                data.BehaviorsMethodName, data.CharacterRelation, data.FixedLocation, data.UseCivilianEquipment);
-            roster.Register(entry, data.EntryId);
-            // The normal roster patch broadcasts the add. An already running host spawns it through ChangeLocation.
-            location.AddCharacter(entry);
-            placed.Add((location, entry));
-        }
-    }
-
-    public void RemoveOnServer(string instanceId, string controllerId, bool empty)
-    {
-        foreach (var key in visits.Keys.Where(k => k.Instance == instanceId && (empty || k.Controller == controllerId)).ToArray())
+        for (int i = placements.Count - 1; i >= 0; i--)
         {
-            foreach (var item in visits[key])
+            var group = placements[i];
+            if (!group.Ongoing() || group.Location != location)
             {
-                if (item.Location.GetCharacterList().Contains(item.Entry))
-                    item.Location.RemoveLocationCharacter(item.Entry);
-                roster.Unregister(item.Entry);
+                // Let the native end callback finish using the participants before removing them.
+                if (group.Agents.Count > 0 && mission.GetMissionBehavior<MissionFightHandler>()?.IsThereActiveFight() == true)
+                    continue;
+                Release(group, remove);
+                continue;
             }
-            visits.Remove(key);
+            if (group.Agents.Count != 0) continue;
+            if (group.Deadline == null)
+            {
+                var ids = new string[group.Entries.Count];
+                bool complete = true;
+                for (int j = 0; j < ids.Length; j++)
+                    complete &= objects.TryGetIdWithLogging(group.Entries[j].Character, out ids[j]);
+                group.Deadline = mission.CurrentTime + 15f;
+                if (complete) request(group.Id, ids);
+                else group.Approved = false;
+            }
+
+            if (group.Approved == false || mission.CurrentTime >= group.Deadline.Value)
+            {
+                Logger.Warning("[LocationNpc] Could not place group {Group} in {Location}, retry on re-entry", group.Id, location.StringId);
+                Release(group, remove);
+                continue;
+            }
+            if (group.Approved != true) continue;
+            var anchor = group.Near == null ? null : mission.Agents.FirstOrDefault(a =>
+                a.Character == group.Near.CharacterObject && a.IsActive());
+            if (group.Near != null && anchor == null) continue;
+            try
+            {
+                Spawn(group, anchor, register);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning(ex, "[LocationNpc] Discarding incomplete group {Group}, retry on re-entry", group.Id);
+                Release(group, remove);
+            }
         }
+    }
+
+    private void Spawn(Placement group, Agent anchor, Action<Agent> register)
+    {
+        var mission = Mission.Current;
+        var handler = mission.GetMissionBehavior<MissionAgentHandler>();
+        group.Location._characterList ??= new List<LocationCharacter>();
+        using (authority.SuppressCapture())
+        {
+            foreach (var entry in group.Entries)
+            {
+                // This exact entry belongs only to this mission. Never replace a campaign hero entry.
+                if (entry.Character.IsHero && mission.Agents.Any(a => a.Character == entry.Character && a.IsActive()))
+                    throw new InvalidOperationException("The requested hero is already present");
+                group.Location._characterList.Add(entry);
+                spawning = entry;
+                try
+                {
+                    var agent = handler.SpawnDefaultLocationCharacter(entry);
+                    if (agent == null) throw new InvalidOperationException("No usable spawn point");
+                    group.Agents.Add(agent);
+                    if (anchor != null)
+                        agent.TeleportToPosition(mission.GetRandomPositionAroundPoint(anchor.Position, 1.5f, 4f));
+                }
+                finally
+                {
+                    spawning = null;
+                }
+            }
+        }
+        foreach (var agent in group.Agents) register(agent);
+    }
+
+    private void Release(Placement group, Action<Agent> remove)
+    {
+        placements.Remove(group);
+        foreach (var entry in group.Entries) group.Location._characterList?.Remove(entry);
+        foreach (var agent in group.Agents)
+        {
+            conversations.EndConversationWithAgent(agent);
+            remove(agent);
+            if (agent.IsActive()) agent.FadeOut(false, false);
+        }
+    }
+
+    public void Clear()
+    {
+        // The mission tears down its own agents. Only the location list can outlive the scene.
+        foreach (var group in placements)
+            foreach (var entry in group.Entries) group.Location._characterList?.Remove(entry);
+        placements.Clear();
+        capturing = null;
     }
 }

@@ -34,20 +34,17 @@ public class LocationHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly ILocationNpcRoster roster;
-    private readonly ILocationMissionCharacters missionCharacters;
 
     public LocationHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
-        ILocationNpcRoster roster,
-        ILocationMissionCharacters missionCharacters)
+        ILocationNpcRoster roster)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.roster = roster;
-        this.missionCharacters = missionCharacters;
 
         messageBroker.Subscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
         messageBroker.Subscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
@@ -470,7 +467,7 @@ public class LocationHandler : IHandler
             objectManager.TryGetObjectWithLogging(data.SpecialItemId, out specialItem);
         }
 
-        locationCharacter = missionCharacters.Original(data.EntryId) ?? LocationCharacterFactory.Create(
+        locationCharacter = LocationCharacterFactory.Create(
             character,
             originParty,
             specialItem,

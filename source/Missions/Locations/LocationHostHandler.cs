@@ -3,9 +3,9 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
-using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
@@ -13,10 +13,10 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Settlements.Locations;
-using CampaignMission = TaleWorlds.CampaignSystem.CampaignMission;
+using CharacterObject = TaleWorlds.CampaignSystem.CharacterObject;
 
 namespace Missions.Locations;
 
@@ -46,9 +46,9 @@ internal class LocationHostHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly ILocationMissionCharacters missionCharacters;
     private readonly ILocationHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
-    private readonly ILocationMissionCharacters missionCharacters;
 
     // [Server] Highest host epoch ever issued per location instance (SR-016), retained across assignment
     // removal: clients keep their last assignment when an instance empties (only the server's entry is
@@ -70,15 +70,15 @@ internal class LocationHostHandler : IHandler
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.missionCharacters = missionCharacters;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
-        this.missionCharacters = missionCharacters;
 
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Subscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
-        messageBroker.Subscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
+        messageBroker.Subscribe<NetworkLocationCharacters>(Handle_Characters);
     }
 
     public void Dispose()
@@ -87,7 +87,7 @@ internal class LocationHostHandler : IHandler
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
-        messageBroker.Unsubscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
+        messageBroker.Unsubscribe<NetworkLocationCharacters>(Handle_Characters);
     }
 
     /// <summary>[Client] The location mission FINISHED LOADING (we are mission-ready, SR-010): ask the
@@ -101,12 +101,9 @@ internal class LocationHostHandler : IHandler
         if (string.IsNullOrEmpty(instanceId)) return;
 
         // On a client, SendAll targets the server (its only connected peer).
-        var entries = missionCharacters.Collect(CampaignMission.Current?.Location);
-        network.SendAll(new NetworkRequestLocationHost(instanceId, controllerIdProvider.ControllerId, entries));
+        network.SendAll(new NetworkRequestLocationHost(instanceId, controllerIdProvider.ControllerId));
         Logger.Information("[LocationHost] Mission ready — requested host election for location {InstanceId}", instanceId);
     }
-
-    private void Handle_PlayerLeftLocation(MessagePayload<PlayerLeftLocation> payload) => missionCharacters.ClearClient();
 
     /// <summary>[Server] Elect the host (first MISSION-READY requester wins, SR-010) and append later
     /// ready requesters to the successor line in arrival order; broadcast the assignment. A duplicate/late
@@ -127,30 +124,11 @@ internal class LocationHostHandler : IHandler
             if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(requesterId))
                 return;
 
-            if (!IsRequesterInInstanceSettlement(instanceId, requesterId, out var settlement))
+            if (!IsRequesterInInstanceSettlement(instanceId, requesterId))
             {
                 Logger.Warning("[LocationHost] Ignoring host request for {InstanceId} from '{Requester}' (party not in the settlement)",
                     instanceId, requesterId);
                 return;
-            }
-
-            // Send additions before the initial host's population pass. Later entrants use the same
-            // roster broadcast, which notifies the host's running mission.
-            var entries = payload.What.Characters;
-            if (entries != null && entries.Length > 0 &&
-                playerManager.TryGetCurrentController(requester, out var controllerId) && controllerId == requesterId &&
-                objectManager.TryGetObjectWithLogging(entries[0].LocationId, out Location location) &&
-                LocationInstanceId.TryDerive(objectManager, settlement, location, out var requested) && requested == instanceId)
-            {
-                try
-                {
-                    missionCharacters.AddOnServer(instanceId, requesterId, location, entries);
-                }
-                catch (Exception exception)
-                {
-                    // A failed placement must not leave the entire location waiting for its host.
-                    Logger.Error(exception, "[LocationHost] Could not place arriving characters in {InstanceId}", instanceId);
-                }
             }
 
             if (hostRegistry.TryGet(instanceId, out var existing))
@@ -200,7 +178,6 @@ internal class LocationHostHandler : IHandler
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
 
-            missionCharacters.RemoveOnServer(instanceId, controllerId, isInstanceEmpty);
             // SR-016: no players remain in the mission instance — clear the assignment outright,
             // regardless of whether the departed controller was the recorded host. The epoch watermark
             // survives (issuedEpochs), so a re-entered settlement location elects at a higher epoch.
@@ -310,16 +287,46 @@ internal class LocationHostHandler : IHandler
         }
     }
 
+    private void Handle_Characters(MessagePayload<NetworkLocationCharacters> payload)
+    {
+        var message = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (ModInformation.IsClient)
+            {
+                missionCharacters.Reply(message.RequestId, message.Approved);
+                return;
+            }
+
+            var peer = payload.Who as NetPeer;
+            if (!playerManager.TryGetCurrentController(peer, out var id)) return;
+            bool approved = hostRegistry.TryGet(message.InstanceId, out var assignment) &&
+                (assignment.HostControllerId == id || assignment.SuccessorControllerIds.Contains(id)) &&
+                IsRequesterInInstanceSettlement(message.InstanceId, id) && CanPlace(message.CharacterIds);
+            network.Send(peer, new NetworkLocationCharacters(message.InstanceId, message.RequestId, null, approved));
+        }, context: nameof(Handle_Characters));
+    }
+
+    private bool CanPlace(string[] ids)
+    {
+        if (ids == null || ids.Length == 0) return false;
+        foreach (var id in ids)
+        {
+            if (!objectManager.TryGetObjectWithLogging(id, out CharacterObject character)) return false;
+            if (character.IsHero && (character.HeroObject.IsPlayerHero() || !character.HeroObject.IsAlive)) return false;
+        }
+        return true;
+    }
+
     // True if the requesting controller's player party is currently in the instance's settlement. The
     // server never opens location missions, so settlement membership (server-authoritative campaign
     // state) is the validation — the location analog of the battle election's party-in-map-event check.
-    private bool IsRequesterInInstanceSettlement(string instanceId, string requesterId, out Settlement settlement)
+    private bool IsRequesterInInstanceSettlement(string instanceId, string requesterId)
     {
-        settlement = null;
         if (!LocationInstanceId.TryGetSettlementId(instanceId, out var settlementId))
             return false;
 
-        if (!objectManager.TryGetObjectWithLogging(settlementId, out settlement))
+        if (!objectManager.TryGetObjectWithLogging<Settlement>(settlementId, out var settlement))
             return false;
 
         foreach (var player in playerManager.Players)

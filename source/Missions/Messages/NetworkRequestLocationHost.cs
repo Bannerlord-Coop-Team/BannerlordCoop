@@ -1,5 +1,4 @@
-﻿using Coop.Api.Messaging;
-using GameInterface.Services.Locations.Messages;
+using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace Missions.Messages;
@@ -19,13 +18,9 @@ public readonly struct NetworkRequestLocationHost : IEvent
     [ProtoMember(2)]
     public readonly string ControllerId;
 
-    [ProtoMember(3)]
-    public readonly LocationCharacterData[] Characters;
-
-    public NetworkRequestLocationHost(string instanceId, string controllerId, LocationCharacterData[] characters = null)
+    public NetworkRequestLocationHost(string instanceId, string controllerId)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
-        Characters = characters;
     }
 }
