@@ -16,6 +16,7 @@ public static class CoopTroopSupplierRegistry
     private static readonly object Gate = new object();
     private static readonly Dictionary<string, CoopTroopSupplier> Suppliers = new Dictionary<string, CoopTroopSupplier>();
     private static readonly Dictionary<string, NetworkBattleTroopReserve> Pending = new();
+    private static readonly Dictionary<string, Dictionary<string, (NetworkBattleReturn Message, bool Own)>> PendingReturns = new();
 
     private static string Key(string mapEventId, BattleSideEnum side) => mapEventId + "|" + (int)side;
 
@@ -33,6 +34,32 @@ public static class CoopTroopSupplierRegistry
                     buffered.BattleSize, buffered.AllocationRevision);
                 Pending.Remove(key);
             }
+            if (PendingReturns.TryGetValue(key, out var returns))
+            {
+                foreach (var wait in returns.Values)
+                    supplier.ApplyReturn(wait.Message, wait.Own);
+                PendingReturns.Remove(key);
+            }
+        }
+    }
+
+    internal static void ApplyReturn(NetworkBattleReturn message, bool ownReturn)
+    {
+        lock (Gate)
+        {
+            var key = Key(message.MapEventId, message.Side);
+            if (Suppliers.TryGetValue(key, out var supplier))
+            {
+                supplier.ApplyReturn(message, ownReturn);
+                return;
+            }
+
+            if (!PendingReturns.TryGetValue(key, out var returns))
+                PendingReturns[key] = returns = new();
+            if (message.Parties?.Length > 0)
+                returns[message.ControllerId] = (message, ownReturn);
+            else
+                returns.Remove(message.ControllerId);
         }
     }
 
@@ -90,6 +117,8 @@ public static class CoopTroopSupplierRegistry
                 if (key.StartsWith(prefix)) Suppliers.Remove(key);
             foreach (var key in new List<string>(Pending.Keys))
                 if (key.StartsWith(prefix)) Pending.Remove(key);
+            foreach (var key in new List<string>(PendingReturns.Keys))
+                if (key.StartsWith(prefix)) PendingReturns.Remove(key);
         }
     }
 

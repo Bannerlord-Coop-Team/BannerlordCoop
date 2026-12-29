@@ -52,6 +52,10 @@ public class SupplyProgressReporter : ISupplyProgressReporter
         bool changed = false;
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
         {
+            if (session.IsLocalHost)
+                foreach (var completed in supplier.TakeCompletedReturns())
+                    relayNetwork.SendAll(completed);
+
             foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
                 entries.Add(new SupplyProgressEntry(partyId, committed));

@@ -91,6 +91,9 @@ internal class BattleHostHandler : IHandler
         // Folds into one participant status with the sets above in #2181.
         public readonly HashSet<string> WithdrawnControllers = new HashSet<string>();
         public readonly HashSet<string> HostGrantedParties = new HashSet<string>();
+        // HostGrantedParties also includes earlier grants for health reports. Only the last grant can shrink.
+        public readonly Dictionary<string, BattleSideEnum> HostPartySides = new();
+        public readonly List<NetworkBattleReturn> ReturningTroops = new();
         public readonly List<PendingReturn> PendingReturns = new List<PendingReturn>();
         public readonly Dictionary<string, PartyHealthReports> HealthReports = new();
         public readonly List<PendingHealthWithdrawal> HealthWithdrawals = new();
@@ -275,6 +278,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Subscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Subscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
+        messageBroker.Subscribe<NetworkBattleReturn>(Handle_NetworkBattleReturn);
         messageBroker.Subscribe<NetworkBattleTroopHealth>(Handle_NetworkBattleTroopHealth);
         messageBroker.Subscribe<MapEventInvolvedPartiesAdded>(Handle_MapEventInvolvedPartiesAdded);
         messageBroker.Subscribe<BattleResolvedStateRecorded>(Handle_BattleResolvedStateRecorded);
@@ -293,6 +297,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Unsubscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Unsubscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
+        messageBroker.Unsubscribe<NetworkBattleReturn>(Handle_NetworkBattleReturn);
         messageBroker.Unsubscribe<NetworkBattleTroopHealth>(Handle_NetworkBattleTroopHealth);
         messageBroker.Unsubscribe<MapEventInvolvedPartiesAdded>(Handle_MapEventInvolvedPartiesAdded);
         messageBroker.Unsubscribe<BattleResolvedStateRecorded>(Handle_BattleResolvedStateRecorded);
@@ -841,6 +846,14 @@ internal class BattleHostHandler : IHandler
     private void SendSideReserves(NetPeer receiver, string mapEventId, List<SideReserve> reserves, PendingReturn pending = null)
     {
         if (receiver == null) return;
+        if (battleRuntimeStates.TryGetValue(mapEventId, out var state) && ReferenceEquals(state.HostEndpoint?.Peer, receiver))
+        {
+            state.HostPartySides.Clear();
+            foreach (var side in reserves)
+                foreach (var party in side.Parties)
+                    state.HostPartySides[party.PartyId] = side.Side;
+        }
+
         long allocationRevision = ++reserveSnapshotRevision;
         int battleSize = battleSizeProvider.GetBattleSize();
         foreach (var sideReserve in reserves)
@@ -968,6 +981,16 @@ internal class BattleHostHandler : IHandler
         };
         runtimeState.PendingReturns.Add(pending);
 
+        // Queue the wait ahead of both the shrink and any promotion, even if the host never acks.
+        if (mapEvent.IsFieldBattle)
+        {
+            var deadline = CoopTroopSupplier.ReturnDeadlineUtc();
+            var retained = new HashSet<string>(refresh.SelectMany(side => side.Parties).Select(party => party.PartyId));
+            var dropped = runtimeState.HostPartySides.Where(party => !retained.Contains(party.Key));
+            foreach (var side in dropped.GroupBy(party => party.Value))
+                SendReturningTroops(runtimeState, mapEventId, requesterId, side.Key, deadline.Ticks,
+                    side.Select(party => party.Key));
+        }
         SendSideReserves(host.Peer, mapEventId, refresh, pending);
         Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned; the return grant awaits {Acks} flush ack(s)",
             host.ControllerId, mapEventId, requesterId, refresh.Count);
@@ -1100,6 +1123,12 @@ internal class BattleHostHandler : IHandler
                 pending.ReturnerControllerId, pending.MapEventId);
             return;
         }
+
+        // The host can have fielded more than its last periodic report. Trim those seeds before the grant.
+        if (battleRuntimeStates.TryGetValue(pending.MapEventId, out var state))
+            foreach (var wait in state.ReturningTroops.Where(w => w.ControllerId == pending.ReturnerControllerId).ToArray())
+                SendReturningTroops(state, wait.MapEventId, wait.ControllerId, wait.Side, wait.DeadlineUtcTicks,
+                    wait.Parties.Select(party => party.PartyId));
 
         SendOwnedReserves(pending.MapEventId, mapEvent, pending.ReturnerPeer, pending.ReturnerControllerId, pending.IncludeEmptySides);
         Logger.Information("[BattleHost] Served {Controller}'s deferred return grant for {MapEventId} ({Reason})",
@@ -1463,11 +1492,58 @@ internal class BattleHostHandler : IHandler
         return true;
     }
 
+    private void SendReturningTroops(BattleRuntimeState state, string mapEventId, string controllerId,
+        BattleSideEnum side, long deadline, IEnumerable<string> partyIds)
+    {
+        var parties = partyIds.Select(id => new ReturningParty(id,
+                ledger.GetRemaining(mapEventId, id).Select(entry => entry.Seed).ToArray()))
+            .Where(party => party.Seeds.Length > 0).ToArray();
+        var previous = state.ReturningTroops.Find(w => w.ControllerId == controllerId && w.Side == side);
+        if (previous == null && parties.Length == 0) return;
+        // A flush can only advance the pointers of these same parties.
+        if (previous != null && previous.DeadlineUtcTicks == deadline
+            && previous.Parties.Sum(p => p.Seeds.Length) == parties.Sum(p => p.Seeds.Length)) return;
+
+        PublishReturn(state, new NetworkBattleReturn(mapEventId, controllerId, side, deadline, parties));
+    }
+
+    private void PublishReturn(BattleRuntimeState state, NetworkBattleReturn message)
+    {
+        state.ReturningTroops.RemoveAll(w => w.ControllerId == message.ControllerId && w.Side == message.Side);
+        if (message.Parties?.Length > 0) state.ReturningTroops.Add(message);
+        foreach (var member in state.PresentControllers)
+            if (playerManager.TryGetPeer(member, out var peer))
+                network.Send(peer, message);
+    }
+
+    private void Handle_NetworkBattleReturn(MessagePayload<NetworkBattleReturn> payload)
+    {
+        var message = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (ModInformation.IsClient)
+            {
+                CoopTroopSupplierRegistry.ApplyReturn(message, controllerIdProvider.ControllerId == message.ControllerId);
+                return;
+            }
+
+            if (message.Parties?.Length > 0 || payload.Who is not NetPeer peer
+                || !hostRegistry.TryGet(message.MapEventId, out var assignment)
+                || !playerManager.TryGetPeer(assignment.HostControllerId, out var host) || !ReferenceEquals(host, peer)
+                || !battleRuntimeStates.TryGetValue(message.MapEventId, out var state)
+                || !state.ReturningTroops.Any(w => w.ControllerId == message.ControllerId && w.Side == message.Side
+                    && w.DeadlineUtcTicks == message.DeadlineUtcTicks)) return;
+            PublishReturn(state, message);
+        }, context: nameof(Handle_NetworkBattleReturn));
+    }
+
     // A controller entering the battle is present again, which also ends an earlier withdrawal.
     private void MarkPresent(string mapEventId, string controllerId)
     {
         var runtimeState = GetOrCreateRuntimeState(mapEventId);
-        runtimeState.PresentControllers.Add(controllerId);
+        if (runtimeState.PresentControllers.Add(controllerId) && playerManager.TryGetPeer(controllerId, out var peer))
+            foreach (var wait in runtimeState.ReturningTroops)
+                if (wait.DeadlineUtcTicks > DateTime.UtcNow.Ticks) network.Send(peer, wait);
         runtimeState.WithdrawnControllers.Remove(controllerId);
         runtimeState.DepartedControllers.Remove(controllerId);
     }
@@ -1490,6 +1566,8 @@ internal class BattleHostHandler : IHandler
     {
         if (!battleRuntimeStates.TryGetValue(mapEventId, out var runtimeState)) return;
         runtimeState.PresentControllers.Remove(controllerId);
+        foreach (var wait in runtimeState.ReturningTroops.Where(w => w.ControllerId == controllerId).ToArray())
+            PublishReturn(runtimeState, new NetworkBattleReturn(mapEventId, controllerId, wait.Side, 0));
         runtimeState.DeferredHealthGrants.Remove(controllerId);
         runtimeState.DepartedControllers.Add(controllerId);
     }

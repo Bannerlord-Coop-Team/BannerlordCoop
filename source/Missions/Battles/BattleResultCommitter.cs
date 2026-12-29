@@ -1,8 +1,10 @@
 ﻿using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
 using Serilog;
+using System;
 using TaleWorlds.Core;
 
 namespace Missions.Battles;
@@ -40,6 +42,7 @@ public class BattleResultCommitter : IBattleResultCommitter
     private readonly IBattleSession session;
     private readonly IMessageBroker messageBroker;
     private BattleState resolvedState;
+    private bool resolvedLocally;
     private BattleState reportedState;
     private int reportedEpoch;
 
@@ -69,16 +72,20 @@ public class BattleResultCommitter : IBattleResultCommitter
             return;
         }
 
-        AcceptResolvedState(result.BattleState);
+        RememberResult(result.BattleState, local: true);
         ReportAcceptedResult();
     }
 
-    public void AcceptResolvedState(BattleState battleState)
+    public void AcceptResolvedState(BattleState battleState) => RememberResult(battleState, local: false);
+
+    private void RememberResult(BattleState battleState, bool local)
     {
         if (!IsSupportedResultState(battleState)) return;
 
         lock (resolvedStateGate)
         {
+            if (local && !resolvedLocally && resolvedState == battleState) return;
+            resolvedLocally = local;
             resolvedState = battleState;
         }
     }
@@ -125,6 +132,13 @@ public class BattleResultCommitter : IBattleResultCommitter
     {
         lock (resolvedStateGate)
         {
+            // A local verdict can precede the return notice. Don't promote it to a host result or replay it to a joiner.
+            if (resolvedLocally && resolvedState is BattleState.AttackerVictory or BattleState.DefenderVictory)
+            {
+                var losingSide = resolvedState == BattleState.AttackerVictory ? BattleSideEnum.Defender : BattleSideEnum.Attacker;
+                if (CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, losingSide)?.HasPendingReturn(DateTime.UtcNow) == true)
+                    resolvedState = BattleState.None;
+            }
             battleState = resolvedState;
         }
 

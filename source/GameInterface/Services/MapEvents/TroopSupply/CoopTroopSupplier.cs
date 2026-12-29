@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -146,13 +147,18 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// <summary>Troops handed back in one refresh. More than one player can reclaim parties in it.</summary>
     private sealed class ReturningReserve
     {
-        // A failed load may send no leave. Allow the server's two-minute join window plus deployment.
-        public readonly DateTime Deadline = DateTime.UtcNow.AddMinutes(2)
-            .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
+        public DateTime Deadline;
+        public bool OwnReturn;
+        public bool CompletionReported;
         public readonly HashSet<(string PartyId, int Seed)> Waiting = new();
         public readonly HashSet<(string PartyId, int Seed)> Buffered = new();
         public bool HasFielded;
+        public bool IsWaiting => Buffered.Count != 0 || (!HasFielded && Waiting.Count != 0);
     }
+
+    // A failed load may send no leave. Allow the server's two-minute join window plus deployment.
+    internal static DateTime ReturnDeadlineUtc() => DateTime.UtcNow.AddMinutes(2)
+        .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
 
     private readonly object gate = new object();
     private readonly List<PartyState> parties = new List<PartyState>();
@@ -281,6 +287,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             // A second disconnect while loading can hand the party back before we get a mission departure.
             foreach (var pending in returns.Values)
             {
+                if (pending.OwnReturn) continue;
                 pending.Waiting.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
                 pending.Buffered.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
             }
@@ -296,7 +303,13 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 for (int i = committed; i < prior.Entries.Length; i++)
                     returning.Waiting.Add((prior.PartyId, prior.Entries[i].Seed));
             }
-            if (returning != null) returns[returnerControllerId] = returning;
+            if (returning != null)
+            {
+                returns.TryGetValue(returnerControllerId, out var announced);
+                returning.Deadline = announced?.Deadline ?? ReturnDeadlineUtc();
+                returning.CompletionReported = announced == null;
+                returns[returnerControllerId] = returning;
+            }
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
@@ -306,13 +319,63 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         return dropped;
     }
 
+    internal void ApplyReturn(NetworkBattleReturn message, bool ownReturn)
+    {
+        lock (gate)
+        {
+            var controllerId = message.ControllerId;
+            if (message.DeadlineUtcTicks == 0)
+            {
+                returns.Remove(controllerId);
+                return;
+            }
+
+            if (message.Parties == null || message.Parties.Length == 0)
+            {
+                // A puppet can still be waiting on this client's render cap after the host fields it.
+                if (returns.TryGetValue(controllerId, out var completed))
+                {
+                    completed.HasFielded = true;
+                    completed.CompletionReported = true;
+                }
+                return;
+            }
+
+            var pending = new ReturningReserve
+            {
+                Deadline = new DateTime(message.DeadlineUtcTicks, DateTimeKind.Utc),
+                OwnReturn = ownReturn,
+            };
+            foreach (var party in message.Parties)
+                foreach (var seed in party.Seeds ?? Array.Empty<int>())
+                    pending.Waiting.Add((party.PartyId, seed));
+            returns[controllerId] = pending;
+        }
+    }
+
+    internal IReadOnlyList<NetworkBattleReturn> TakeCompletedReturns()
+    {
+        List<NetworkBattleReturn> completed = null;
+        lock (gate)
+        {
+            foreach (var pair in returns)
+            {
+                var pending = pair.Value;
+                if (pending.CompletionReported || pending.IsWaiting) continue;
+                pending.CompletionReported = true;
+                completed ??= new();
+                completed.Add(new NetworkBattleReturn(MapEventId, pair.Key, Side, pending.Deadline.Ticks));
+            }
+        }
+        return completed == null ? Array.Empty<NetworkBattleReturn>() : completed;
+    }
+
     internal bool HasPendingReturn(DateTime now)
     {
         lock (gate)
         {
             foreach (var pending in returns.Values)
-                if (now < pending.Deadline && (pending.Buffered.Count != 0
-                    || (!pending.HasFielded && pending.Waiting.Count != 0))) return true;
+                if (now < pending.Deadline && pending.IsWaiting) return true;
             return false;
         }
     }

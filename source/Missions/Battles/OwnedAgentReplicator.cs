@@ -161,11 +161,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
         var records = pendingSpawns.ConvertAll(pending => AtCurrentPosition(pending.Agent, pending.Record));
         pendingSpawns.Clear();
-        IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
-        foreach (NetworkSpawnBattleAgents batch in batches)
-            network.SendAll(batch);
-
-        LogBatchSend("Broadcast", records.Count, batches, null);
+        BroadcastSpawns(records, SpawnBatchPurpose.Initial);
     }
 
     // The record at its agent's current spot, since native can move a spawn before the batch goes out (an AI crew is
@@ -183,13 +179,21 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
         var records = BuildOwnedAgentRecords(ownPartyOnly: true);
         if (records.Count == 0) return;
+        BroadcastSpawns(records, SpawnBatchPurpose.Deployment);
+    }
 
-        IReadOnlyList<NetworkSpawnBattleAgents> batches =
-            spawnBatchCodec.Encode(records, SpawnBatchPurpose.Deployment);
+    private void BroadcastSpawns(List<BattleAgentSpawnData> records, SpawnBatchPurpose purpose)
+    {
+        var batches = spawnBatchCodec.Encode(records, purpose);
         foreach (NetworkSpawnBattleAgents batch in batches)
             network.SendAll(batch);
 
-        LogBatchSend("Committed deployment", records.Count, batches, null);
+        // A returning player can become host while deploying. Withheld agents only count on reveal.
+        foreach (var data in records)
+            CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, data.Side)?.ObserveReturningTroop(
+                data.MapEventPartyId, data.TroopSeed, fielded: true);
+
+        LogBatchSend(purpose == SpawnBatchPurpose.Initial ? "Broadcast" : "Committed deployment", records.Count, batches, null);
     }
 
     public void BroadcastAuthorityRefresh(IReadOnlyCollection<Guid> changedAgentIds)

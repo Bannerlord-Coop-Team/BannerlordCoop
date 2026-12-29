@@ -655,6 +655,84 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         return (mapEventId, returnerMepId, hostDefenderSupplier);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PromotionDuringReturn_KeepsTheOriginalWaitAndDoesNotReplayLocalVictory(bool successorJoinsLate)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "returner", "successor");
+        var clients = Clients.ToArray();
+        var successor = clients[2];
+        Server.Call(() =>
+        {
+            var players = Server.Resolve<IPlayerManager>();
+            players.BindRegisteredPeer("host", clients[0].NetPeer);
+            players.BindRegisteredPeer("returner", clients[1].NetPeer);
+            players.BindRegisteredPeer("successor", successor.NetPeer);
+        });
+
+        try
+        {
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
+            EnterBattle(clients[0], mapEventId);
+            EnterBattle(clients[1], mapEventId);
+            if (!successorJoinsLate) EnterBattle(successor, mapEventId);
+            DepartBattle("returner", mapEventId);
+            EnterBattle(clients[1], mapEventId, missionReady: false);
+            var original = Assert.Single(clients[0].InternalMessages.GetMessages<NetworkBattleReturn>());
+            if (successorJoinsLate) EnterBattle(successor, mapEventId);
+            var wait = Assert.Single(successor.InternalMessages.GetMessages<NetworkBattleReturn>());
+            Assert.Equal(original.DeadlineUtcTicks, wait.DeadlineUtcTicks);
+            Assert.Equal(BattleSideEnum.Defender, wait.Side);
+            var party = Assert.Single(wait.Parties);
+            Assert.Equal(GetMapEventPartyId(mapEventId, partyIds[1]), party.PartyId);
+
+            // The registry is shared in process. Replay only the successor's notice before its supplier registers.
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+            var supplier = new CoopTroopSupplier(mapEventId, wait.Side, null, new BattleAgentBudget());
+            CoopBattleController? controller = null;
+            successor.Call(() =>
+            {
+                var mission = CreateConnectedMission(fixture, successor, mapEventId);
+                controller = successor.Resolve<CoopBattleController>();
+                controller.Mission = mission.Shell;
+                controller.Session.TryBegin(mapEventId);
+                controller.Deployment.OnLocalDeploymentFinished();
+                var logic = new BattleResultReadyLogic(controller.ResultCommitter, controller.SiegeEngineStateReporter,
+                    successor.Resolve<IMessageBroker>(), controller.Session, controller.Deployment, successor.Resolve<INetwork>());
+                mission.Shell.AddMissionBehavior(logic);
+                // The local end check won the race with the server's notice.
+                logic.OnMissionResultReady(new MissionResult(BattleState.AttackerVictory, true, false, false));
+                Assert.True(controller.ResultCommitter.TryGetResolvedState(out _));
+            });
+            successor.SimulateMessage(Server.NetPeer, wait);
+            Assert.NotNull(controller);
+            CoopTroopSupplierRegistry.Register(supplier);
+            Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+            Assert.False(supplier.HasPendingReturn(new DateTime(original.DeadlineUtcTicks, DateTimeKind.Utc)));
+
+            DepartBattle("host", mapEventId);
+            AssertHost(successor, mapEventId, "successor");
+            Assert.Single(successor.InternalMessages.GetMessages<BattleHostAuthorityAcquired>());
+            Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+            var report = Assert.Single(successor.NetworkSentMessages.GetMessages<NetworkBattleResultReady>());
+            Assert.Equal(1, report.HostEpoch);
+
+            supplier.ObserveReturningTroop(party.PartyId, party.Seeds[0], fielded: true);
+            Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
+            Assert.False(controller.ResultCommitter.TryGetResolvedState(out _));
+            successor.Call(() => new SupplyProgressReporter(successor.Resolve<INetwork>(), controller.Session).Tick(1f));
+            var end = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkBattleReturn>(),
+                message => message.Parties == null || message.Parties.Length == 0);
+            Assert.Equal(original.DeadlineUtcTicks, end.DeadlineUtcTicks);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        }
+    }
+
     [Fact]
     public void LastDefenderFallsDuringReturn_DeploymentAloneDoesNotEndTheWait()
     {

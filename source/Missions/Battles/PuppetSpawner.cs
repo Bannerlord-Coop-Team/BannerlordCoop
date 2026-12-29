@@ -1083,7 +1083,7 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         // A retry still waiting for a slot hasn't changed state. A death can finish a retry without fielding.
-        if ((buffered && !purpose.HasValue) || !session.IsLocalHost) return;
+        if (buffered && !purpose.HasValue) return;
         CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, data.Side)?.ObserveReturningTroop(
             data.MapEventPartyId, data.TroopSeed,
             fielded: !buffered && coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _), buffered: buffered);
