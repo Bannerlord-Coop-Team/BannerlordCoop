@@ -266,6 +266,10 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             .Append(AccessTools.Method(typeof(DefaultBattleRewardModel), nameof(DefaultBattleRewardModel.CanTroopBeTakenPrisoner)))
             .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
 
+        // Capturing the last besieger clears the camp on the next tick, after the result commit.
+        Server.Call(() => Server.PumpGameThread(), MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.OnPartyLeftSiegeInternal))));
+
         var close = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>());
         Assert.Equal(battleId, close.MapEventId);
         Assert.Contains(reliefId, close.PartyIds);
@@ -273,7 +277,12 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         foreach (var client in Clients)
         {
             Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battleId!, out _));
-            client.Call(() => Assert.Null(MobileParty.MainParty.MapEvent));
+            client.Call(() =>
+            {
+                Assert.Null(MobileParty.MainParty.MapEvent);
+                if (result == BattleState.AttackerVictory)
+                    Assert.Null(client.GetRegisteredObject<MobileParty>(leaderId).BesiegerCamp);
+            });
             if (result == BattleState.None)
             {
                 Assert.True(exits.CountFor(client) > 0);
