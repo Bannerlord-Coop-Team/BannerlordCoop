@@ -40,25 +40,6 @@ internal class MapEventSidePatches
             typeof(MapEventSidePatches),
             nameof(AddIntercept));
 
-    [ThreadStatic]
-    private static PartyBase scriptedJoiner;
-
-    // A quest can bring a specific party with a joining player even after the AI reinforcement window closes.
-    // Keep the native setter and all membership broadcasts live for that party.
-    internal static void JoinWithPlayer(PartyBase party, MapEventSide side)
-    {
-        var previous = scriptedJoiner;
-        try
-        {
-            scriptedJoiner = party;
-            party.MapEventSide = side;
-        }
-        finally
-        {
-            scriptedJoiner = previous;
-        }
-    }
-
     // Route player joins through the server so every client receives the same MapEventParty.
     [HarmonyPatch(nameof(MapEventSide.AddPartyInternal))]
     [HarmonyPrefix]
@@ -74,9 +55,10 @@ internal class MapEventSidePatches
 
             // Walk-in joins set MapEventSide without asking CanPartyJoinBattle
             var mobileParty = party?.MobileParty;
-            if (party != scriptedJoiner && mobileParty != null && !mobileParty.IsPlayerParty() &&
+            if (mobileParty != null && !mobileParty.IsPlayerParty() &&
                 mobileParty.AttachedTo?.MapEventSide != __instance &&
-                InteractionPatches.IsClosedToAiJoins(__instance.MapEvent))
+                InteractionPatches.IsClosedToAiJoins(__instance.MapEvent) &&
+                !(ContainerProvider.TryResolve<IScriptedPartyJoinScope>(out var joins) && joins.IsJoining(party)))
             {
                 RaidAiInterventionSuppression.BlockJoin(__instance, party);
                 return false;

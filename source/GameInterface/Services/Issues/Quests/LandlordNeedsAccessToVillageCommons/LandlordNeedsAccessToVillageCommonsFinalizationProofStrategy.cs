@@ -28,8 +28,9 @@ internal class LandlordNeedsAccessToVillageCommonsFinalizationProofStrategy : IF
         if (!(quest is Quest escort)) return false;
         var rival = escort._rivalMobileParty;
         var owner = Hero.MainHero.PartyBelongedTo;
-        if (!escort.IsOngoing || owner == null || rival?.IsActive != true || escort._herdersMobileParty?.IsActive != true ||
-            rival.MapEvent != null || owner.MapEvent != null)
+        var arePartiesActive = rival?.IsActive == true && escort._herdersMobileParty?.IsActive == true;
+        var isFighting = rival?.MapEvent != null || owner.MapEvent != null;
+        if (!escort.IsOngoing || !arePartiesActive || isFighting)
         {
             Logger.Warning("Skipping late pasture conversation for {QuestId}", escort.StringId);
             return true;

@@ -195,6 +195,7 @@ internal abstract class TestComponentBase
         RegisterMock<IClientDeferredForceTransferScreenTracker>(builder);
         RegisterMock<IIssueOwnershipRegistry>(builder);
         RegisterMock<IQuestFeatureFlag>(builder);
+        RegisterMock<IQuestPartyCleanup>(builder);
         RegisterMock<IEducationCampaignBehaviorInterface>(builder);
         RegisterMock<IServerOptionsProvider>(builder);
         // The real RelayDropLog (ServerModule) starts a summary poller per container.

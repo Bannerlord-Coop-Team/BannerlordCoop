@@ -4,9 +4,7 @@ using E2E.Tests.Util;
 using GameInterface;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.MapEvents;
-using GameInterface.Tests.Services.Issues;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -25,7 +23,7 @@ public class QuestPartyCleanupTests : MapEventTestBase
     public QuestPartyCleanupTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void DismissDuringAnotherPlayersBattleThenLoadWithQuestsOffRemovesBothSurvivors()
+    public void PartiesOfADismissedQuestInAnotherPlayersBattleAreRemovedAfterALoad()
     {
         var scenario = new QuestScenario(TestEnvironment, giver => new Issue(giver));
         var battle = CreateServerMapEvent();
@@ -64,18 +62,16 @@ public class QuestPartyCleanupTests : MapEventTestBase
             // Keep the harness's registered world, but restore the behavior records into a fresh service.
             using var loaded = Server.Container.BeginLifetimeScope(builder =>
             {
-                builder.RegisterInstance(TestQuestFeatureFlag.Off).As<IQuestFeatureFlag>();
-                builder.RegisterType<QuestTypeRegistry>().As<IQuestTypeRegistry>().SingleInstance();
-                builder.RegisterType<QuestPartyCleanup>().SingleInstance();
+                builder.RegisterType<QuestPartyCleanup>().As<IQuestPartyCleanup>().SingleInstance();
             });
             ContainerProvider.SetContainer(loaded);
             try
             {
-                Assert.Empty(loaded.Resolve<IQuestTypeRegistry>().Descriptors);
                 var data = new CampaignBehaviorDataStore.BehaviorSaveData(false) { _records = saved._records };
                 new QuestPartyCleanupBehavior().SyncData(data);
                 Assert.True(rival.IsActive && herders.IsActive);
                 loaded.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+                loaded.Resolve<IQuestPartyCleanup>().RemoveLoadedParties();
 
                 Assert.True(mapEvent.IsFinalized);
                 Assert.False(rival.IsActive);

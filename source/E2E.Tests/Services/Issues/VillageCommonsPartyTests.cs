@@ -35,7 +35,7 @@ public class VillageCommonsPartyTests
             Assert.True(server.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
                 scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
             mirror._herdersMobileParty = server.GetRegisteredObject<MobileParty>(herdersId);
-            server.Resolve<IVillageCommonsParties>().Send(mirror);
+            server.Resolve<IVillageCommonsParties>().TrackAndSend(mirror);
         });
         owner.Call(() =>
         {
@@ -49,7 +49,7 @@ public class VillageCommonsPartyTests
         server.Call(() =>
         {
             mirror._rivalMobileParty = server.GetRegisteredObject<MobileParty>(rivalId);
-            server.Resolve<IVillageCommonsParties>().Send(mirror);
+            server.Resolve<IVillageCommonsParties>().TrackAndSend(mirror);
         });
         owner.Call(() =>
         {
