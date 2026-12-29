@@ -8,8 +8,10 @@ namespace GameInterface.Services.MapEvents.Participation;
 /// <inheritdoc cref="IRetreatedMapEventPartyTracker"/>
 internal sealed class RetreatedMapEventPartyTracker : IRetreatedMapEventPartyTracker
 {
+    private enum PartyState { Withdrawn, FieldedByHost }
+
     private readonly object gate = new();
-    private readonly Dictionary<MapEvent, HashSet<PartyBase>> retreatedParties = new(ReferenceComparer<MapEvent>.Instance);
+    private readonly Dictionary<MapEvent, Dictionary<PartyBase, PartyState>> retreatedParties = new(ReferenceComparer<MapEvent>.Instance);
 
     public void MarkRetreated(MapEvent mapEvent, PartyBase party)
     {
@@ -19,11 +21,22 @@ internal sealed class RetreatedMapEventPartyTracker : IRetreatedMapEventPartyTra
         {
             if (!retreatedParties.TryGetValue(mapEvent, out var parties))
             {
-                parties = new HashSet<PartyBase>(ReferenceComparer<PartyBase>.Instance);
+                parties = new Dictionary<PartyBase, PartyState>(ReferenceComparer<PartyBase>.Instance);
                 retreatedParties.Add(mapEvent, parties);
             }
 
-            parties.Add(party);
+            parties[party] = PartyState.Withdrawn;
+        }
+    }
+
+    public void MarkFieldedByHost(MapEvent mapEvent, PartyBase party)
+    {
+        if (mapEvent == null || party == null) return;
+
+        lock (gate)
+        {
+            if (retreatedParties.TryGetValue(mapEvent, out var parties) && parties.ContainsKey(party))
+                parties[party] = PartyState.FieldedByHost;
         }
     }
 
@@ -44,7 +57,16 @@ internal sealed class RetreatedMapEventPartyTracker : IRetreatedMapEventPartyTra
     {
         if (mapEvent == null || party == null) return false;
 
-        lock (gate) return retreatedParties.TryGetValue(mapEvent, out var parties) && parties.Contains(party);
+        lock (gate)
+            return retreatedParties.TryGetValue(mapEvent, out var parties) &&
+                parties.TryGetValue(party, out var state) && state == PartyState.Withdrawn;
+    }
+
+    public bool RequiresExplicitEntry(MapEvent mapEvent, PartyBase party)
+    {
+        if (mapEvent == null || party == null) return false;
+
+        lock (gate) return retreatedParties.TryGetValue(mapEvent, out var parties) && parties.ContainsKey(party);
     }
 
     public void Clear(MapEvent mapEvent)

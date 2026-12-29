@@ -839,7 +839,12 @@ internal class BattleHostHandler : IHandler
                 continue;
             if (isHost)
                 foreach (var party in sideReserve.Parties)
+                {
                     GetOrCreateRuntimeState(mapEventId).HostGrantedParties.Add(party.PartyId);
+                    if (absent?.Count > 0 && !party.IsReceiverPlayerParty && party.Entries.Length > 0 &&
+                        objectManager.TryGetObject<MapEventParty>(party.PartyId, out var eventParty))
+                        retreatedPartyTracker.MarkFieldedByHost(mapEvent, eventParty.Party);
+                }
             sides.Add(sideReserve);
         }
         return sides;
@@ -1451,7 +1456,7 @@ internal class BattleHostHandler : IHandler
             foreach (var player in playerManager.Players)
             {
                 if (objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
-                    retreatedPartyTracker.IsRetreated(mapEvent, party.Party))
+                    retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
                     runtimeState.AbsentControllers.Add(player.ControllerId);
             }
         }

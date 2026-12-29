@@ -7,8 +7,13 @@ namespace GameInterface.Services.MapEvents.Participation;
 public interface IRetreatedMapEventPartyTracker
 {
     void MarkRetreated(MapEvent mapEvent, PartyBase party);
-    /// <summary>Clears the mark when the party fights again, by re-entering the mission or starting a simulation.</summary>
+    /// <summary>Counts the party in battle results without bringing its player back into the mission.</summary>
+    void MarkFieldedByHost(MapEvent mapEvent, PartyBase party);
+    /// <summary>Clears the withdrawal when the player enters the mission or starts a simulation.</summary>
     void MarkReentered(MapEvent mapEvent, PartyBase party);
+    /// <summary>Whether the party is still out of the fight.</summary>
     bool IsRetreated(MapEvent mapEvent, PartyBase party);
+    /// <summary>Whether the player must ask to return, even if the host now fields the party.</summary>
+    bool RequiresExplicitEntry(MapEvent mapEvent, PartyBase party);
     void Clear(MapEvent mapEvent);
 }

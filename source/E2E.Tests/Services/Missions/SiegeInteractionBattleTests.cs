@@ -345,9 +345,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartAttackMission>());
     }
 
-    [Fact]
-    [Trait("Requirement", "BR-054")]
-    public void SiegeReassault_OnlyReadmitsTheRetreatedPlayerWhoRequestsEntry()
+    private InteractionContext RetreatBothPlayersFromSiege()
     {
         const string engineTypeId = "reassault_catapult";
         var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: false);
@@ -366,6 +364,16 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Server.SimulateMessage(attacker.NetPeer, new NetworkBattleRetreated(battle.MapEventId));
         Server.SimulateMessage(attacker.NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
 
+        return battle;
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_OnlyReadmitsTheRetreatedPlayerWhoRequestsEntry()
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        var defender = Clients.ElementAt(1);
         Server.InternalMessages.Clear();
         RequestSiegeMission(battle, expectedStarts: 1);
 
@@ -414,6 +422,60 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         finally
         {
             ModConfigProvider.ModOptions = previousOptions;
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
+    }
+
+    [Theory]
+    [InlineData(BattleState.DefenderVictory, "attacker", "defender")]
+    [InlineData(BattleState.AttackerVictory, "defender", "attacker")]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_DefendersFightWithoutTheirPlayer_WinnerCapturesTheLoser(
+        BattleState result, string loserId, string winnerId)
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(loserId, out var loser));
+            var hero = Server.GetRegisteredObject<Hero>(loser.HeroId);
+            var party = Server.GetRegisteredObject<MobileParty>(loser.MobilePartyId);
+            using (new AllowedThread())
+            {
+                party.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+                hero.PartyBelongedTo = party;
+            }
+        }, MapEventDisabledMethods);
+
+        try
+        {
+            RequestSiegeMission(battle, expectedStarts: 1);
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+
+            Server.Call(() =>
+            {
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
+                Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().RequiresExplicitEntry(mapEvent, defender.Party));
+                var players = Server.Resolve<IPlayerManager>();
+                Assert.True(players.TryGetPlayer(loserId, out var loser));
+                Assert.True(players.TryGetPlayer(winnerId, out var winner));
+                var prisoner = Server.GetRegisteredObject<Hero>(loser.HeroId);
+                var captor = Server.GetRegisteredObject<MobileParty>(winner.MobilePartyId);
+
+                mapEvent.BattleState = result;
+
+                Assert.True(prisoner.IsPrisoner);
+                Assert.Same(captor.Party, prisoner.PartyBelongedToAsPrisoner);
+            }, VictoryConclusionDisabledMethods());
+
+            var victory = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>(),
+                message => message.PlayerSide == message.WinningSide);
+            Assert.Equal(victory.PlayerMapEventPartyId, Assert.Single(victory.PlayerLootData.LootedItems.Keys));
+        }
+        finally
+        {
             CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
         }
     }

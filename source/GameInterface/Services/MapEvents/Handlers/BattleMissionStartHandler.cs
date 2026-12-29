@@ -435,7 +435,7 @@ internal class BattleMissionStartHandler : IHandler
             }
 
             // Retreat leaves the party in the map event so it can choose to fight again.
-            if (party != requestingParty && retreatedPartyTracker.IsRetreated(mapEvent, party.Party))
+            if (party != requestingParty && retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
                 continue;
 
             if (mapEvent.EventType == MapEvent.BattleTypes.Hideout &&
