@@ -63,16 +63,12 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (failedEndings.ContainsKey(issue)) return;
         RunOnce(issue, () =>
         {
-            if (issue.IsSolvingWithAlternative)
-            {
-                AddTroopsReturnedLog(issue);
-                FinishWithoutOwner(issue, outcome, () => DismissTroops(issue));
-            }
-            else
-            {
+            var sentTroops = issue.IsSolvingWithAlternative;
+            if (sentTroops) AddTroopsReturnedLog(issue);
+            if (atStartup || !sentTroops)
                 Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue, atStartup));
-                FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
-            }
+
+            FinishWithoutOwner(issue, outcome, sentTroops ? () => DismissTroops(issue) : () => DismissQuest(issue));
         });
     }
 
@@ -162,7 +158,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
     }
 
-    // No owner hero is left to end the issue's unfinished journal rows, so they are dropped instead of closed
+    // Drop only the rows left open after the owner's cancellation.
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending)
     {
         var issueOwnerId = RunEnding(issue, ending);

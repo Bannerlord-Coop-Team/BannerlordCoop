@@ -225,7 +225,7 @@ public class ActiveIssueDismisserTests : IDisposable
     }
 
     [Fact]
-    public void ServerStart_DismissesATroopsIssueNobodyOwnsAndFreesTheCompanion()
+    public void ServerStart_FreesTheCompanionAndClosesTheSavedOwnersTroopJournal()
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -242,6 +242,11 @@ public class ActiveIssueDismisserTests : IDisposable
             }
 
             Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
+            issue.AddLog(new JournalLog(CampaignTime.Zero, new TextObject("Troops sent")));
+            var entry = new PlayerJournalLogEntry(new JournalLogEntry(new TextObject("Saved mission"), null, null, false),
+                ControllerId, issue);
+            entry.Update(issue.JournalEntries, IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest);
+            Campaign.Current.LogEntryHistory._logs.Add(entry);
         });
 
         PublishServerStarted(Server);
@@ -251,6 +256,14 @@ public class ActiveIssueDismisserTests : IDisposable
         {
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(companionId, out var companion));
             Assert.Equal(Hero.CharacterStates.Active, companion.HeroState);
+            var history = RoundTripHistory(Campaign.Current.LogEntryHistory);
+            var related = Assert.Single(history.GameActionLogs.OfType<JournalLogEntry>(), row => row.IsRelatedTo(issue));
+            var saved = Assert.IsType<PlayerJournalLogEntry>(related);
+            Assert.Equal(ControllerId, saved.OwnerControllerId);
+            Assert.Equal(IssueBase.IssueUpdateDetails.IssueCancel, saved._lastIssueStatus);
+            Assert.Collection(saved.GetEntries(),
+                sent => Assert.Equal("Troops sent", sent.LogText.ToString()),
+                returned => Assert.Equal("V5Za6d4h", returned.LogText.GetID()));
         });
     }
 

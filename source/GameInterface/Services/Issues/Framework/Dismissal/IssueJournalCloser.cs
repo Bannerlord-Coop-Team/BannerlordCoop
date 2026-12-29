@@ -52,7 +52,7 @@ internal class IssueJournalCloser : IIssueJournalCloser
         {
             if (archive is not PlayerJournalLogEntry saved || string.IsNullOrEmpty(saved.OwnerControllerId)) return;
 
-            var entries = saved.GetEntries().ToMBList();
+            var entries = saved.GetEntries().Union(issue.JournalEntries).ToMBList();
             if (quest?.IsOngoing == true) saved.Update(entries, QuestBase.QuestCompleteDetails.Cancel);
             saved.Update(entries, IssueBase.IssueUpdateDetails.IssueCancel);
             return;
