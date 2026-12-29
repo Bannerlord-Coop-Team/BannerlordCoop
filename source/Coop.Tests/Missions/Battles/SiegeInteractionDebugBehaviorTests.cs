@@ -1415,10 +1415,12 @@ public class SiegeInteractionDebugBehaviorTests
     }
 
     [Theory]
-    [InlineData(0, typeof(Trebuchet), 0)]
+    [InlineData(0, typeof(Trebuchet), 5)]
     [InlineData(1, typeof(Mangonel), 2)]
-    [InlineData(2, typeof(Mangonel), null)]
-    public void AmmoSupply_ReportsWeaponCountIndependentlyOfPileBinding(int ownerCount, Type type, int? remaining)
+    [InlineData(1, typeof(Mangonel), 0)]
+    [InlineData(1, typeof(Mangonel), null)]
+    [InlineData(2, typeof(Mangonel), 2)]
+    public void AmmoSupply_ReportsWeaponCountAndBindsOnlyAnUnambiguousPile(int ownerCount, Type type, int? remaining)
     {
         var harmony = new Harmony("coop.tests.ammo-supply");
         try

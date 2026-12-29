@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer;
+using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 
 namespace GameInterface.Services.MapEvents.Commands;
 
@@ -28,8 +29,8 @@ internal class FormationControlCommands
         public CoopCommandSide Side => CoopCommandSide.Client;
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("characterId", "Hero character id from the party roster."),
-            new ExpectedArgs("formationIndex", "Assign to this formation index from captain_state.", false)
+            new ExpectedArgs("character_id", "Hero character id from the party roster."),
+            new ExpectedArgs("formation_index", "Assign to this formation index from captain_state.", false)
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -43,30 +44,15 @@ internal class FormationControlCommands
                 .SelectMany(team => team.ActiveAgents)
                 .Where(agent => agent.Character?.IsHero == true && agent.Character.StringId == args[0]).ToArray();
             var agent = agents.Length == 1 ? agents[0] : null;
-            var formations = order.FormationsFirstHalf.Concat(order.FormationsSecondHalf)
-                .Where(item => item.HasFormation).ToArray();
-            var hero = agent == null ? null : order.UnassignedHeroes
-                .Concat(formations.SelectMany(item => item.HeroTroops))
-                .Concat(formations.Where(item => item.HasCaptain).Select(item => item.Captain))
-                .FirstOrDefault(item => item.Agent == agent);
+            var formations = order._allFormations.Where(item => item.HasFormation).ToArray();
+            var hero = order._allHeroes.FirstOrDefault(item => item.Agent == agent);
             bool selectable = hero != null && hero.IsShown && !hero.IsDisabled;
             if (args.Count == 2)
             {
                 if (!selectable || !int.TryParse(args[1], out int index))
                     return Failed("Expected one selectable deployed hero and a formation index.");
-                var target = formations.FirstOrDefault(item => item.Formation.Index == index);
-                if (target == null) return Failed("No such formation in the order of battle.");
-
-                order.ExecuteClearHeroSelection();
-                hero.ExecuteSelection();
-                if (!target.IsAcceptingCaptain || order.LastSelectedHeroItem != hero)
-                {
-                    order.ExecuteClearHeroSelection();
-                    return Failed("This formation cannot accept the selected captain.");
-                }
-                target.ExecuteAcceptCaptain();
-                if (target.Captain?.Agent != agent || target.Formation.Captain != agent)
-                    return Failed("The deployment did not assign the requested captain.");
+                var error = AssignCaptain(order, formations, hero, index);
+                if (error != null) return Failed(error);
             }
 
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
@@ -79,6 +65,28 @@ internal class FormationControlCommands
                     index = item.Formation.Index, captain = item.Formation.Captain?.Character?.StringId
                 })
             }));
+        }
+
+        internal static string AssignCaptain(OrderOfBattleVM order, OrderOfBattleFormationItemVM[] formations,
+            OrderOfBattleHeroItemVM hero, int formationIndex)
+        {
+            var target = formations.FirstOrDefault(item => item.Formation.Index == formationIndex);
+            if (target == null) return "No such formation in the order of battle.";
+
+            // Selection can toggle a preselected hero off, and a captain requires exactly one selected hero.
+            order.ExecuteClearHeroSelection();
+            hero.ExecuteSelection();
+            if (!target.IsAcceptingCaptain)
+            {
+                order.ExecuteClearHeroSelection();
+                return "This formation cannot accept the selected captain.";
+            }
+
+            target.ExecuteAcceptCaptain();
+            if (target.Formation.Captain != hero.Agent)
+                return "The deployment did not assign the requested captain.";
+
+            return null;
         }
     }
 

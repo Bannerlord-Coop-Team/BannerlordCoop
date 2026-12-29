@@ -196,8 +196,22 @@ internal static class SiegeEngineFixtureCommands
             }
 
 #if DEBUG
-            if (args.Count > 1 && args[1] != "defender_interactables" && args[1] != "boulders")
-                return Failed("Unknown siege machine staging profile.");
+            var extraMachines = new List<(BattleSideEnum Side, SiegeEngineType Type, int Index)>();
+            if (args.Count > 1)
+            {
+                switch (args[1])
+                {
+                    case "boulders":
+                        extraMachines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.Trebuchet, 1));
+                        extraMachines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.FireOnager, 2));
+                        break;
+                    case "defender_interactables":
+                        extraMachines.Add((BattleSideEnum.Defender, DefaultSiegeEngineTypes.Catapult, 1));
+                        break;
+                    default:
+                        return Failed("Unknown siege machine staging profile.");
+                }
+            }
 #endif
             if (!ContainerProvider.TryResolve<ISiegeEventInterface>(out var siegeEventInterface))
             {
@@ -224,13 +238,7 @@ internal static class SiegeEngineFixtureCommands
                 (Side: BattleSideEnum.Defender, Type: DefaultSiegeEngineTypes.Ballista, Index: 0),
             };
 #if DEBUG
-            if (args.Count > 1 && args[1] == "boulders")
-            {
-                machines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.Trebuchet, 1));
-                machines.Add((BattleSideEnum.Attacker, DefaultSiegeEngineTypes.FireOnager, 2));
-            }
-            else if (args.Count > 1)
-                machines.Add((BattleSideEnum.Defender, DefaultSiegeEngineTypes.Catapult, 1));
+            machines.AddRange(extraMachines);
 #endif
             var staged = new List<string>();
             foreach (var machine in machines)

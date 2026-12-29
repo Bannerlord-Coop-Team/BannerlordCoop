@@ -1599,6 +1599,8 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         return machines.Where(machine => !selectedId.HasValue || machine.Id.Id == selectedId.Value);
     }
 
+    internal static bool HasLooseAmmoPile(RangedSiegeWeapon weapon) => weapon is Mangonel || weapon is Trebuchet;
+
     internal static object DescribeAmmoSupply(RangedSiegeWeapon weapon, IEnumerable<UsableMachine> machines,
         INetworkAgentRegistry registry)
     {
@@ -1610,9 +1612,12 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         {
             weaponId = weapon.Id.Id,
             itemId = weapon.OriginalMissileItem?.StringId,
+            // Null means unlimited ammo.
             remaining = weapon.StartingAmmoCount > 0 ? (int?)weapon.AmmoCount : null,
             loadedItemId = weapon.LoadedMissileItem?.StringId,
+            hasLoader = loader != null,
             loaderId = loaderInfo?.AgentId.ToString("N"),
+            // The live siege checks still read the pilot index from ammoSupply.
             pilotPointIndex = weapon.StandingPoints.IndexOf(weapon.PilotStandingPoint),
             loadPointId = weapon.LoadAmmoStandingPoint?.Id.Id,
             loadPointIndex = weapon.StandingPoints.IndexOf(weapon.LoadAmmoStandingPoint),
@@ -1706,8 +1711,9 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
                 rangedStateName = (machine as RangedSiegeWeapon)?.State.ToString(),
                 authority = controller?.DebugSiegeMachineState?.ObserveMachineAuthority(machine),
                 manualReloadRequired = (machine as RangedSiegeWeapon)?.AttackClickWillReload,
-                ammoSupply = machine is Mangonel || machine is Trebuchet
-                    ? DescribeAmmoSupply((RangedSiegeWeapon)machine, Mission.MissionObjects.OfType<UsableMachine>(), registry)
+                pilotPointIndex = machine is RangedSiegeWeapon ? (int?)machine.StandingPoints.IndexOf(machine.PilotStandingPoint) : null,
+                ammoSupply = machine is RangedSiegeWeapon ranged && HasLooseAmmoPile(ranged)
+                    ? DescribeAmmoSupply(ranged, Mission.MissionObjects.OfType<UsableMachine>(), registry)
                     : null,
                 standingPoints = machine.StandingPoints.Select((point, index) =>
                 {
