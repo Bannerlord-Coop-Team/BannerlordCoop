@@ -36,17 +36,17 @@ internal class FamilyFeudCleanupPatches
         }
 
         FamilyFeudFight.Cancel(__instance);
-        if (!__instance._culpritJoinedPlayerParty) return false;
+        var encounter = PlayerEncounter.LocationEncounter;
+        if (!__instance._culpritJoinedPlayerParty || encounter == null) return false;
 
-        // The gang belongs to the mission character service. The accompanying culprit belongs to this party.
-        PlayerEncounter.LocationEncounter?.RemoveAccompanyingCharacter(__instance._culprit);
-        if (Mission.Current == null || !__instance._checkForMissionEvents) return false;
-
-        var agent = Mission.Current.Agents.FirstOrDefault(a => a.Character == __instance._culprit.CharacterObject && a.IsActive());
-        if (agent == null) return false;
-        if (ContainerProvider.TryResolve<ILocationConversationAgentGuard>(out var guard))
+        // The culprit can accompany the owner in any settlement, even while the mission is loading.
+        var culprit = __instance._culprit;
+        var agent = Mission.Current?.Agents?.FirstOrDefault(a => a.Character == culprit.CharacterObject && a.IsActive());
+        if (agent != null && ContainerProvider.TryResolve<ILocationConversationAgentGuard>(out var guard))
             guard.EndConversationWithAgent(agent);
-        agent.FadeOut(false, false);
+        encounter.RemoveAccompanyingCharacter(culprit);
+        encounter.Settlement?.LocationComplex?.RemoveCharacterIfExists(culprit);
+        if (agent?._isDeleted == false && agent.IsActive()) agent.FadeOut(false, false);
         return false;
     }
 }

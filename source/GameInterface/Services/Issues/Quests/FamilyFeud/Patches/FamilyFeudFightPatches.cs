@@ -99,7 +99,8 @@ internal sealed class FamilyFeudFight
         if (quest._notableAgent != null && handler?.IsThereActiveFight() == true &&
             attempt.fight.CanHit(null, quest._notableAgent))
         {
-            // EndFight calls Finished, which restores the setup for a cancelled quest.
+            // EndFight reports health to spectators before it calls Finished.
+            attempt.Restore();
             handler._finishTimer = null;
             handler.EndFight();
             return;
@@ -167,12 +168,7 @@ internal sealed class FamilyFeudFight
     private void Finished(bool playerSideWon)
     {
         Unsubscribe();
-        if (Mission.Current == null) return;
-        if (!quest.IsOngoing)
-        {
-            Restore();
-            return;
-        }
+        if (Mission.Current == null || !quest.IsOngoing) return;
 
         // Vanilla's hit listener can end the fight with a knockdown even when playerSideWon is false.
         var notable = quest._notableAgent;

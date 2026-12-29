@@ -11,7 +11,10 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.FamilyFeud;
+using GameInterface.Services.Locations.Messages.Conversation;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Tests.Services.Issues;
 using HarmonyLib;
 using Helpers;
@@ -80,6 +83,53 @@ public sealed class FamilyFeudTests : IDisposable
                 Assert.Same(client.GetRegisteredObject<Hero>(counterId), issue.CounterOfferHero);
             });
         }
+    }
+
+    [Fact]
+    public void OnlyTheOwnerCanReserveTheCulpritUntilPickup()
+    {
+        var server = scenario.Server;
+        var culpritId = environment.CreateRegisteredObject<Hero>();
+        var quest = (Quest)scenario.AttachQuest(server, giver =>
+        {
+            var feud = (Quest)RuntimeHelpers.GetUninitializedObject(typeof(Quest));
+            feud.QuestGiver = giver;
+            feud._culprit = server.GetRegisteredObject<Hero>(culpritId);
+            feud._culprit.Occupation = Occupation.Wanderer;
+            giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+            return feud;
+        });
+
+        string CharacterId(string heroId)
+        {
+            var character = server.GetRegisteredObject<Hero>(heroId).CharacterObject;
+            if (!server.ObjectManager.TryGetId(character, out var id))
+                Assert.True(server.ObjectManager.AddExisting(id = heroId + "_character", character));
+            return id;
+        }
+
+        string target = null!;
+        server.Call(() =>
+        {
+            Assert.True(server.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
+                scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
+            target = CharacterId(culpritId);
+            // QuestScenario leaves the players' location character ids blank.
+            foreach (var player in new[] { scenario.PlayerA, scenario.PlayerB })
+                Assert.True(server.Resolve<IPlayerManager>().ReplacePlayer(player, new Player(
+                    player.ControllerId, player.HeroId, player.MobilePartyId, player.ClanId, CharacterId(player.HeroId))));
+        });
+
+        server.SimulateMessage(scenario.ClientB.NetPeer, new NetworkRequestLocationConversation("village_center", target, 1));
+        server.SimulateMessage(scenario.ClientA.NetPeer, new NetworkRequestLocationConversation("village_center", target, 2));
+        Assert.Equal(1, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkLocationConversationDenied>()).Generation);
+        Assert.Equal(2, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkAllowLocationConversation>()).Generation);
+        server.SimulateMessage(scenario.ClientA.NetPeer, new NetworkLocationConversationEnded());
+
+        server.Call(() => quest._culpritJoinedPlayerParty = true);
+        server.NetworkSentMessages.Clear();
+        server.SimulateMessage(scenario.ClientB.NetPeer, new NetworkRequestLocationConversation("village_center", target, 3));
+        Assert.Equal(3, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkAllowLocationConversation>()).Generation);
     }
 
     [Theory]
@@ -207,6 +257,7 @@ public sealed class FamilyFeudTests : IDisposable
             builder.RegisterType<MessageBroker>().As<IMessageBroker>().SingleInstance();
             builder.RegisterInstance(server.ObjectManager).As<IObjectManager>().ExternallyOwned();
             builder.RegisterInstance(server.Resolve<IIssueDismisser>()).ExternallyOwned();
+            builder.RegisterInstance(server.Resolve<IIssueOwnerResolver>()).ExternallyOwned();
             builder.RegisterType<FamilyFeudCreationCaptureStrategy>();
             builder.RegisterType<FamilyFeudQuestSolutionAcceptStrategy>().SingleInstance();
             builder.RegisterType<FamilyFeudAlternativeSolutionAcceptStrategy>();

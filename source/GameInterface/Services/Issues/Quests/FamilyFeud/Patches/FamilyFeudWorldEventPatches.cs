@@ -95,8 +95,9 @@ internal class FamilyFeudRestrictionPatches
     [HarmonyPostfix]
     private static void ProtectNotable(IssueBase __instance, Hero hero, ref bool result)
     {
-        // The player's mission-specific protection stays in the local CanHeroDie listener.
-        if (__instance is Issue feud && feud.IsSolvingWithQuest && hero == feud._targetNotable) result = false;
+        if (__instance is not Issue feud || !feud.IsSolvingWithQuest) return;
+        // QuestManager never asks the server's unstarted QuestBase to protect its notable giver.
+        if (hero == feud._targetNotable || (hero == feud.IssueOwner && hero.IsNotable)) result = false;
     }
 
     [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.OnHeroCanMoveToSettlementInfoIsRequested))]

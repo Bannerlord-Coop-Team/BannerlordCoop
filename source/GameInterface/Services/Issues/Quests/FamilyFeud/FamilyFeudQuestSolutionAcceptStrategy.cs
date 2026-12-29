@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Locations.Conversations.Handlers;
 using Serilog;
 using System;
 using System.Linq;
@@ -14,19 +15,33 @@ using Quest = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 namespace GameInterface.Services.Issues.Quests.FamilyFeud;
 
 /// <summary>The accept coordinator supplies the server's culprit, difficulty and deadline before the offer runs.</summary>
-internal sealed class FamilyFeudQuestSolutionAcceptStrategy : IQuestHeroAcceptStrategy, IDisposable
+internal sealed class FamilyFeudQuestSolutionAcceptStrategy : IQuestHeroAcceptStrategy, ILocationConversationRestriction, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<FamilyFeudQuestSolutionAcceptStrategy>();
     private readonly IMessageBroker broker;
+    private readonly IIssueOwnerResolver owners;
 
-    public FamilyFeudQuestSolutionAcceptStrategy(IMessageBroker broker, IQuestFeatureFlag feature)
+    public FamilyFeudQuestSolutionAcceptStrategy(IMessageBroker broker, IQuestFeatureFlag feature, IIssueOwnerResolver owners)
     {
         this.broker = broker;
+        this.owners = owners;
         // The purger needs the registry, which constructs the descriptors before the purger subscribes.
         if (!feature.IsEnabled) broker.Subscribe<CampaignReady>(BeforePurge);
     }
 
     public void Dispose() => broker.Unsubscribe<CampaignReady>(BeforePurge);
+
+    public bool Allows(Hero target, string controllerId)
+    {
+        // Until pickup, the ordinary wanderer dialogue would let a visitor hire the culprit.
+        if (!target.IsWanderer) return true;
+        foreach (var issue in Campaign.Current.IssueManager.Issues.Values)
+        {
+            if (issue.IssueQuest is Quest quest && !quest._culpritJoinedPlayerParty && quest._culprit == target)
+                return owners.TryGetOwnerControllerId(issue, out var owner) && owner == controllerId;
+        }
+        return true;
+    }
 
     public Hero[] GetCreatedHeroes(QuestBase quest) => new[] { ((Quest)quest)._culprit };
 
