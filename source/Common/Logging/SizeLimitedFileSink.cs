@@ -14,6 +14,7 @@ namespace Common.Logging;
 /// </summary>
 public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
 {
+    // Limit the characters kept for comparison so a single huge event doesn't stay in memory.
     private const int MaximumRepeatTextLength = 16 * 1024;
     private const int MarkerReserveBytes = 1024;
     private const string TruncationMarkerPrefix = "[LOG TRUNCATED ";
@@ -63,7 +64,12 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
 
         stream = new FileStream(filePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
         stream.Position = stream.Length;
+
+        // The standalone dedicated server exits via Environment.Exit without unloading CoopMod.
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
     }
+
+    private void OnProcessExit(object sender, EventArgs args) => Dispose();
 
     public void Emit(LogEvent logEvent)
     {
@@ -90,34 +96,28 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
             if (disposed) return;
 
             // Compare the complete formatted event, including its timestamp and any exception.
-            if (text == previousEvent && repeatCount < int.MaxValue)
+            if (text == previousEvent)
             {
                 repeatCount++;
                 return;
             }
 
-            FlushRepeats();
+            var repeatLine = TakeRepeatLine();
+            // Clear first so a failed write breaks the run of matching events.
             previousEvent = null;
-            Append(text);
+            Append(repeatLine + text);
             if (text.Length <= MaximumRepeatTextLength)
                 previousEvent = text;
         }
     }
 
-    private void FlushRepeats()
+    private string TakeRepeatLine()
     {
-        if (repeatCount == 0) return;
+        if (repeatCount == 0) return string.Empty;
 
-        try
-        {
-            Append($"[LOG REPEATED +{repeatCount}]{Environment.NewLine}");
-        }
-        catch (Exception ex)
-        {
-            // A failed summary must not prevent the next distinct event from being written.
-            SelfLog.WriteLine("Unable to write log repeat count to {0}: {1}", filePath, ex);
-        }
+        var line = $"[LOG REPEATED +{repeatCount}]{Environment.NewLine}";
         repeatCount = 0;
+        return line;
     }
 
     private void Append(string text)
@@ -251,10 +251,19 @@ public sealed class SizeLimitedFileSink : ILogEventSink, IDisposable
         {
             if (disposed) return;
 
-            FlushRepeats();
-            stream.Flush();
-            stream.Dispose();
             disposed = true;
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+            try
+            {
+                using (stream)
+                {
+                    if (repeatCount > 0) Append(TakeRepeatLine());
+                }
+            }
+            catch (Exception ex)
+            {
+                SelfLog.WriteLine("Unable to close log file {0}: {1}", filePath, ex);
+            }
         }
     }
 }

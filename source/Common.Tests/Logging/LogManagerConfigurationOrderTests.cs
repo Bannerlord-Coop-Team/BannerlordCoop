@@ -28,6 +28,28 @@ public class LogManagerConfigurationOrderTests
     }
 
     [Fact]
+    public void CloseAndFlushWritesTheLastCountAndLateEventsLeaveTheFileClosed()
+    {
+        RunWithFreshLogManager((logManager, addFileSink) =>
+        {
+            var logger = GetLogger(logManager);
+            var path = addFileSink();
+            logger.Information("last event");
+            logger.Information("last event");
+
+            var close = logManager.GetMethod(nameof(LogManager.CloseAndFlush))!;
+            close.Invoke(null, null);
+            Assert.Equal(new[] { "last event", "[LOG REPEATED +1]" }, File.ReadAllLines(path));
+
+            File.Delete(path);
+            logger.Information("late event");
+            GetLogger(logManager, typeof(OtherSource)).Warning("late event from a new source");
+            close.Invoke(null, null);
+            Assert.False(File.Exists(path));
+        });
+    }
+
+    [Fact]
     public void LevelOverrideAddedAfterGetLogger_FiltersPerSource()
     {
         RunWithFreshLogManager((logManager, _) =>
@@ -85,8 +107,7 @@ public class LogManagerConfigurationOrderTests
                 var filePath = Path.Combine(directory, "Coop_client.log");
                 sink = (IDisposable)Activator.CreateInstance(
                     sinkType, filePath, "{Message:lj}{NewLine}", 30L * 1024 * 1024, 1L * 1024 * 1024, 28L * 1024 * 1024);
-                var configuration = (LoggerConfiguration)logManager.GetProperty(nameof(LogManager.Configuration)).GetValue(null);
-                configuration.WriteTo.Sink((ILogEventSink)sink).MinimumLevel.Information();
+                logManager.GetMethod(nameof(LogManager.AddFileSink))!.Invoke(null, new object[] { sink! });
                 return filePath;
             });
         }
