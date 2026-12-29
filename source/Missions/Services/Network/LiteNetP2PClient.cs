@@ -55,7 +55,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private readonly Dictionary<NetPeer, Guid> peerCredentials = new();
     private readonly Dictionary<(string ControllerId, Guid PeerCredential), IPEndPoint> deferredNatIntroductions = new();
     private readonly HashSet<NetPeer> connectedPendingPeers = new();
-    private readonly HashSet<NetPeer> rotatingPendingPeers = new();
     // Relay markers that arrived before their matching direct marker, keyed by stream id.
     private readonly Dictionary<Guid, string> receivedRelayMarkers = new();
     // Direct streams accepted from each sender, kept until their end message is checked.
@@ -94,7 +93,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     {
         public readonly Queue<(byte[] Data, DeliveryMethod Method)> Payloads = new();
         public int Bytes;
-        public (string ControllerId, Guid Credential, ulong SteamId, bool Replacement)? AwaitingMembership;
+        public (string ControllerId, Guid Credential, ulong SteamId)? AwaitingMembership;
         public bool Disconnected;
         // The stream that controls this queue: held until its relay marker arrives, then drained only by calls that pass its id.
         public ReceivedDirectStream WaitingStream;
@@ -261,7 +260,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             peerCredentials.Clear();
             deferredNatIntroductions.Clear();
             connectedPendingPeers.Clear();
-            rotatingPendingPeers.Clear();
             ResetReliableStreams();
             EndDiagnostics("disconnect-complete");
         }
@@ -573,15 +571,9 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 out var expectedCredential);
             bool credentialMatches = !hasAnnouncedCredential ||
                 expectedCredential == connectionToken.PeerCredential;
-            bool credentialRotationPending =
-                authenticated &&
-                steamIdentityMatches &&
-                hasAnnouncedCredential &&
-                expectedCredential != connectionToken.PeerCredential;
-
             if (instanceId == connectionToken.InstanceId
                 && steamIdentityMatches
-                && (credentialMatches || credentialRotationPending)
+                && (credentialMatches || authenticated)
                 && !HasTrackedPeer(
                     connectionToken.ControllerId,
                     connectionToken.PeerCredential))
@@ -592,7 +584,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     pendingPeerControllers[peer] = connectionToken.ControllerId;
                     if (authenticated) peerSteamIds[peer] = authenticatedSteamId;
                     peerCredentials[peer] = connectionToken.PeerCredential;
-                    if (credentialRotationPending) rotatingPendingPeers.Add(peer);
                     LogPeerState(peer, "accepted-pending");
                 }
                 return;
@@ -615,22 +606,15 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 peerSteamIds.TryGetValue(peer, out var actualSteamId);
                 peerCredentials.TryGetValue(peer, out var actualCredential);
 
-                if (!controllerPeerCredentials.TryGetValue(controllerId, out var expectedCredential))
+                // An authenticated Steam socket can arrive before the campaign announces its credential.
+                bool steamMismatch = expectedSteamId != 0 && expectedSteamId != actualSteamId;
+                if (!controllerPeerCredentials.TryGetValue(controllerId, out var expectedCredential) ||
+                    (actualCredential != expectedCredential && actualSteamId != 0 && !steamMismatch))
                 {
                     connectedPendingPeers.Add(peer);
                     LogPeerState(peer, "awaiting-membership");
                 }
-                else if (actualCredential != expectedCredential)
-                {
-                    if (rotatingPendingPeers.Contains(peer))
-                        connectedPendingPeers.Add(peer);
-                    else
-                    {
-                        RemovePeerTracking(peer, out _);
-                        rejectPeer = true;
-                    }
-                }
-                else if (expectedSteamId != 0 && expectedSteamId != actualSteamId)
+                else if (actualCredential != expectedCredential || steamMismatch)
                 {
                     RemovePeerTracking(peer, out _);
                     rejectPeer = true;
@@ -703,10 +687,12 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             {
                 peerSteamIds.TryGetValue(pair.Key, out var actualSteamId);
                 peerCredentials.TryGetValue(pair.Key, out var actualCredential);
-                if (actualCredential != entered.PeerCredential ||
-                    (entered.SteamId != 0 && actualSteamId != entered.SteamId))
+                bool steamMismatch = entered.SteamId != 0 && actualSteamId != entered.SteamId;
+                if (actualCredential != entered.PeerCredential || steamMismatch)
                 {
-                    if (rotatingPendingPeers.Contains(pair.Key)) HoldUnconfirmedUpdates(pair.Key);
+                    // An earlier announcement can arrive while the next visit's deployment is in flight.
+                    if (!steamMismatch && actualSteamId != 0 && actualCredential != previous &&
+                        pendingReliablePayloads.ContainsKey(pair.Key)) continue;
                     RemovePeerTracking(pair.Key, out _);
                     invalidPeers.Add(pair.Key);
                 }
@@ -834,17 +820,15 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             foreach (var pair in peerSteamIds)
             {
                 TryGetTrackedController(pair.Key, out string trackedControllerId);
-                if (trackedControllerId == controllerId && pair.Value != 0)
-                {
-                    if (rotatingPendingPeers.Contains(pair.Key)) HoldUnconfirmedUpdates(pair.Key);
-                    remoteSteamIds.Add(pair.Value);
-                }
+                if (trackedControllerId == controllerId && pair.Value != 0) remoteSteamIds.Add(pair.Value);
             }
             controllerPeerCredentials.TryGetValue(controllerId, out var departedCredential);
             controllerPeerCredentials.Remove(controllerId);
             ClearStreams(controllerId, departedCredential);
             RemoveDeferredNatIntroductions(controllerId);
-            trackedPeers = RemoveTrackedPeers(controllerId);
+            trackedPeers = RemoveTrackedPeers(controllerId, departedCredential);
+            // The returning socket can share the departing socket's Steam tunnel.
+            remoteSteamIds.ExceptWith(peerSteamIds.Values);
             if (routeDiagnostics.TryGetValue(controllerId, out var diagnostics))
             {
                 diagnostics.End("controller-departed");
@@ -964,12 +948,14 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         return false;
     }
 
-    private List<(NetPeer Peer, bool Mapped)> RemoveTrackedPeers(string controllerId)
+    private List<(NetPeer Peer, bool Mapped)> RemoveTrackedPeers(string controllerId, Guid? retiredCredential = null)
     {
         var peers = new List<(NetPeer Peer, bool Mapped)>();
         foreach (var pair in pendingPeerControllers.ToArray())
         {
             if (pair.Value != controllerId) continue;
+            if (retiredCredential.HasValue && peerSteamIds.TryGetValue(pair.Key, out var steamId) &&
+                steamId != 0 && peerCredentials[pair.Key] != retiredCredential) continue;
             peers.Add((pair.Key, false));
             RemovePeerTracking(pair.Key, out _);
         }
@@ -1015,7 +1001,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     HoldUnconfirmedUpdates(peer);
                     pendingPeerControllers.Remove(peer);
                     connectedPendingPeers.Remove(peer);
-                    rotatingPendingPeers.Remove(peer);
                     mappedPeerControllers[peer] = controllerId;
                     missionContext.MapPeer(controllerId, peer);
                     promoted = true;
@@ -1039,8 +1024,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         if (!pending.Payloads.Where(item => item.Method == DeliveryMethod.ReliableOrdered).Skip(1).Any()) return;
 
         peerSteamIds.TryGetValue(peer, out ulong steamId);
-        pending.AwaitingMembership = (pendingPeerControllers[peer], peerCredentials[peer], steamId,
-            rotatingPendingPeers.Contains(peer));
+        pending.AwaitingMembership = (pendingPeerControllers[peer], peerCredentials[peer], steamId);
     }
 
     // The campaign poller owns these queues until it matches their markers, before it releases held relays.
@@ -1059,7 +1043,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     DropPendingPayloads(pair.Key, pair.Value);
                 else if (remote.Credential == entered.PeerCredential)
                     confirmed.Add(pair.Key);
-                else if (!remote.Replacement)
+                else if (remote.SteamId == 0)
                     DropPendingPayloads(pair.Key, pair.Value);
             }
         }
@@ -1266,7 +1250,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         {
             // A replacement can arrive before several queued entries. Only retire the old visit here.
             if (retiredCredential.HasValue && pair.Value.AwaitingMembership is { } remote &&
-                remote.Replacement && remote.ControllerId == controllerId && remote.Credential != retiredCredential) continue;
+                remote.SteamId != 0 && remote.ControllerId == controllerId && remote.Credential != retiredCredential) continue;
 
             if (pair.Value.AwaitingMembership?.ControllerId == controllerId ||
                 pair.Value.WaitingStream?.ControllerId == controllerId ||
@@ -1312,7 +1296,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         peerSteamIds.Remove(peer);
         peerCredentials.Remove(peer);
         connectedPendingPeers.Remove(peer);
-        rotatingPendingPeers.Remove(peer);
         // A transport timeout does not revoke mission membership or the ordered payloads already accepted.
         if (pendingReliablePayloads.TryGetValue(peer, out var pending))
         {

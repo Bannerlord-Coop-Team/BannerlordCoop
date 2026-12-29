@@ -619,22 +619,26 @@ public class LiteNetP2PClientTests
     [InlineData("leave")]
     [InlineData("disconnect")]
     [InlineData("replacement")]
+    [InlineData("late-first-entry")]
     public void SteamReplacement_WaitsForItsOwnEntryAcrossEarlierMembershipChanges(string earlierChange)
     {
-        using var link = new PromotionFixture(replacingSender: true);
+        using var link = new PromotionFixture(awaitingMembership: true, replacingSender: earlierChange != "late-first-entry");
         link.Promote();
-        link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverDirect();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverRelay();
-        link.FallBack();
-        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
-        link.DeliverRelay();
-        link.DisconnectReceiver();
+        // Only the marker has reached the replacement socket when the old membership ends.
         if (earlierChange == "leave")
             link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
         if (earlierChange == "disconnect")
             link.ReceiverBroker.Publish(this, new MissionPeerDisconnected("sender", PromotionFixture.Instance));
-        if (earlierChange == "replacement")
+        link.AssertSteamRouteOpen();
+        link.DeliverDirect();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+        link.DisconnectReceiver();
+        if (earlierChange is "replacement" or "late-first-entry")
             link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 12345, Guid.NewGuid()));
         link.AssertOrder();
         link.AnnounceSender(steamId: 12345);
@@ -807,13 +811,7 @@ public class LiteNetP2PClientTests
             senderBroker.Publish(server, new NetworkMissionPeerEntered("receiver", Instance, 0, receiverCredential));
             relayHandler.HandlePacket(server, RelayPacket.EntryBarrier(Instance, ReceiverContext.Generation));
             if (replacingSender)
-            {
                 ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", Instance, 12345, Guid.NewGuid()));
-                // OnConnectionRequest marks an authenticated replacement pending the rotated credential.
-                var rotating = typeof(LiteNetP2PClient).GetField("rotatingPendingPeers",
-                    BindingFlags.Instance | BindingFlags.NonPublic)!;
-                Assert.IsType<HashSet<NetPeer>>(rotating.GetValue(Receiver)).Add(incoming);
-            }
             else if (!awaitingMembership) AnnounceSender();
             GetPendingPeerControllers(Receiver)[incoming] = "sender";
             GetPeerCredentials(Receiver)[incoming] = senderCredential;
@@ -899,6 +897,8 @@ public class LiteNetP2PClientTests
         }
 
         public void DisconnectReceiver() => Receiver.OnPeerDisconnected(incoming, default);
+
+        public void AssertSteamRouteOpen() => receiverSteamBridge.Verify(bridge => bridge.Disconnect(12345), Times.Never);
 
         public void DropSteamRoute()
         {
