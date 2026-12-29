@@ -140,9 +140,9 @@ public class BattleSimulationCompletionTests : MapEventTestBase
                 BattleStartMode.Simulation, context.MapEventId, context.AttackerPartyId));
             Assert.Equal(0, client.PendingGameThreadActionCount);
         }, MapEventDisabledMethods);
-        // Later messages in the same delivery stay queued for the next frame.
+        // The delivery also queued work on the other clients.
         router.ReceiveContext = TestNetworkReceiveContext.GameThread;
-        client.PumpGameThread();
+        foreach (var instance in Clients) instance.PumpGameThread();
 
         var retry = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>());
         Assert.True(retry.Accepted);
