@@ -470,6 +470,7 @@ public class ArmyOfPoachersTests : IDisposable
                 }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
 
                 Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+                Server.Call(() => Assert.True(Server.Resolve<PostBattleScreens>().IsInScreens(Get<MobileParty>(Server, playerA.MobilePartyId))));
                 Assert.DoesNotContain(Campaign.Current.QuestManager.Quests, quest => quest is Quest);
                 Assert.DoesNotContain(battle, Campaign.Current.MapEventManager.MapEvents);
                 Assert.Same(battle, MobileParty.MainParty.MapEvent);
@@ -492,6 +493,7 @@ public class ArmyOfPoachersTests : IDisposable
             AccessTools.Method(typeof(Campaign), nameof(Campaign.Tick)),
         });
         scenario.AssertOwnerLeftVillage();
+        Server.Call(() => Assert.False(Server.Resolve<PostBattleScreens>().IsInScreens(Get<MobileParty>(Server, playerA.MobilePartyId))));
     }
 
     [Fact]

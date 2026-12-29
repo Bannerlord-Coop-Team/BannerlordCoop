@@ -1,8 +1,10 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Messaging;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Issues.Quests.ArmyOfPoachers.Patches;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
@@ -196,7 +198,10 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
         if (PoachersMenuPatches.HasBattleResult(playerEncounter))
         {
             // The leave reply calls Finish, which would otherwise finalize the destroyed field battle again.
+            // It can't name the battle then, so tell the server here that the post-battle screens are done.
+            var mapEventId = playerEncounter._mapEvent.StringId;
             playerEncounter._mapEvent = null;
+            MessageBroker.Instance.Publish(null, new ConversationEnded(mapEventId));
             PlayerLeaveSettlementPatch.LeaveQuestVillage();
             return;
         }
