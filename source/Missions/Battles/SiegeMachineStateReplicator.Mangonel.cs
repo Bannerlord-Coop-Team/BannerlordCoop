@@ -221,7 +221,9 @@ public partial class SiegeMachineStateReplicator
             var weapon = info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot];
             using (new AllowedThread())
             {
-                if (!weapon.IsEmpty && ReferenceEquals(weapon.Item, machine.OriginalMissileItem))
+                if (!weapon.IsEmpty && (machine is Trebuchet
+                    ? weapon.CurrentUsageItem.WeaponClass == machine.OriginalMissileItem.PrimaryWeapon.WeaponClass
+                    : ReferenceEquals(weapon.Item, machine.OriginalMissileItem)))
                     info.Agent.RemoveEquippedWeapon(EquipmentIndex.ExtraWeaponSlot);
             }
             info.RecordAuthoritativeEquipment(new AgentEquipmentData(info.Agent));

@@ -79,17 +79,9 @@ public partial class SiegeMachineStateReplicator
             request.HostEpoch <= 0 || request.HostEpoch != session.HostEpoch ||
             request.HostControllerId != session.HostControllerId) return;
 
-        if (!machinesById.TryGetValue(request.MachineId, out var usable) ||
-            !agentRegistry.TryGetAgentInfo(request.AgentId, out var info) || request.AgentRevision > info.AuthorityRevision ||
-            (request.Phase == MangonelPickupPhase.Request && request.AgentRevision == info.AuthorityRevision &&
-             request.GrantRevision > info.SiegeEquipmentGrantRevision))
+        if (!machinesById.TryGetValue(request.MachineId, out var usable))
         {
-            // Registration and owner migration are applied on this same game-thread queue.
-            if (pendingMangonelPickups.TryGetValue(request.AgentId, out var pending) &&
-                (pending.AgentRevision > request.AgentRevision ||
-                 (pending.AgentRevision == request.AgentRevision && pending.GrantRevision > request.GrantRevision))) return;
-            if (pendingMangonelPickups.Count < 64 || pendingMangonelPickups.ContainsKey(request.AgentId))
-                pendingMangonelPickups[request.AgentId] = request;
+            BufferMangonelPickup(request);
             return;
         }
         if (!(usable is RangedSiegeWeapon machine) || BoulderAmmo(machine) < 0 ||
@@ -98,25 +90,24 @@ public partial class SiegeMachineStateReplicator
         if (request.Phase != MangonelPickupPhase.Request)
         {
             if (request.RemainingAmmo < 0) return;
-            ApplyBoulderSupply(machine, request.RemainingAmmo);
-            if (!localMangonelPickups.TryGetValue(request.AgentId, out var local) ||
-                local.RequestId != request.RequestId) return;
-            localMangonelPickups.Remove(request.AgentId);
-            if (request.Phase != MangonelPickupPhase.Granted || !IsCurrentPicker(request, info) ||
-                !agentRegistry.IsLocallyControlled(info.Agent) ||
-                info.SiegeEquipmentGrantRevision != request.GrantRevision ||
-                !info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
-            var weapon = machine is Trebuchet
-                ? new MissionWeapon(machine.OriginalMissileItem, null, null)
-                : new MissionWeapon(machine.OriginalMissileItem, null, null, 1);
-            info.Agent.EquipWeaponToExtraSlotAndWield(ref weapon);
-            // A remote approval arrives after vanilla has released the pickup standing point.
-            if (!info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty &&
-                info.SiegeEquipmentGrantRevision == request.GrantRevision)
-                messageBroker.Publish(this, new LadderForkGranted(info.Agent));
+            try
+            {
+                ApplyPickupDecision(request, machine);
+            }
+            finally
+            {
+                // Emptying the pile stops its users. Redirect the loader first, but never wait for it to register.
+                ApplyBoulderSupply(machine, request.RemainingAmmo);
+            }
             return;
         }
 
+        if (!agentRegistry.TryGetAgentInfo(request.AgentId, out var info) || request.AgentRevision > info.AuthorityRevision ||
+            (request.AgentRevision == info.AuthorityRevision && request.GrantRevision > info.SiegeEquipmentGrantRevision))
+        {
+            BufferMangonelPickup(request);
+            return;
+        }
         if (!session.IsLocalHost || !IsCurrentPicker(request, info)) return;
         if (decidedMangonelPickups.TryGetValue(request.AgentId, out var previous))
         {
@@ -139,6 +130,48 @@ public partial class SiegeMachineStateReplicator
         decidedMangonelPickups[request.AgentId] = decision;
         network.SendAll(decision);
         ApplyMangonelPickup(decision);
+    }
+
+    private void ApplyPickupDecision(NetworkMangonelAmmoPickup request, RangedSiegeWeapon machine)
+    {
+        if (!localMangonelPickups.TryGetValue(request.AgentId, out var local) ||
+            local.RequestId != request.RequestId) return;
+        if (!agentRegistry.TryGetAgentInfo(request.AgentId, out var info) || request.AgentRevision > info.AuthorityRevision)
+        {
+            BufferMangonelPickup(request);
+            return;
+        }
+        localMangonelPickups.Remove(request.AgentId);
+        if (request.Phase != MangonelPickupPhase.Granted || !IsCurrentPicker(request, info) ||
+            !agentRegistry.IsLocallyControlled(info.Agent) ||
+            info.SiegeEquipmentGrantRevision != request.GrantRevision ||
+            !info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
+
+        var agent = info.Agent;
+        var weapon = machine is Trebuchet
+            ? new MissionWeapon(machine.OriginalMissileItem, null, null)
+            : new MissionWeapon(machine.OriginalMissileItem, null, null, 1);
+        agent.EquipWeaponToExtraSlotAndWield(ref weapon);
+        if (agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
+        if (info.SiegeEquipmentGrantRevision == request.GrantRevision)
+            messageBroker.Publish(this, new LadderForkGranted(agent));
+
+        // A remote loader can already be heading back to the pile after reaching the load point empty-handed.
+        var load = machine.LoadAmmoStandingPoint;
+        if (session.IsLocalHost || machine.ReloaderAgent != agent || agent.Detachment != machine ||
+            !agent.IsAIControlled || load.IsDeactivated || load.HasUser || load.HasAIMovingTo) return;
+        if (machine.AmmoPickUpPoints.Any(point => point.UserAgent == agent || point.MovingAgent == agent))
+            agent.StopUsingGameObject(isSuccessful: true, Agent.StopUsingGameObjectFlags.DoNotWieldWeaponAfterStoppingUsingGameObject);
+        agent.AIMoveToGameObjectEnable(load, machine, machine.Ai.GetScriptedFrameFlags(agent));
+    }
+
+    private void BufferMangonelPickup(NetworkMangonelAmmoPickup request)
+    {
+        if (pendingMangonelPickups.TryGetValue(request.AgentId, out var pending) &&
+            (pending.AgentRevision > request.AgentRevision ||
+             (pending.AgentRevision == request.AgentRevision && pending.GrantRevision > request.GrantRevision))) return;
+        if (pendingMangonelPickups.Count < 64 || pendingMangonelPickups.ContainsKey(request.AgentId))
+            pendingMangonelPickups[request.AgentId] = request;
     }
 
     private static bool IsCurrentPicker(NetworkMangonelAmmoPickup request, CoopAgentInfo info) =>

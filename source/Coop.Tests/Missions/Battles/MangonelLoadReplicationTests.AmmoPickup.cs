@@ -184,12 +184,48 @@ public sealed partial class MangonelLoadReplicationTests
         Assert.Equal(0, picker.Machine.AmmoCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LastBoulderApprovedAfterAiReturnsToPile_LoaderHeadsToLoadPoint(bool trebuchet)
+    {
+        var loader = SupplyReplica("loader", trebuchet: trebuchet);
+        var agent = loader.Info.Agent;
+        var machine = loader.Machine;
+        var request = RequestPickup(loader.Sut, loader.Info, machine);
+        Stop(agent);
+        Use(agent, PickupPoint(machine));
+        SetState(machine, RangedSiegeWeapon.WeaponState.LoadingAmmo);
+        AccessTools.Field(typeof(RangedSiegeWeapon), "ReloaderAgent").SetValue(machine, agent);
+        AccessTools.Field(typeof(Agent), "_detachment").SetValue(agent, machine);
+        AccessTools.Property(typeof(Agent), "HumanAIComponent").SetValue(agent, New<HumanAIComponent>());
+        AccessTools.Field(typeof(UsableMachine), "_ai").SetValue(machine, trebuchet ? New<TrebuchetAI>() : New<MangonelAI>());
+        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Active)));
+        Stub(typeof(HumanAIComponent), nameof(HumanAIComponent.MoveToUsableGameObject), nameof(RecordDestination));
+
+        loader.Sut.ApplyMangonelPickup(request.Decide(true, 0));
+
+        Assert.True(PickupPoint(machine).IsDeactivated);
+        Assert.Null(agent.CurrentlyUsedGameObject);
+        Assert.Same(missile, agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item);
+        Assert.Same(Field<StandingPoint>(machine, "LoadAmmoStandingPoint"), agent.HumanAIComponent.GetCurrentlyMovingGameObject());
+    }
+
+    private static bool RecordDestination(HumanAIComponent __instance, UsableMissionObject __0)
+    {
+        AccessTools.Field(typeof(HumanAIComponent), "_objectOfInterest").SetValue(__instance, __0);
+        return false;
+    }
+
     [Fact]
-    public void TrebuchetLoaderUsesBoulder_HostCanGrantTheNextOne()
+    public void TrebuchetLoaderUsesFirePot_HostCanGrantTheNextBoulder()
     {
         var host = SupplyReplica("host", trebuchet: true);
         var loader = SupplyReplica("loader", trebuchet: true);
-        host.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot] = new MissionWeapon(missile, null, null, 1);
+        var pot = new ItemObject("pot");
+        pot.AddWeapon(new WeaponComponentData(null, WeaponClass.Boulder, default), null);
+        host.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot] = new MissionWeapon(pot, null, null, 1);
         Complete(loader.Sut, loader.Machine, loader.Info.Agent);
         host.Sut.ApplyMangonelLoad(Serializer.DeepClone(Sent(loader.Network, MangonelLoadPhase.OwnerConsumed)));
 
@@ -202,7 +238,27 @@ public sealed partial class MangonelLoadReplicationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PilotPreemptsCrewWhilePickupWaitsForAgent_GrantInstallsEmptySupplyBeforeSimulation(bool trebuchet)
+    public void PromotionBeforeLoaderRegistration_AnnouncesExhaustedSupply(bool trebuchet)
+    {
+        var peer = SupplyReplica("pilot", Guid.NewGuid(), trebuchet: trebuchet);
+        var request = new NetworkMangonelAmmoPickup("battle", Guid.NewGuid(), agentId,
+            "loader", 7, 0, peer.Machine.Id.Id, 1400, "host", 3);
+        peer.Sut.ApplyMangonelPickup(Serializer.DeepClone(request.Decide(true, 0)));
+
+        var session = Mock.Get(Field<IBattleSession>(peer.Sut, "session"));
+        session.SetupGet(s => s.IsLocalHost).Returns(true);
+        session.SetupGet(s => s.HostControllerId).Returns("pilot");
+        session.SetupGet(s => s.HostEpoch).Returns(4);
+        AccessTools.Method(typeof(SiegeMachineStateReplicator), "ReannounceAuthorityAfterPromotion").Invoke(peer.Sut, null);
+        var grant = Assert.Single(peer.Network.Invocations.SelectMany(i => i.Arguments).OfType<NetworkSiegeMachineAuthority>());
+        Assert.Equal(0, grant.BoulderAmmo);
+        Assert.True(PickupPoint(peer.Machine).IsDeactivated);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PilotPreemptsCrewWhilePickupWaitsForMachine_GrantInstallsEmptySupplyBeforeSimulation(bool trebuchet)
     {
         var host = SupplyReplica("host", trebuchet: trebuchet);
         var peer = SupplyReplica("pilot", Guid.NewGuid(), trebuchet: trebuchet);
@@ -210,7 +266,10 @@ public sealed partial class MangonelLoadReplicationTests
         var request = new NetworkMangonelAmmoPickup("battle", Guid.NewGuid(), agentId,
             "loader", 7, host.Info.SiegeEquipmentGrantRevision, id, 1400, "host", 3);
         host.Sut.ApplyMangonelPickup(request);
+        var machines = Field<Dictionary<int, UsableMachine>>(peer.Sut, "machinesById");
+        machines.Remove(id);
         peer.Sut.ApplyMangonelPickup(Serializer.DeepClone(Decision(host.Network, request.RequestId)));
+        machines[id] = peer.Machine;
         Assert.Equal(1, peer.Machine.AmmoCount);
 
         bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
