@@ -28,12 +28,16 @@ internal class HeldRelayPayloads
         this.getUtcNow = getUtcNow;
     }
 
-    // A sender can have a pending replacement even after its original membership was confirmed.
-    public bool IsHolding(string sender) => held.ContainsKey(sender);
-
     public bool IsConfirmed(RelayPacket relay, int generation) =>
         this.generation == generation && held.TryGetValue(relay.ControllerId, out var senderHold) &&
         senderHold.Confirmed is NetworkMissionPeerEntered entered && Matches(relay, entered);
+
+    private SenderHold GetOrAddSender(string sender)
+    {
+        if (!held.TryGetValue(sender, out var senderHold))
+            held[sender] = senderHold = new SenderHold();
+        return senderHold;
+    }
 
     // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
     public void Hold(NetPeer peer, RelayPacket relay, int generation)
@@ -42,12 +46,7 @@ internal class HeldRelayPayloads
         DateTime utcNow = getUtcNow();
         DropExpired(utcNow, generation);
 
-        if (!held.TryGetValue(sender, out var senderHold))
-        {
-            senderHold = new SenderHold();
-            held[sender] = senderHold;
-        }
-
+        var senderHold = GetOrAddSender(sender);
         if (senderHold.Payloads.Count >= LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer)
         {
             senderHold.Overflowed++;
@@ -61,12 +60,13 @@ internal class HeldRelayPayloads
     public HeldPayload[] Take(NetworkMissionPeerEntered entered, int generation, out bool incomplete)
     {
         string sender = entered.ControllerId;
-        incomplete = false;
         DropExpired(getUtcNow(), generation);
-        if (!held.TryGetValue(sender, out var senderHold)) return Array.Empty<HeldPayload>();
 
+        // Remember the entry even when no relays are waiting. A replacement can send before its own entry.
+        var senderHold = GetOrAddSender(sender);
         senderHold.Confirmed = entered;
         incomplete = senderHold.Expired.Remove((entered.InstanceId, entered.PeerCredential));
+        if (senderHold.Payloads.Count == 0) return Array.Empty<HeldPayload>();
 
         // A reconnect rotates the credential without a departure. Keep its relays in order for its own announcement.
         var released = new List<HeldPayload>();
@@ -82,8 +82,8 @@ internal class HeldRelayPayloads
 
         if (payloads.Count == 0 && senderHold.Expired.Count == 0)
         {
-            held.Remove(sender);
             LogDropped(0, senderHold.Overflowed, sender, "the hold was full");
+            senderHold.Overflowed = 0;
         }
         return released.ToArray();
     }
@@ -131,7 +131,7 @@ internal class HeldRelayPayloads
                 $"it was not a mission member within {HoldTimeout.TotalSeconds:0}s");
             // Reported now, so a sender still held does not report the same overflow again later.
             senderHold.Overflowed = 0;
-            if (senderHold.Payloads.Count == 0 && senderHold.Expired.Count == 0)
+            if (!senderHold.Confirmed.HasValue && senderHold.Payloads.Count == 0 && senderHold.Expired.Count == 0)
                 emptied.Add(entry.Key);
         }
 

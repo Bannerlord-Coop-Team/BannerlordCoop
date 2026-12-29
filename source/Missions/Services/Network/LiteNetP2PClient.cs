@@ -689,7 +689,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             generation = instanceGeneration;
             if (controllerPeerCredentials.TryGetValue(entered.ControllerId, out var previous) && previous != entered.PeerCredential)
             {
-                ClearStreams(entered.ControllerId);
+                ClearStreams(entered.ControllerId, entered.PeerCredential);
             }
             controllerSteamIds[entered.ControllerId] = entered.SteamId;
             controllerPeerCredentials[entered.ControllerId] = entered.PeerCredential;
@@ -1024,12 +1024,10 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         return promoted;
     }
 
-    // Called under peerGate before a first connection is either mapped or lost. A Steam replacement
-    // already has live relays under the old membership.
+    // A Steam replacement can also lose its socket before the new credential is announced.
     private void HoldUnconfirmedUpdates(NetPeer peer)
     {
-        if (!connectedPendingPeers.Contains(peer) || rotatingPendingPeers.Contains(peer) ||
-            !pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+        if (!connectedPendingPeers.Contains(peer) || !pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
 
         // Once this socket's marker was accepted, even a fresh queue belongs to that stream.
         // FinishReceivedStreams drains it on disconnect. Otherwise only keep updates after the marker.
@@ -1113,10 +1111,11 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             {
                 relayMarkerArrivedFirst = true;
                 receivedRelayMarkers[streamStart.Id] = streamStart.ControllerId;
+                // An old route's marker must not admit a replacement socket before its credential matches.
                 peer = pendingReliablePayloads.FirstOrDefault(pair =>
                     !pair.Value.Disconnected &&
-                    TryGetTrackedController(pair.Key, out string trackedController) &&
-                    trackedController == streamStart.ControllerId).Key;
+                    mappedPeerControllers.TryGetValue(pair.Key, out string mappedController) &&
+                    mappedController == streamStart.ControllerId).Key;
                 if (peer == null) return;
             }
             else
@@ -1236,7 +1235,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 
 
-    private void ClearReceivedStreams(string controllerId)
+    private void ClearReceivedStreams(string controllerId, Guid? replacementCredential = null)
     {
         var streamPeers = new HashSet<NetPeer>(ReferenceComparer<NetPeer>.Instance);
         foreach (var pair in receivedDirectStreams
@@ -1258,6 +1257,10 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         foreach (var pair in pendingReliablePayloads.ToArray())
         {
+            // A disconnected replacement still needs the Steam identity check in ConfirmBufferedUpdates.
+            if (pair.Value.AwaitingMembership is { } remote && remote.ControllerId == controllerId &&
+                remote.Credential == replacementCredential) continue;
+
             if (pair.Value.AwaitingMembership?.ControllerId == controllerId ||
                 pair.Value.WaitingStream?.ControllerId == controllerId ||
                 streamPeers.Contains(pair.Key) ||
@@ -1269,10 +1272,10 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         }
     }
 
-    private void ClearStreams(string controllerId)
+    private void ClearStreams(string controllerId, Guid? replacementCredential = null)
     {
         sentDirectStreams.Remove(controllerId);
-        ClearReceivedStreams(controllerId);
+        ClearReceivedStreams(controllerId, replacementCredential);
     }
 
     // Caller holds peerGate. Both receive paths stop admitting updates for this sender for the rest of this visit.
