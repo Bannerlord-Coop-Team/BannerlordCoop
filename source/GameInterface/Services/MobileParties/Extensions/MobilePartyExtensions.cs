@@ -59,6 +59,7 @@ public static class MobilePartyExtensions
     }
 
 #if DEBUG
+    /// <summary>Whether an active player or AI party of <paramref name="kingdom"/> has a hero leader and no army, attachments, map event, settlement or besieger camp.</summary>
     internal static bool IsIdleAlliedLord(this MobileParty party, Kingdom kingdom) =>
         party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
         party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&

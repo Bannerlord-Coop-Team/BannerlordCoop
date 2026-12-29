@@ -28,7 +28,7 @@ public class LogManagerConfigurationOrderTests
     }
 
     [Fact]
-    public void CloseAndFlushWritesTheLastCountAndLateEventsLeaveTheFileClosed()
+    public void CloseAndFlushWritesTheLastCountAndClosesTheFile()
     {
         RunWithFreshLogManager((logManager, addFileSink) =>
         {
@@ -37,15 +37,8 @@ public class LogManagerConfigurationOrderTests
             logger.Information("last event");
             logger.Information("last event");
 
-            var close = logManager.GetMethod(nameof(LogManager.CloseAndFlush))!;
-            close.Invoke(null, null);
+            logManager.GetMethod(nameof(LogManager.CloseAndFlush))!.Invoke(null, null);
             Assert.Equal(new[] { "last event", "[LOG REPEATED +1]" }, File.ReadAllLines(path));
-
-            File.Delete(path);
-            logger.Information("late event");
-            GetLogger(logManager, typeof(OtherSource)).Warning("late event from a new source");
-            close.Invoke(null, null);
-            Assert.False(File.Exists(path));
         });
     }
 

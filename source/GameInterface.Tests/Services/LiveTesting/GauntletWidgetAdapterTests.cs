@@ -817,11 +817,11 @@ public class GauntletWidgetAdapterTests
     {
         var context = Context();
         using var scope = new SceneClickScope(context, adapter, scoped);
-        context.EventManager.Time = 1.99f;
+        context.EventManager.Time = SceneClickScope.ContinueDelay - 0.01f;
         var early = scope.Inspect();
         Assert.Empty(scope.Target(early).Widget.Actions);
 
-        context.EventManager.Time = 2;
+        context.EventManager.Time = SceneClickScope.ContinueDelay;
         Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() => scope.Click(early)).Code);
         Assert.Equal("click", Assert.Single(scope.Target(scope.Inspect()).Widget.Actions));
     }
@@ -833,12 +833,12 @@ public class GauntletWidgetAdapterTests
     {
         var context = Context();
         using var scope = new SceneClickScope(context, adapter, scoped);
-        context.EventManager.Time = 2;
+        context.EventManager.Time = SceneClickScope.ContinueDelay;
         var previous = scope.Inspect();
         Assert.Equal("click", Assert.Single(scope.Target(previous).Widget.Actions));
 
         scope.ShowScene();
-        context.EventManager.Time = 4;
+        context.EventManager.Time = 2 * SceneClickScope.ContinueDelay;
         Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() => scope.Click(previous)).Code);
     }
 
@@ -849,7 +849,7 @@ public class GauntletWidgetAdapterTests
     {
         var context = Context();
         using var scope = new SceneClickScope(context, adapter, scoped);
-        context.EventManager.Time = 2;
+        context.EventManager.Time = SceneClickScope.ContinueDelay;
         var ready = scope.Inspect();
         var events = new List<string>();
         scope.Notification.EventFire += (_, name, _) =>
@@ -1031,6 +1031,9 @@ public class GauntletWidgetAdapterTests
     /// <summary>Hosts a reusable notification widget without ticking a renderer.</summary>
     private sealed class SceneClickScope : IDisposable
     {
+        // Matches SceneWidget._clickToContinueDelayInSeconds.
+        public const float ContinueDelay = 2f;
+
         private readonly TestScreenScope screen;
         private readonly LiveTestUi ui;
         private readonly bool scoped;
