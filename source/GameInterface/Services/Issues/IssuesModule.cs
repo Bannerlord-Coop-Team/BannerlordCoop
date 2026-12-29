@@ -109,7 +109,7 @@ internal class IssuesModule : Module
             .AsImplementedInterfaces()
             .SingleInstance();
 
-        builder.RegisterType<RivalGangBattleService>().As<IRivalGangBattleService>().InstancePerLifetimeScope();
+        builder.RegisterType<RivalGangBattleService>().As<IRivalGangBattleService>().SingleInstance();
         builder.RegisterType<RevenueFarmingSessionStore>().As<IRevenueFarmingSessionStore>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingExecutionScope>().As<IRevenueFarmingExecutionScope>().InstancePerLifetimeScope();
         builder.RegisterType<RevenueFarmingActions>().As<IRevenueFarmingActions>().InstancePerDependency();

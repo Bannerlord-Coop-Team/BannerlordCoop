@@ -1,16 +1,17 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Network;
 using Common.Util;
-using Coop.Api;
 using Coop.Api.Messaging;
-using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
 using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
+using LiteNetLib;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
@@ -18,6 +19,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Branch = GameInterface.Services.Issues.Quests.RivalGangMovingIn.RivalGangMovingInBranch;
@@ -30,7 +32,7 @@ internal sealed class RivalGangEncounterHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<RivalGangEncounterHandler>();
     private readonly IMessageBroker broker;
-    private readonly IControllerIdProvider controller;
+    private readonly INetwork network;
     private readonly IIssueResolver issues;
     private readonly IIssueOwnerResolver owners;
     private readonly IIssueConversationGuard conversations;
@@ -41,14 +43,16 @@ internal sealed class RivalGangEncounterHandler : IHandler
     private PlayerEncounter town;
     private Quest fighting;
     private MapEvent battle;
+    private Mission mission;
+    private bool cancelled;
 
     public RivalGangEncounterHandler(IMessageBroker broker, IIssueResolver issues, IIssueOwnerResolver owners,
         IIssueConversationGuard conversations, IObjectManager objects, IOutcomeDispatcher dispatcher,
         IRivalGangBattleService battles, IMapEventInitializationBarrier barrier, IQuestFeatureFlag feature,
-        IControllerIdProvider controller)
+        INetwork network)
     {
         this.broker = broker;
-        this.controller = controller;
+        this.network = network;
         this.issues = issues;
         this.owners = owners;
         this.conversations = conversations;
@@ -56,51 +60,39 @@ internal sealed class RivalGangEncounterHandler : IHandler
         this.dispatcher = dispatcher;
         this.battles = battles;
         this.barrier = barrier;
+        broker.Subscribe<LoadedMapEventsCleaned>(LoadedBattlesCleaned);
         if (!feature.IsEnabled) return;
         broker.Subscribe<NetworkRivalGangBattle>(Receive);
-        broker.Subscribe<PlayerLeft>(Disconnected);
-        broker.Subscribe<NetworkIssueOwnershipSnapshot>(Rejoined);
+        broker.Subscribe<RequestRivalGangRout>(Routed);
     }
 
     public void Dispose()
     {
+        broker.Unsubscribe<LoadedMapEventsCleaned>(LoadedBattlesCleaned);
         broker.Unsubscribe<NetworkRivalGangBattle>(Receive);
-        broker.Unsubscribe<PlayerLeft>(Disconnected);
-        broker.Unsubscribe<NetworkIssueOwnershipSnapshot>(Rejoined);
+        broker.Unsubscribe<RequestRivalGangRout>(Routed);
     }
 
-    private void Rejoined(MessagePayload<NetworkIssueOwnershipSnapshot> payload)
+    private void LoadedBattlesCleaned(MessagePayload<LoadedMapEventsCleaned> payload) => battles.RecoverAfterLoad();
+
+    public void ReportRout(MapEventParty party, UniqueTroopDescriptor troop)
     {
-        if (ModInformation.IsServer) return;
+        if (fighting == null || cancelled || party.Party.MapEvent != battle ||
+            !objects.TryGetIdWithLogging(party, out var id)) return;
+
+        party.Troops.OnTroopRouted(troop);
+        network.SendAll(new RequestRivalGangRout(id, troop.UniqueSeed));
+    }
+
+    private void Routed(MessagePayload<RequestRivalGangRout> payload)
+    {
+        if (ModInformation.IsClient || !(payload.Who is NetPeer peer)) return;
+        var data = payload.What;
         GameThread.RunSafe(() =>
         {
-            // The save carries the server's unstarted quest. Read the snapshot directly because the
-            // framework's subscriber can still be waiting to replace its ownership registry.
-            foreach (var entry in payload.What.Owners ?? Array.Empty<IssueOwnershipData>())
-            {
-                if (entry.ControllerId != controller.ControllerId ||
-                    !issues.TryResolve(entry.IssueOwnerId, entry.IssueId, out _, out var issue, out _) ||
-                    !(issue.IssueQuest is Quest quest) || !quest.IsOngoing ||
-                    Campaign.Current.QuestManager.Quests.Contains(quest)) continue;
-
-                using (new AllowedThread())
-                {
-                    quest.InitializeQuestOnLoadWithQuestManager();
-                    Campaign.Current.QuestManager.OnQuestStarted(quest);
-                    quest.AddTrackedObject(quest.QuestGiver);
-                }
-            }
-        }, context: nameof(Rejoined));
-    }
-
-    private void Disconnected(MessagePayload<PlayerLeft> payload)
-    {
-        // Published on the game thread before the server parks the party.
-        if (!objects.TryGetObjectWithLogging<Hero>(payload.What.HeroId, out var owner)) return;
-        dispatcher.RunAsOwner<Quest>(owner, quest =>
-        {
-            if (quest._isReadyToBeFinalized) battles.Interrupt(quest);
-        });
+            if (objects.TryGetObjectWithLogging<MapEventParty>(data.MapEventPartyId, out var party))
+                battles.Route(peer, party, new UniqueTroopDescriptor(data.TroopSeed));
+        }, context: nameof(Routed));
     }
 
     private void Receive(MessagePayload<NetworkRivalGangBattle> payload)
@@ -140,13 +132,8 @@ internal sealed class RivalGangEncounterHandler : IHandler
                 GameMenu.ActivateGameMenu("town");
                 break;
             case RivalGangNotice.HandIn:
-                if (!objects.TryGetObjectWithLogging<Hero>(data.AllyHenchmanId, out var henchman))
-                {
-                    // Reopen the earned conversation from the giver after reconnecting.
-                    GameMenu.ActivateGameMenu("town");
-                    return;
-                }
-                quest._allyGangLeaderHenchmanHero = henchman;
+                var henchman = quest._allyGangLeaderHenchmanHero;
+                if (henchman == null) return;
                 // A town hosted by another player cannot spawn this quest's private visitor.
                 quest.AddQuestGiverGangLeaderOnSuccessDialogFlow();
                 CampaignMapConversation.OpenConversation(
@@ -169,6 +156,10 @@ internal sealed class RivalGangEncounterHandler : IHandler
         if (mapEvent == null || mapEvent.IsFinalized || !barrier.IsCommitted(mapEvent) ||
             mapEvent != rival.MapEvent || mapEvent != ally.MapEvent) return false;
 
+        var owner = mapEvent.AttackerSide.Parties.FirstOrDefault(p => p.Party == party.Party);
+        if (owner?.Troops == null || !owner.Troops.Any(t => t.Troop == CharacterObject.PlayerCharacter && CanFight(t)))
+            return false;
+
         quest._rivalGangLeaderParty = rival;
         quest._allyGangLeaderParty = ally;
         quest._rivalGangLeaderHenchmanHero = rivalHenchman;
@@ -187,14 +178,49 @@ internal sealed class RivalGangEncounterHandler : IHandler
         quest._isReadyToBeFinalized = false;
         GameMenu.ActivateGameMenu("rival_gang_quest_after_fight");
         quest._isReadyToBeFinalized = true;
-        PlayerEncounter.StartCombatMissionWithDialogueInTownCenter(rivalHenchman.CharacterObject);
+        // Keep the exact mission from OpenNew. Mission.Current is still null until the first loading tick.
+        var settlement = quest._questSettlement;
+        var level = settlement.Town.GetWallLevel();
+        mission = (Mission)CampaignMission.OpenCombatMissionWithDialogue(settlement.LocationComplex.GetScene("center", level),
+            rivalHenchman.CharacterObject, level);
+        if (mission == null)
+        {
+            RestoreTown();
+            return false;
+        }
+        // OpenNew constructs both suppliers synchronously. Keep the original descriptors for casualty reports.
+        SelectFighters(battle.AttackerSide._readyTroopsPriorityList, owner, CharacterObject.PlayerCharacter);
+        return true;
+    }
+
+    internal static void SelectFighters(List<(FlattenedTroopRosterElement, MapEventParty, float)> ready,
+        MapEventParty owner, CharacterObject player)
+    {
+        // The controller takes 25 once per side. Put the owner and five best healthy troops before the allies.
+        var fighters = owner.Troops.Where(CanFight)
+            .OrderByDescending(t => t.Troop == player)
+            .ThenByDescending(t => t.Troop.Level)
+            .Take(6)
+            .Select(t => (t, owner, 1f));
+        ready.RemoveAll(t => t.Item2 == owner);
+        ready.InsertRange(0, fighters);
+    }
+
+    private static bool CanFight(FlattenedTroopRosterElement troop) => !troop.IsWounded && !troop.IsKilled && !troop.IsRouted;
+
+    public bool OwnsMission(Mission current) => mission != null && mission == current;
+
+    public bool EndIfCancelled(Mission current)
+    {
+        if (!cancelled || !OwnsMission(current)) return false;
+        if (current.CurrentState == Mission.State.Continuing) current.EndMission();
         return true;
     }
 
     public bool RecordResult(bool won)
     {
         if (fighting == null || PlayerEncounter.Battle != battle) return false;
-        if (!fighting.IsOngoing) return true;
+        if (cancelled || !fighting.IsOngoing) return true;
         // StartFight changes mission teams only. Vanilla measures victory relative to the player's original map side.
         battle._battleState = won ? BattleState.AttackerVictory : BattleState.DefenderVictory;
         return true;
@@ -204,9 +230,10 @@ internal sealed class RivalGangEncounterHandler : IHandler
     {
         if (fighting == null || !fighting._isReadyToBeFinalized) return;
         var quest = fighting;
-        var won = quest.IsOngoing && battle.WinningSide == BattleSideEnum.Attacker;
+        var interrupted = cancelled || !quest.IsOngoing;
+        var won = !interrupted && battle.WinningSide == BattleSideEnum.Attacker;
         RestoreTown();
-        if (!quest.IsOngoing)
+        if (interrupted)
         {
             GameMenu.ActivateGameMenu("town");
             return;
@@ -227,6 +254,8 @@ internal sealed class RivalGangEncounterHandler : IHandler
         Campaign.Current.PlayerEncounter = town;
         town = null;
         fighting = null;
+        mission = null;
+        cancelled = false;
     }
 
     public bool KeepsTown(MapEvent destroyed)
@@ -240,7 +269,8 @@ internal sealed class RivalGangEncounterHandler : IHandler
     {
         if (fighting == quest)
         {
-            Mission.Current?.EndMission();
+            cancelled = true;
+            EndIfCancelled(mission);
             return;
         }
 

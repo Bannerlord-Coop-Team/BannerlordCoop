@@ -11,7 +11,7 @@ using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIss
 
 namespace GameInterface.Services.Issues.Quests.RivalGangMovingIn.Commands;
 
-/// <summary>Finds a usable pair of gang leaders and shows the party and hand-in state across a reconnect.</summary>
+/// <summary>Finds a usable pair of gang leaders and shows the party and hand-in state.</summary>
 internal sealed class RivalGangStateCoopCommand : ICoopCommand
 {
     private readonly ICommandObjectResolver resolver;

@@ -37,16 +37,6 @@ internal static class RivalGangWorldPatches
         return false;
     }
 
-    [HarmonyPatch(typeof(Quest), nameof(Quest.InitializeQuestOnGameLoad))]
-    [HarmonyPostfix]
-    private static void RestorePreparation(Quest __instance)
-    {
-        // The owner's preparation log was mirrored to the save even when the client-only flag wasn't.
-        if (ModInformation.IsServer || __instance._preparationsComplete) return;
-        var text = __instance.OnQuestPreperationsCompletedLogText.Value;
-        __instance._preparationsComplete = __instance.JournalEntries.Any(log => log.LogText?.Value == text);
-    }
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
     [HarmonyPrefix]
     private static bool PrepareAtNight(Quest __instance) => ModInformation.IsClient && Behavior.Instance == __instance;
@@ -128,22 +118,7 @@ internal static class RivalGangWorldPatches
     [HarmonyPrefix]
     private static void Dismissed(IssueBase __instance)
     {
-        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing) quest.OnFinalize();
-    }
-
-    [HarmonyPatch(typeof(Behavior), nameof(Behavior.SyncData))]
-    [HarmonyPostfix]
-    private static void Save(IDataStore dataStore)
-    {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles))
-            battles.SyncData(dataStore);
-    }
-
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnGameLoadFinished))]
-    [HarmonyPostfix]
-    private static void Loaded()
-    {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles))
-            battles.RecoverAfterLoad();
+        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing &&
+            ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles)) battles.Dismiss(quest);
     }
 }

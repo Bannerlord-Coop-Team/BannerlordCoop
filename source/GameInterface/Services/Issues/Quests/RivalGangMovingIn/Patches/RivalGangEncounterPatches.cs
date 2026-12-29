@@ -1,8 +1,10 @@
 ﻿using Common;
+using GameInterface.Policies;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using SandBox.Missions.MissionLogics;
+using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using Behavior = SandBox.Issues.RivalGangMovingInIssueBehavior;
@@ -22,6 +24,36 @@ internal static class RivalGangEncounterPatches
         if (ModInformation.IsClient && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
             dispatcher.BeforeQuestBranch(__instance, (byte)RivalGangMovingInBranch.StartFight);
         return false;
+    }
+
+    [HarmonyPatch(typeof(CombatMissionWithDialogueController), nameof(CombatMissionWithDialogueController.OnMissionTick))]
+    [HarmonyPrefix]
+    private static bool Tick(CombatMissionWithDialogueController __instance) =>
+        !ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) || !handler.EndIfCancelled(__instance.Mission);
+
+    [HarmonyPatch(typeof(CombatMissionWithDialogueController), nameof(CombatMissionWithDialogueController.IsSideDepleted))]
+    [HarmonyPrefix]
+    private static bool Depleted(CombatMissionWithDialogueController __instance, BattleSideEnum side, ref bool __result)
+    {
+        var mission = __instance.Mission;
+        if (!ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) || !handler.OwnsMission(mission))
+            return true;
+
+        // There are no reinforcements. Vanilla counts the whole healthy campaign party when switching sides.
+        __result = __instance._isMissionInitialized &&
+            !mission.Teams.Any(team => team.Side == side && team.ActiveAgents.Any(agent => agent.IsHuman && agent.IsActive()));
+        return false;
+    }
+
+    // MapEventSide only calls this for a rout, never for an ordered retreat. Report before the client suppresses it.
+    [HarmonyPatch(typeof(MapEventParty), nameof(MapEventParty.OnTroopRouted))]
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void Routed(MapEventParty __instance, UniqueTroopDescriptor troopSeed)
+    {
+        if (ModInformation.IsClient && !CallOriginalPolicy.IsOriginalAllowed() &&
+            ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler))
+            handler.ReportRout(__instance, troopSeed);
     }
 
     [HarmonyPatch(typeof(CampaignMissionComponent), nameof(CampaignMissionComponent.OnMissionResultReady))]

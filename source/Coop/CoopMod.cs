@@ -23,6 +23,7 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.Chat;
+using GameInterface.Services.Issues.Quests.RivalGangMovingIn;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Tournaments.UI;
@@ -637,6 +638,7 @@ namespace Coop
                     campaignGameStarter.AddBehavior(new FixedTownNpcConversationBehavior(modulePathResolver));
                 campaignGameStarter.AddBehavior(new PlayerPartyInteractionCampaignBehavior());
                 campaignGameStarter.AddBehavior(new CoopTournamentCampaignBehavior());
+                campaignGameStarter.AddBehavior(new RivalGangCleanupBehavior());
             }
         }
 
