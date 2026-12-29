@@ -338,8 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="正在聯繫伺服器……" /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="正在建立遠端玩家英雄……" /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="您已中斷連線" /> <!-- You have been Disconnected -->
-    <string id="str_coop_connection_duplicate_controller_id" text="此伺服器上有另一位玩家的帳號 ID 與你相同。&#xA;請雙方各自登入自己的平台帳號後再啟動遊戲。" /> <!-- Another player on this server has the same account ID as you.
-Both players should sign in to their own platform accounts before starting the game. -->
+    <string id="str_coop_connection_duplicate_controller_id" text="此帳號 ID 已有人使用，請登入您自己的帳號。&#xA;角色不會轉移到新的 ID。" /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="正在進入戰役……" /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="正在完成同步……" /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="正在架設合作伺服器" /> <!-- Hosting Coop Server -->

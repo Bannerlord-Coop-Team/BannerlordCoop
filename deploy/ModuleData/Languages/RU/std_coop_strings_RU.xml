@@ -338,8 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Связь с сервером..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Создание героев других игроков..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Вы отключены" /> <!-- You have been Disconnected -->
-    <string id="str_coop_connection_duplicate_controller_id" text="У другого игрока на этом сервере такой же идентификатор учётной записи, как у вас.&#xA;Перед запуском игры каждому из вас нужно войти в свою учётную запись на платформе." /> <!-- Another player on this server has the same account ID as you.
-Both players should sign in to their own platform accounts before starting the game. -->
+    <string id="str_coop_connection_duplicate_controller_id" text="Этот идентификатор уже используется, поэтому войдите в свою учётную запись.&#xA;Персонажи не переносятся на новый идентификатор." /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="Вход в кампанию..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Завершение синхронизации..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Запуск сервера Coop" /> <!-- Hosting Coop Server -->
