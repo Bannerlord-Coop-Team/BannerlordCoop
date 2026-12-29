@@ -1,10 +1,13 @@
 ﻿using Common;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using SandBox.Issues;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -22,7 +25,6 @@ internal class NotableWantsDaughterFoundEventPatches
     private static IEnumerable<MethodBase> TargetMethods()
     {
         yield return AccessTools.Method(typeof(NotableWantsDaughterFoundIssueBehavior), nameof(NotableWantsDaughterFoundIssueBehavior.OnCheckForIssue));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnWarDeclared));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnMapEventStarted));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnRaidCompleted));
@@ -38,6 +40,43 @@ internal class NotableWantsDaughterFoundEventPatches
 [HarmonyPatch]
 internal class DaughterFoundWorldPatches
 {
+    [ThreadStatic] private static Hero warInitiator;
+
+    // The relay substitutes each quest owner after this event. Keep the hero who actually attacked.
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
+    [HarmonyPrefix]
+    private static void CaptureWarInitiator(out Hero __state)
+    {
+        __state = warInitiator;
+        warInitiator = ResolvedMainHeroContext.ResolvedMainHero;
+    }
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
+    [HarmonyFinalizer]
+    private static void RestoreWarInitiator(Hero __state) => warInitiator = __state;
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.OnWarDeclared))]
+    [HarmonyPrefix]
+    private static bool WarDeclared(ref DeclareWarAction.DeclareWarDetail detail)
+    {
+        if (ModInformation.IsClient) return false;
+        if (detail == DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility && warInitiator != Hero.MainHero)
+            detail = DeclareWarAction.DeclareWarDetail.Default;
+        return true;
+    }
+
+    // The server's mirrors never enter the list that QuestManager.HourlyTick walks.
+    [HarmonyPatch(typeof(QuestManager), nameof(QuestManager.HourlyTick))]
+    [HarmonyPostfix]
+    private static void Hourly()
+    {
+        if (ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+            dispatcher.RunAsOwners<Quest>(quest =>
+            {
+                if (quest.QuestDueTime.IsPast) quest.CompleteQuestWithTimeOut();
+            });
+    }
+
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.RaidCompleted))]
     [HarmonyPostfix]
     private static void RaidCompleted(BattleSideEnum winnerSide, RaidEventComponent raidEvent)

@@ -44,7 +44,8 @@ internal class NotableWantsDaughterFoundBranchPatches
 
         Request(__instance, Branch.WonFight);
         // A removed agent cannot start a conversation. The daughter still answers on the next visit.
-        if (Mission.Current?.MainAgent != null && __instance._daughterAgent?.IsActive() == true) return true;
+        var daughter = __instance._daughterAgent;
+        if (Mission.Current?.MainAgent != null && daughter != null && !daughter._isDeleted && daughter.IsActive()) return true;
         __instance._didPlayerBeatRouge = true;
         return false;
     }
@@ -69,6 +70,15 @@ internal class NotableWantsDaughterFoundBranchPatches
         };
     }
 
+    // Cancellation can arrive between choosing a line and the end of the conversation.
+    [HarmonyPatch(nameof(Quest.PlayerWonTheFight))]
+    [HarmonyPrefix]
+    private static bool Capture(Quest __instance) => __instance.IsOngoing && Mission.Current != null;
+
+    [HarmonyPatch(nameof(Quest.PlayerAcceptedDaughtersEscape))]
+    [HarmonyPrefix]
+    private static bool LetGo(Quest __instance) => __instance.IsOngoing;
+
     [HarmonyPatch(nameof(Quest.OnFinalize))]
     [HarmonyPrefix]
     private static bool FinalizeQuest(Quest __instance)
@@ -81,11 +91,6 @@ internal class NotableWantsDaughterFoundBranchPatches
         }
 
         if (ContainerProvider.TryResolve<IDaughterFoundFight>(out var fight)) fight.Finish(__instance);
-        var conversation = Campaign.Current.ConversationManager;
-        conversation.ConversationEndOneShot -= __instance.PlayerAcceptsDuelFight;
-        conversation.ConversationEndOneShot -= __instance.PlayerRejectsDuelFight;
-        conversation.ConversationEndOneShot -= __instance.PlayerWonTheFight;
-        conversation.ConversationEndOneShot -= __instance.PlayerAcceptedDaughtersEscape;
         return false;
     }
 

@@ -12,6 +12,9 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
+using GameInterface.Services.Locations.Messages.Conversation;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Tests.Services.Issues;
 using HarmonyLib;
 using Helpers;
@@ -97,9 +100,10 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MissionEndUsesTheServersPairAndAppliesOneOutcomeToAllThreeMachines(bool persuaded)
+    [InlineData(IssueOutcome.QuestSuccess, "asVE53ac")]
+    [InlineData(IssueOutcome.QuestFail, "ak2EMWWR")]
+    [InlineData(IssueOutcome.QuestTimeOut, "KAvwytDK")]
+    public void MissionEndUsesTheServersPairAndAppliesOneOutcomeToAllThreeMachines(IssueOutcome expected, string logId)
     {
         var server = scenario.Server;
         var owner = scenario.ClientA;
@@ -133,34 +137,76 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
 
         var player = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
         var before = player.Gold;
+        var router = server.Resolve<TestNetworkRouter>();
+        if (expected == IssueOutcome.QuestTimeOut) router.PauseLink(owner.NetPeer, server.NetPeer);
         owner.Call(() =>
         {
             using (new AllowedThread()) local.StartQuest();
             local._isQuestTargetMission = true;
-            if (persuaded) local._isDaughterPersuaded = true;
-            else local.PlayerAcceptedDaughtersEscape();
+            if (expected == IssueOutcome.QuestFail) local.PlayerAcceptedDaughtersEscape();
+            else local._isDaughterPersuaded = true;
             local.OnMissionEnded(null!);
         });
         var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
-        server.SimulateMessage(owner.NetPeer, request);
+        if (expected == IssueOutcome.QuestTimeOut)
+        {
+            // The owner finished the dialogue, but the server's hourly tick beat the result.
+            scenario.ExpireQuest(owner);
+            server.Call(() => Campaign.Current.QuestManager.HourlyTick());
+            router.ResumeLink(owner.NetPeer, server.NetPeer);
+            router.DrainReady();
+        }
+        else server.SimulateMessage(owner.NetPeer, request);
         environment.FlushCoalescer();
 
-        Assert.Equal(persuaded ? IssueOutcome.QuestSuccess : IssueOutcome.QuestFail,
+        var success = expected == IssueOutcome.QuestSuccess;
+        Assert.Equal(expected,
             Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Assert.True(mirror.IsFinalized);
         Assert.True(local.IsFinalized);
-        Assert.Equal(before + (persuaded ? mirror.RewardGold : 0), player.Gold);
-        Assert.Single(local.JournalEntries, entry => entry.LogText.GetID() == (persuaded ? "asVE53ac" : "ak2EMWWR"));
+        Assert.Equal(before + (success ? mirror.RewardGold : 0), player.Gold);
+        Assert.Single(local.JournalEntries, entry => entry.LogText.GetID() == logId);
         foreach (var instance in new[] { server, owner, scenario.ClientB })
         {
             instance.Call(() =>
             {
                 Assert.Null(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue);
                 var town = instance.GetRegisteredObject<Town>(townId);
-                Assert.Equal(persuaded ? 60f : 45f, town.Security);
-                Assert.Equal(persuaded ? 1000f : 995f, town.Prosperity);
+                Assert.Equal(success ? 60f : 45f, town.Security);
+                Assert.Equal(success ? 1000f : 995f, town.Prosperity);
                 Assert.All(accepted.CreatedHeroIds, id => Assert.True(instance.GetRegisteredObject<Hero>(id).IsDead));
             });
+        }
+    }
+
+    [Fact]
+    public void VisitorCannotReserveEitherHeroBeforeTheOwnerTalksToThem()
+    {
+        scenario.Accept(scenario.ClientA);
+        var server = scenario.Server;
+        var quest = Assert.IsType<Quest>(scenario.QuestOf(server));
+        server.Call(() =>
+        {
+            // QuestScenario normally leaves the location identity blank for both players.
+            foreach (var player in new[] { scenario.PlayerA, scenario.PlayerB })
+            {
+                var character = server.GetRegisteredObject<Hero>(player.HeroId).CharacterObject;
+                if (!server.ObjectManager.TryGetId(character, out var id))
+                    Assert.True(server.ObjectManager.AddExisting(id = player.HeroId + "_character", character));
+                Assert.True(server.Resolve<IPlayerManager>().ReplacePlayer(player,
+                    new Player(player.ControllerId, player.HeroId, player.MobilePartyId, player.ClanId, id)));
+            }
+        });
+
+        foreach (var hero in new[] { quest._daughterHero, quest._rogueHero })
+        {
+            server.NetworkSentMessages.Clear();
+            Assert.True(server.ObjectManager.TryGetId(hero.CharacterObject, out var id));
+            server.SimulateMessage(scenario.ClientB.NetPeer, new NetworkRequestLocationConversation("village_center", id, 1));
+            server.SimulateMessage(scenario.ClientA.NetPeer, new NetworkRequestLocationConversation("village_center", id, 2));
+            Assert.Equal(1, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkLocationConversationDenied>()).Generation);
+            Assert.Equal(2, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkAllowLocationConversation>()).Generation);
+            server.SimulateMessage(scenario.ClientA.NetPeer, new NetworkLocationConversationEnded());
         }
     }
 

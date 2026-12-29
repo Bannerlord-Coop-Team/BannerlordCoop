@@ -1,6 +1,4 @@
-﻿using Common.Logging;
-using GameInterface.Services.Issues.Framework.Interface;
-using Serilog;
+﻿using GameInterface.Services.Issues.Framework.Interface;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
@@ -12,8 +10,6 @@ namespace GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
 /// <summary>Run the owner's result without opening a mission on the server.</summary>
 internal sealed class NotableWantsDaughterFoundFinalizationProofStrategy : IFinalizationProofStrategy
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<NotableWantsDaughterFoundFinalizationProofStrategy>();
-
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
         if (quest is not Quest search || !search.IsOngoing) return false;
@@ -36,11 +32,6 @@ internal sealed class NotableWantsDaughterFoundFinalizationProofStrategy : IFina
             case Branch.Captured:
             case Branch.Persuaded:
             case Branch.RescuedAfterRaid:
-                if ((Branch)proof == Branch.Captured && !search._didPlayerBeatRouge)
-                {
-                    Logger.Warning("The fight for {quest} has not been won", search.StringId);
-                    return true;
-                }
                 search.ApplyDeliverySuccessConsequences();
                 // The framework snapshots the journal before the issue detaches.
                 search.AddLog(search.SuccessQuestLogText);

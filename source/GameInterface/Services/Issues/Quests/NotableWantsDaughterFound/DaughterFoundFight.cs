@@ -77,6 +77,7 @@ internal sealed class DaughterFoundFight : IDaughterFoundFight, IDisposable
 
         try
         {
+            if (!quest.IsOngoing) fight.WithdrawPending(quest.StartConversationAfterFight);
             foreach (var follower in followers)
             {
                 if (follower.Agent._isDeleted || !follower.Agent.IsActive()) continue;
