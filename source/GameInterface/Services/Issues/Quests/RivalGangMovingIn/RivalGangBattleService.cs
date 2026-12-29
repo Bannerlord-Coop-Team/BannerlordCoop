@@ -179,6 +179,7 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         var owner = battle.AttackerSide.Parties.FirstOrDefault(p => p.Party == party.Party);
         if (owner?.Troops != null)
             GameThread.RunSafe(() => owner.CommitXpGain(), context: nameof(FinalizeBattle));
+
         battle._battleState = result;
         battle.FinalizeEvent();
     }
