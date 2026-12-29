@@ -714,6 +714,9 @@ internal class MapEventPatches
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.IsBattleModeBusy(mapEvent);
 
+    internal static bool HasOccupiedFieldBattleMission(MapEvent mapEvent) =>
+        mapEvent.IsFieldBattle && !mapEvent.IsNavalMapEvent && HasOccupiedBattleMission(mapEvent);
+
     internal static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.HasOccupiedBattleMission(mapEvent);
@@ -831,6 +834,7 @@ internal class InteractionPatches
     private static void Postfix_CanPartyJoinBattle(
         MapEvent __instance,
         PartyBase party,
+        BattleSideEnum side,
         ref bool __result)
     {
         // Always allow a player party to join, on both client and server. The joining client evaluates this when
@@ -848,7 +852,17 @@ internal class InteractionPatches
             return;
 
         if (!__result)
+        {
+            // Keep the mission's attackers for the result. Only relax vanilla's war check against defenders.
+            if (side != BattleSideEnum.Attacker || party?.MapEventSide != __instance.AttackerSide ||
+                !MapEventPatches.HasOccupiedFieldBattleMission(__instance)) return;
+
+            var faction = party.MapFaction;
+            __result = __instance.AttackerSide.Parties.All(ally => ally.Party.IsActive && !ally.Party.MapFaction.IsAtWarWith(faction)) &&
+                __instance.DefenderSide.Parties.All(enemy => enemy.Party.IsActive &&
+                    (enemy.Party.MapFaction.IsAtWarWith(faction) || __instance.MadePeaceDuringBattle(faction, enemy.Party.MapFaction)));
             return;
+        }
 
         // After a war, peace or clan change the game asks again for every attacker already in the battle and removes the
         // refused ones. The rules below only keep new AI parties out.

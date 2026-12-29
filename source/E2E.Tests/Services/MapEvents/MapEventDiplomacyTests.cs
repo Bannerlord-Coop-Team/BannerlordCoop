@@ -1,4 +1,5 @@
-﻿using E2E.Tests.Util;
+﻿using Coop.Core.Server.Services.Instances;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -149,6 +150,57 @@ public class MapEventDiplomacyTests : MapEventTestBase
             Assert.Same(joinerClient.GetRegisteredObject<MapEvent>(battle.MapEventId), PlayerEncounter.Battle);
             Assert.Same(MobileParty.MainParty.Party, Assert.Single(PlayerEncounter.Battle.AttackerSide.Parties).Party);
         });
+    }
+
+    [Fact]
+    public void PeaceDuringFieldMission_KeepsTheAiAttackerForTheDefendersBattleResult()
+    {
+        using var clock = new MapClockScope();
+        var battle = CreateServerMapEvent();
+        RegisterAsPlayerParty("Defender", TestEnvironment.CreateRegisteredObject<Hero>(), battle.DefenderPartyId);
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "Defender");
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            KingdomTestSetup.PutInNewKingdomAndActivate(attacker);
+            KingdomTestSetup.PutInNewKingdomAndActivate(defender);
+            FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+            new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+            Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+            var participant = Assert.Single(mapEvent.AttackerSide.Parties);
+            var missions = Server.Resolve<IMissionManager>();
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(battle.MapEventId));
+            try
+            {
+                Assert.True(missions.TryEnterMission(client.NetPeer, "Defender", battle.MapEventId, out _));
+                Campaign.Current.MapTimeTracker.Tick(CampaignTime.SecondsInMinute);
+                MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
+
+                Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+                Assert.Same(participant, Assert.Single(mapEvent.AttackerSide.Parties));
+                Assert.Same(mapEvent, attacker.MapEvent);
+            }
+            finally
+            {
+                missions.TryLeaveMission(client.NetPeer, "Defender", battle.MapEventId, out _);
+                ServerBattleModeArbiter.Release(battle.MapEventId);
+            }
+        }, MapEventDisabledMethods);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
+        foreach (var instance in Clients)
+        {
+            instance.Call(() =>
+            {
+                var mapEvent = instance.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var attacker = instance.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+                Assert.Same(attacker.Party, Assert.Single(mapEvent.AttackerSide.Parties).Party);
+            });
+        }
     }
 
     [Theory]
