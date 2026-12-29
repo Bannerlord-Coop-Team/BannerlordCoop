@@ -7,7 +7,6 @@ using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using Behavior = SandBox.Issues.SnareTheWealthyIssueBehavior;
 using Quest = SandBox.Issues.SnareTheWealthyIssueBehavior.SnareTheWealthyIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.SnareTheWealthy.Patches;
@@ -89,10 +88,6 @@ internal class SnareTheWealthyWorldPatches
             quest.OnFinalize();
         }
     }
-
-    [HarmonyPatch(typeof(Behavior), nameof(Behavior.SyncData))]
-    [HarmonyPostfix]
-    private static void Save(IDataStore dataStore) => Run(events => events.SyncData(dataStore));
 
     private static void Run(Action<SnareTheWealthyWorldEventHandler> action)
     {

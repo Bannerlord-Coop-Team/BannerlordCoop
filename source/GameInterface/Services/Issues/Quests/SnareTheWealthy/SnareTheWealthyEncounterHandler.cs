@@ -155,6 +155,7 @@ internal class SnareTheWealthyEncounterHandler : IHandler
             try
             {
                 quest.SpawnQuestParties();
+                events.TrackParties(quest);
             }
             catch
             {
