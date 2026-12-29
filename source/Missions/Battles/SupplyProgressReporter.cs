@@ -23,14 +23,16 @@ public class SupplyProgressReporter : ISupplyProgressReporter
 
     private readonly INetwork relayNetwork;
     private readonly IBattleSession session;
+    private readonly IBattleDeploymentCoordinator deployment;
 
     private float reportTimer;
     private readonly Dictionary<string, int> lastReport = new();
 
-    public SupplyProgressReporter(INetwork relayNetwork, IBattleSession session)
+    public SupplyProgressReporter(INetwork relayNetwork, IBattleSession session, IBattleDeploymentCoordinator deployment)
     {
         this.relayNetwork = relayNetwork;
         this.session = session;
+        this.deployment = deployment;
     }
 
     public void Tick(float dt)
@@ -52,8 +54,12 @@ public class SupplyProgressReporter : ISupplyProgressReporter
         bool changed = false;
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
         {
+            var playerPartyId = supplier.PlayerPartyId;
             foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
+                // If we disconnect during placement the host never sees our withheld spawns.
+                if (deployment.ShouldWithhold(partyId == playerPartyId)) continue;
+
                 entries.Add(new SupplyProgressEntry(partyId, committed));
                 if (!lastReport.TryGetValue(partyId, out var last) || last != committed)
                 {
