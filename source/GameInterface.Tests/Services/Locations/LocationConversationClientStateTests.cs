@@ -53,6 +53,27 @@ public sealed class LocationConversationClientStateTests
     }
 
     [Fact]
+    public void ScriptedApproach_RetriesAfterDenial_WithoutOverlappingOrRepeatingAConversation()
+    {
+        var state = new LocationConversationClientState();
+        var agent = NewAgent();
+        state.QueueScripted(agent, "location", "hero", () => true);
+        Assert.True(state.TryBeginScripted(1f, out var first));
+        Assert.False(state.TryBeginPending(NewAgent(), "location", "other", out _));
+        Assert.False(LocationConversationPatches.CancelPending(state, first.Generation));
+        Assert.False(state.TryBeginScripted(1.1f, out _));
+
+        Assert.True(state.TryBeginScripted(2f, out var retry));
+        Assert.NotEqual(first.Generation, retry.Generation);
+        Assert.False(state.TryTakePending(first.Generation, out _));
+        Assert.True(state.TryTakePending(retry.Generation, out var approved));
+        Assert.Same(agent, approved.Agent);
+        state.Hold("location|hero");
+        state.ClearHeld();
+        Assert.False(state.TryBeginScripted(3f, out _));
+    }
+
+    [Fact]
     public void Clear_PreservesMonotonicGenerationAcrossMissionReentry()
     {
         var state = new LocationConversationClientState();
