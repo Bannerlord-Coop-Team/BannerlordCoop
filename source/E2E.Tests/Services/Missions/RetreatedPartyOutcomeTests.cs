@@ -105,7 +105,9 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             float retreaterInfluenceBefore = retreaterParty.LeaderHero.Clan.Influence;
 
             var enemyParty = Server.GetRegisteredObject<MobileParty>(setup.EnemyPartyId);
-            // Rewards scale with the defeated side's losses, so remove the enemy's regular troops before setting victory.
+            // The enemy can spawn with just its hero, so give it troops to lose before recording its strength.
+            SetTroops(enemyParty, GameObjectCreator.CreateInitializedObject<CharacterObject>(), 10);
+            mapEvent.RecalculateStrengthOfSides();
             enemyParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
             mapEvent.BattleState = BattleState.DefenderVictory;
 
