@@ -168,6 +168,8 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
             fighter.IsKilled || fighter.IsWounded || fighter.IsRouted) return;
 
         party.OnTroopRouted(troop);
+        // RoutedInBattle only records regulars. Count a routed hero here too.
+        party.Party.MapEventSide.TroopCasualties++;
     }
 
     public void Release(Quest quest)
@@ -208,6 +210,11 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         {
             Logger.Error(e, "Could not apply gang fight XP for {quest}", quest.StringId);
         }
+
+        // The solo mission reports kills and wounds to MapEventParty. Incidents read the side totals at MapEventEnded.
+        foreach (var side in battle.Sides)
+            side.TroopCasualties += side.Parties.Sum(p => p.DiedInBattle.TotalManCount + p.WoundedInBattle.TotalManCount);
+
         battle._battleState = result;
         battle.FinalizeEvent();
     }
