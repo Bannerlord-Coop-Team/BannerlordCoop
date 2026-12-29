@@ -265,6 +265,14 @@ public class MapEventDiplomacyTests : MapEventTestBase
                 Assert.False(attackingFaction.IsAtWarWith(defendingFaction));
 
                 Campaign.Current.Models.BattleRewardModel = new GuaranteedCaptureModel();
+                var releases = new List<(PartyBase Captor, EndCaptivityDetail Detail)>();
+                if (playerWon)
+                {
+                    CampaignEvents.HeroPrisonerReleased.AddNonSerializedListener(this, (prisoner, captor, _, detail, _) =>
+                    {
+                        if (prisoner == hero) releases.Add((captor, detail));
+                    });
+                }
                 var reservation = Guid.NewGuid();
                 if (!playerWon)
                     broker.Publish(joiner.NetPeer, new BattleJoinAccepted(id, "Joiner", reservation));
@@ -285,7 +293,9 @@ public class MapEventDiplomacyTests : MapEventTestBase
                 Assert.False(hero.IsPrisoner);
                 if (playerWon)
                 {
-                    Assert.True(hero.IsReleased);
+                    var release = Assert.Single(releases);
+                    Assert.Same(defender.Party, release.Captor);
+                    Assert.Equal(EndCaptivityDetail.ReleasedAfterPeace, release.Detail);
                     var loot = Assert.Single(Server.InternalMessages.GetMessages<PlayerPrisonersLooted>(),
                         message => message.Player.ControllerId == "Defender");
                     Assert.True(Server.ObjectManager.TryGetHandle(troop, out var handle));
@@ -301,6 +311,7 @@ public class MapEventDiplomacyTests : MapEventTestBase
             }
             finally
             {
+                CampaignEvents.HeroPrisonerReleased.ClearListeners(this);
                 missions.TryLeaveMission(client.NetPeer, "Defender", id, out _);
                 ServerBattleModeArbiter.Release(id);
             }
