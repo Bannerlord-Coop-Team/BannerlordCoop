@@ -77,6 +77,30 @@ public class PlayerPartyInteractionFlowTests : PlayerPartyInteractionTestBase
     }
 
     [Fact]
+    public void ResponderCapturedDuringInteraction_EndsSessionForBothPlayers()
+    {
+        var parties = CreateTwoPlayerPartiesWithHeroes();
+        var responderMobilePartyId = GetMobilePartyId(Server, parties.ResponderPartyId);
+        var captorPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+
+        RequestInteraction(parties.Client1, parties.InitiatorPartyId, parties.ResponderPartyId);
+        var started = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+        parties.Client1.Call(() => Assert.Equal(started.SessionId, PlayerPartyInteractionDialogState.SessionId));
+
+        DefeatPlayerPartyInBattle(parties.ResponderHeroId, responderMobilePartyId, captorPartyId);
+
+        AssertCaptivity(Server, parties.ResponderHeroId, captorPartyId);
+        // The clients share the static dialog state, so check delivery on each client too.
+        foreach (var client in Clients)
+        {
+            var ended = Assert.Single(client.InternalMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
+            Assert.Equal(started.SessionId, ended.SessionId);
+            Assert.Equal(PlayerPartyInteractionOutcomeType.Left, ended.OutcomeType);
+            AssertInteractionStateCleared(client);
+        }
+    }
+
+    [Fact]
     public void ClientRequest_InactivePlayerParty_DeniesWithoutStartingDialog()
     {
         var (client1, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();

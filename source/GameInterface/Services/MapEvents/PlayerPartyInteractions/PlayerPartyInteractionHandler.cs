@@ -11,7 +11,9 @@ using GameInterface.Configuration;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Kingdoms;
+using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
@@ -153,6 +155,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Subscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Subscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Subscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
+        messageBroker.Subscribe<PrisonerTaken>(Handle_PrisonerTaken);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
         if (ModInformation.IsServer)
@@ -178,6 +181,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Unsubscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
+        messageBroker.Unsubscribe<PrisonerTaken>(Handle_PrisonerTaken);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
         // The dialog state is a process-wide static, not container state: a session that ends mid-dialog
@@ -371,6 +375,9 @@ internal class PlayerPartyInteractionHandler : IHandler
                 conversationManager.EndConversation();
 
             var hostileEncounterStarted = hostileEncounterSessionIds.Remove(message.SessionId);
+            // Captivity owns the encounter and prisoner menu until release.
+            if (PlayerCaptivity.IsCaptive) return;
+
             if (message.OutcomeType != PlayerPartyInteractionOutcomeType.HostileDemandAccepted || !hostileEncounterStarted)
             {
                 if (conversationWasOpened)
@@ -492,6 +499,17 @@ internal class PlayerPartyInteractionHandler : IHandler
 
         if (session.InitiatorAcceptedTrade && session.ResponderAcceptedTrade)
             EndSession(session, PlayerPartyInteractionOutcomeType.TradeAccepted);
+    }
+
+    private void Handle_PrisonerTaken(MessagePayload<PrisonerTaken> payload)
+    {
+        // Companions taken from the same party also raise PrisonerTaken.
+        if (!payload.What.PrisonerHero.IsPlayerHero()) return;
+        if (!objectManager.TryGetIdWithLogging(payload.What.PrisonerParty.Party, out var partyId)) return;
+
+        var session = FindExistingSession(partyId);
+        if (session != null)
+            EndSession(session, PlayerPartyInteractionOutcomeType.Left);
     }
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)
