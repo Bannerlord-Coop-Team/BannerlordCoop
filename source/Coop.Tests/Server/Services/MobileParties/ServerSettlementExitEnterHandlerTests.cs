@@ -101,19 +101,29 @@ public class ServerSettlementExitEnterHandlerTests : IDisposable
         settlements.Verify(service => service.CorrectPartyPosition(party), Times.Never);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DeadlineReached_RejectsEvenIfPartyIsNowInRange(bool inRange)
+    [Fact]
+    public void DeadlineReached_RejectsPartyStillOutOfRange()
     {
         RequestEntry();
         Tick(Stopwatch.Frequency - 1);
         Assert.Empty(network.SentNetworkMessages);
 
-        if (inRange) AllowDistance();
         Tick(Stopwatch.Frequency);
 
         AssertRejected();
+    }
+
+    [Fact]
+    public void FirstTickAfterDeadline_ApprovesPartyNowInRange()
+    {
+        RequestEntry();
+        party._position = party.MoveTargetPoint;
+        AllowDistance();
+        Tick(2 * Stopwatch.Frequency);
+
+        Assert.IsType<NetworkStartSettlementEncounter>(Assert.Single(network.GetPeerMessages(peer)));
+        settlements.Verify(service => service.PartyEnterSettlement(party, town), Times.Once);
+        settlements.Verify(service => service.CorrectPartyPosition(party), Times.Never);
     }
 
     [Fact]

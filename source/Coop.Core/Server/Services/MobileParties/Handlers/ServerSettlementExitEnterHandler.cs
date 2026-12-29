@@ -159,9 +159,7 @@ public class ServerSettlementExitEnterHandler : IHandler
             return;
         }
 
-        // CampaignTick runs with the map paused, but a save can skip ticks past the deadline.
-        if (deadline.HasValue && (Timestamp() >= deadline.Value ||
-            (mobileParty.CurrentSettlement == null && !TargetsByLand(mobileParty, settlement))))
+        if (deadline.HasValue && mobileParty.CurrentSettlement == null && !TargetsByLand(mobileParty, settlement))
         {
             RejectDistance(peer, payload, mobileParty, SettlementEncounterDistanceValidator.TooFar);
             return;
@@ -193,9 +191,11 @@ public class ServerSettlementExitEnterHandler : IHandler
             return;
         }
 
+        // A save can skip ticks, so even the first tick past the deadline gets a distance check.
         if (!distanceValidator.TryValidate(mobileParty, settlement, out var rejectionReason))
         {
             if (rejectionReason == SettlementEncounterDistanceValidator.TooFar &&
+                (!deadline.HasValue || Timestamp() < deadline.Value) &&
                 TargetsByLand(mobileParty, settlement) && mobileParty.PartyMoveMode == MoveModeType.Point &&
                 mobileParty.IsMoving)
             {
