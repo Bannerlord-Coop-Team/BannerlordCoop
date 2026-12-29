@@ -7,7 +7,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.ExtortionByDesertersIssueBehavior
 namespace GameInterface.Services.Issues.Quests.ExtortionByDeserters;
 
 /// <summary>Enables the deserter quest through the shared ownership framework.</summary>
-internal class ExtortionByDesertersDescriptor : IQuestTypeDescriptor
+internal class ExtortionByDesertersDescriptor : IQuestTypeDescriptor, IFinalizeQuestOnIssueEndDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }

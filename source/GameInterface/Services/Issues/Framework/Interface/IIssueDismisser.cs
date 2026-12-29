@@ -10,6 +10,9 @@ public interface IIssueDismisser
     // Ends the issue without running any vanilla outcome, freeing companions it sent as troops
     void Dismiss(IssueBase issue);
 
+    // Removes a saved quest copy without running its gameplay hooks or raising OnQuestCompleted.
+    void DiscardQuest(QuestBase quest);
+
     // Drops sent companions whose death already ran without making them Dead, the way vanilla's return drops dead ones
     void LeaveBehindDeadCompanions(IssueBase issue);
 

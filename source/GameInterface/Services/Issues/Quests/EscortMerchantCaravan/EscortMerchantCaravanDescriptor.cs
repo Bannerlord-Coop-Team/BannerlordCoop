@@ -4,7 +4,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.EscortMerchantCaravanIssueBehavio
 
 namespace GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
 
-internal sealed class EscortMerchantCaravanDescriptor : IQuestTypeDescriptor
+internal sealed class EscortMerchantCaravanDescriptor : IQuestTypeDescriptor, IFinalizeQuestOnIssueEndDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }

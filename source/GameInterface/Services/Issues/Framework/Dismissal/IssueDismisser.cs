@@ -41,7 +41,25 @@ internal class IssueDismisser : IIssueDismisser
             }
         }
 
+        var quest = issue.IssueQuest;
         issue.IssueFinalized();
+
+        // With quests disabled the finalization patches are off, but a started quest still travels in the join save.
+        if (quest != null && Campaign.Current.QuestManager.Quests.Contains(quest)) DiscardQuest(quest);
+    }
+
+    public void DiscardQuest(QuestBase quest)
+    {
+        quest.ClearRelatedFields();
+        quest._questState = QuestBase.QuestStates.Finalized;
+        quest.OfferDialogFlow = null;
+        quest.DiscussDialogFlow = null;
+        quest.QuestCharacterDialogFlow = null;
+        quest.RemoveAllTrackedObjects();
+        if (!string.IsNullOrEmpty(quest.StringId) &&
+            !Campaign.Current.QuestManager.Quests.Any(other => other != quest && other.StringId == quest.StringId))
+            quest.RemoveAllMapMarkers();
+        Campaign.Current.QuestManager.OnQuestFinalized(quest);
     }
 
     public void LeaveBehindDeadCompanions(IssueBase issue)
