@@ -284,16 +284,17 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
     }
 
-    private void CancelProvisionalPlayerHandoff(string controllerId)
+    private void CancelPlayerReturn(string controllerId)
     {
         GameThread.RunSafe(() =>
         {
+            CoopTroopSupplierRegistry.EndReturn(session.InstanceId, controllerId);
             if (!playerHandoffs.TryGetValue(controllerId, out var handoff)) return;
             playerHandoffs.Remove(controllerId);
             confirmedPlayerHandoffs.Remove(handoff.Previous.AgentId);
             Restore(handoff.Previous.AgentId, handoff.Previous.AuthorityRevision);
             Restore(handoff.Previous.MountAgentId, handoff.Previous.MountAuthorityRevision);
-        }, context: nameof(CancelProvisionalPlayerHandoff));
+        }, context: nameof(CancelPlayerReturn));
 
         void Restore(Guid agentId, long revision)
         {
@@ -320,7 +321,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     {
         var controllerId = payload.What.ControllerId;
         if (payload.What.InstanceId != null && payload.What.InstanceId != session.InstanceId) return;
-        CancelProvisionalPlayerHandoff(controllerId);
+        CancelPlayerReturn(controllerId);
         if (session.IsHostController(controllerId)) return;
         if (!session.IsLocalHost)
         {
@@ -337,7 +338,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private void HandlePartyWithdrawal(string controllerId, string instanceId, string reason)
     {
         if (instanceId != null && instanceId != session.InstanceId) return;
-        CancelProvisionalPlayerHandoff(controllerId);
+        CancelPlayerReturn(controllerId);
         GameThread.RunSafe(() => MarkPartyWithdrawal(controllerId, reason), context: nameof(HandlePartyWithdrawal));
     }
 

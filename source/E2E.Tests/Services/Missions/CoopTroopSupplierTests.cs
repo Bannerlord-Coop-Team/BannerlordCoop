@@ -223,6 +223,28 @@ public class CoopTroopSupplierTests
     }
 
     [Fact]
+    public void ReturnWaitEndsOnTimeoutOrDisconnect_AndSkipsAnExhaustedParty()
+    {
+        var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        var party = new PartyReserve("party", 0, Entries(1), absentControllerId: "owner");
+        var adopted = new[] { Serializer.DeepClone(party) };
+        supplier.SetReserve(adopted, 1, 0, 1000);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, flushRequested: true);
+        var now = DateTime.UtcNow;
+        Assert.True(supplier.HasPendingReturn(now));
+        supplier.EndReturn("other");
+        Assert.True(supplier.HasPendingReturn(now));
+        Assert.False(supplier.HasPendingReturn(now.AddMinutes(5)));
+
+        // A disconnect during loading hands the party back. The host fields the last troop before the next return.
+        supplier.SetReserve(adopted, 1, 0, 1000);
+        Assert.False(supplier.HasPendingReturn(now));
+        supplier.SupplyTroops(1);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, flushRequested: true);
+        Assert.False(supplier.HasPendingReturn(now));
+    }
+
+    [Fact]
     public void SetReserve_WithSuppliedPointer_ResumesMidway()
     {
         // Migration: a new owner is handed the full list at the server's pointer and continues from there.

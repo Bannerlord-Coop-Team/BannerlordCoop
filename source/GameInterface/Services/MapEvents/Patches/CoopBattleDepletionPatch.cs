@@ -1,4 +1,6 @@
+﻿using System;
 using System.Runtime.CompilerServices;
+using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -28,7 +30,7 @@ internal class CoopBattleDepletionPatch
     private static readonly ConditionalWeakTable<DefaultBattleMissionAgentSpawnLogic, bool[]> SideHadAgents = new();
 
     [HarmonyPrefix]
-    private static bool Prefix(DefaultBattleMissionAgentSpawnLogic __instance, BattleSideEnum side, ref bool __result)
+    internal static bool Prefix(DefaultBattleMissionAgentSpawnLogic __instance, BattleSideEnum side, ref bool __result)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return true;
         if (side != BattleSideEnum.Attacker && side != BattleSideEnum.Defender) return true;
@@ -48,6 +50,18 @@ internal class CoopBattleDepletionPatch
         if (active > 0)
         {
             had[(int)side] = true;
+            __result = false;
+        }
+        else if (CoopTroopSupplierRegistry.GetSupplier(BattleSpawnGate.ActiveMapEventId, side)
+            ?.HasPendingReturn(DateTime.UtcNow) == true)
+        {
+            // BattleEndLogic also counts an empty side as fleeing once its retreat timer runs out.
+            var end = mission.GetMissionBehavior<BattleEndLogic>();
+            if (end != null)
+            {
+                if (side == mission.PlayerTeam.Side) end._playerSideNotYetRetreatingTime = MissionTime.Now;
+                else end._enemySideNotYetRetreatingTime = MissionTime.Now;
+            }
             __result = false;
         }
         else

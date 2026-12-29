@@ -1,10 +1,14 @@
 ﻿using System.Linq;
+using Common;
+using Common.Util;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Handlers;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
@@ -16,6 +20,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -646,6 +651,64 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         hostDefenderSupplier.SupplyTroops(suppliedLocally - reportedToLedger);
 
         return (mapEventId, returnerMepId, hostDefenderSupplier);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LastDefenderFallsDuringReturn_HostWaitsUntilThePlayerDeploysOrLeaves(bool deploys)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, _, _) = SetupHostAheadOfLedger(reportedToLedger: 1, suppliedLocally: 3);
+        var host = Clients.First();
+        var returner = Clients.Skip(1).First();
+        BattleSpawnGate.BeginBattle(mapEventId);
+        try
+        {
+            EnterBattle(returner, mapEventId, missionReady: false);
+            host.Call(() =>
+            {
+                var mission = CreateConnectedMission(fixture, host, mapEventId);
+                mission.PlayerTeam = mission.AttackerTeam;
+                mission.MainAgent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                    .Team(mission.AddTeam(BattleSideEnum.Attacker)).Controller(AgentControllerType.Player));
+                mission.Shell.MissionTimeTracker = new MissionTimeTracker();
+                var controller = host.Resolve<CoopBattleController>();
+                controller.Session.TryBegin(mapEventId);
+                controller.Deployment.OnLocalDeploymentFinished();
+                var end = AttachBattleEndLogic(mission, controller);
+                var logic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
+                var team = mission.AddTeam(BattleSideEnum.Defender);
+                var defender = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team));
+                Assert.False(DefendersDepleted());
+
+                Assert.True(AgentMirror.TryGet(defender, out var last));
+                last.IsActive = false;
+                mission.Shell.MissionTimeTracker.Tick(30f);
+                Assert.False(DefendersDepleted());
+                Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
+
+                var broker = host.Resolve<IMessageBroker>();
+                if (deploys)
+                    broker.Publish(returner, new NetworkBattleDeploymentFinished("returner-ctrl"));
+                else
+                    broker.Publish(Server, new MissionPeerLeft("returner-ctrl", mapEventId));
+                GameThread.Run(() => { }, blocking: true);
+                Assert.True(DefendersDepleted());
+
+                bool DefendersDepleted()
+                {
+                    bool depleted = false;
+                    Assert.False(CoopBattleDepletionPatch.Prefix(logic, BattleSideEnum.Defender, ref depleted));
+                    return depleted;
+                }
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        }
     }
 
     /// <summary>

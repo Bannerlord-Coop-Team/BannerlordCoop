@@ -73,6 +73,13 @@ public static class CoopTroopSupplierRegistry
         }
     }
 
+    /// <summary>A returning player committed deployment or left the mission.</summary>
+    internal static void EndReturn(string mapEventId, string controllerId)
+    {
+        foreach (var supplier in GetSuppliers(mapEventId))
+            supplier.EndReturn(controllerId);
+    }
+
     /// <summary>Drop everything for a battle (on mission end).</summary>
     public static void ClearBattle(string mapEventId)
     {

@@ -55,7 +55,7 @@ internal class BattleTroopReserveHandler : IHandler
         GameThread.RunSafe(() =>
         {
             var dropped = supplier.SetReserve(message.Parties, message.SideTotalTroops,
-                message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision);
+                message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision, message.FlushRequested);
             SendFlushAck(message, dropped);
         });
     }

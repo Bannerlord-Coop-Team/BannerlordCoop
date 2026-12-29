@@ -67,9 +67,13 @@ public class PartyReserve
     [ProtoMember(8)]
     public bool HasPlayerOwnedPartiesBefore { get; }
 
+    /// <summary>Whose deployment the host must wait for if it hands this party back with troops left.</summary>
+    [ProtoMember(9)]
+    public string AbsentControllerId { get; }
+
     public PartyReserve(string partyId, int suppliedCount, TroopReserveEntry[] entries,
         bool isReceiverPlayerParty = false, int sideOffset = 0, int playerOwnedRank = -1,
-        int playerOwnedPartiesBefore = 0)
+        int playerOwnedPartiesBefore = 0, string absentControllerId = null)
     {
         PartyId = partyId;
         SuppliedCount = suppliedCount;
@@ -79,5 +83,6 @@ public class PartyReserve
         PlayerOwnedRank = playerOwnedRank;
         PlayerOwnedPartiesBefore = playerOwnedPartiesBefore;
         HasPlayerOwnedPartiesBefore = true;
+        AbsentControllerId = absentControllerId;
     }
 }

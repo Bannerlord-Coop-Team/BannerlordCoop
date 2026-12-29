@@ -200,6 +200,15 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             if (!IsOwnedByRequester(owningController, controllerId, isHost))
                 continue;
 
+            string absentControllerId = null;
+            if (owningController == null && !mapEvent.IsNavalMapEvent)
+            {
+                absentControllerId = partyOwnerController ?? armyLeaderController;
+                // A player offline before mission entry can also reclaim a party the host was fielding.
+                if (absentControllerId == null && !TryGetOwningPlayer(party, null, null, out absentControllerId))
+                    TryGetArmyLeaderPlayer(party, null, null, out absentControllerId);
+            }
+
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
 
@@ -210,7 +219,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 isReceiverPlayerParty: IsPartyRegisteredToController(party, controllerId),
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
-                playerOwnedPartiesBefore: playerOwnedPartiesBefore);
+                playerOwnedPartiesBefore: playerOwnedPartiesBefore,
+                absentControllerId: absentControllerId);
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else

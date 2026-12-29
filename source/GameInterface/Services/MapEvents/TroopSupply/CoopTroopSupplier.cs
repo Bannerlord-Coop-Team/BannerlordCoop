@@ -126,6 +126,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private sealed class PartyState
     {
         public string PartyId;
+        public string AbsentControllerId;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
         // The next entry to hand out. Entries before it can still be queued, so ledger reports use GetCommittedSupply.
         public int Supplied;
@@ -145,6 +146,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     private readonly object gate = new object();
     private readonly List<PartyState> parties = new List<PartyState>();
+    private readonly Dictionary<string, DateTime> returnDeadlines = new();
     // seed -> partyId, rebuilt alongside `parties` in SetReserve, so GetParty/FindPartyId is O(1) instead of
     // scanning every party's entries per agent. Entry seeds are server-unique, so one seed maps to one party.
     private readonly Dictionary<int, string> seedToPartyId = new Dictionary<int, string>();
@@ -194,7 +196,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// </para>
     /// </summary>
     public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
-        int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0)
+        int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0,
+        bool flushRequested = false)
     {
         var dropped = new List<(string PartyId, int Committed)>();
         lock (gate)
@@ -225,9 +228,12 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     if (priorParties.TryGetValue(party.PartyId, out var local) && local.Supplied > supplied)
                         supplied = Math.Min(local.Supplied, entries.Length);
                     priorParties.Remove(party.PartyId); // kept — not part of the dropped set
+                    // A second disconnect can give the host the party back before the player joined the mission.
+                    if (party.AbsentControllerId != null) returnDeadlines.Remove(party.AbsentControllerId);
                     var state = new PartyState
                     {
                         PartyId = party.PartyId,
+                        AbsentControllerId = party.AbsentControllerId,
                         Entries = entries,
                         Supplied = supplied,
                         ServerSupplied = Math.Min(supplied, Math.Max(party.SuppliedCount, local?.ServerSupplied ?? 0)),
@@ -267,7 +273,16 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
             foreach (var prior in priorParties.Values)
-                dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
+            {
+                int committed = GetCommittedSupply(prior);
+                dropped.Add((prior.PartyId, committed));
+                if (flushRequested && prior.AbsentControllerId != null && committed < prior.Entries.Length)
+                {
+                    // Allow the server's two-minute join window plus deployment, even if a failed load sends no leave.
+                    returnDeadlines[prior.AbsentControllerId] = DateTime.UtcNow.AddMinutes(2)
+                        .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
+                }
+            }
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
@@ -275,6 +290,21 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         Logger.Information("[TroopSupply] Supplier {MapEvent} side {Side}: SetReserve {Parties} parties / {Entries} troops ({Dropped} parties dropped), receiver party {PlayerParty}",
             MapEventId, Side, parties.Count, NumTroopsNotSupplied, dropped.Count, PlayerPartyId);
         return dropped;
+    }
+
+    internal bool HasPendingReturn(DateTime now)
+    {
+        lock (gate)
+        {
+            foreach (var deadline in returnDeadlines.Values)
+                if (now < deadline) return true;
+            return false;
+        }
+    }
+
+    internal void EndReturn(string controllerId)
+    {
+        lock (gate) returnDeadlines.Remove(controllerId);
     }
 
     private int GetCommittedSupply(PartyState party)
