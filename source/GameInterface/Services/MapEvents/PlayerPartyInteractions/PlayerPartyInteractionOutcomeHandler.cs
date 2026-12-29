@@ -10,6 +10,7 @@ using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapTracking;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.TroopRosters.Data;
 using Serilog;
@@ -541,6 +542,11 @@ internal class PlayerPartyInteractionOutcomeHandler
             Logger.Warning("Unable to apply player-party trade: responder party not found. PartyId={PartyId}", outcome.ResponderPartyId);
             return PlayerPartyTradeRefusedReason.PartyMissing;
         }
+
+        // Capture can run after the final acceptance removed the session but before the game thread applies the trade.
+        if (!initiatorParty.MobileParty.IsAvailableForConversation() ||
+            !responderParty.MobileParty.IsAvailableForConversation())
+            return PlayerPartyTradeRefusedReason.PartyMissing;
 
         var initiatorOffer = BuildAcceptedOffer(
             initiatorParty,

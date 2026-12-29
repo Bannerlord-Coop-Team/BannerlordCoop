@@ -11,15 +11,14 @@ using GameInterface.Configuration;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
-using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Kingdoms;
-using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using LiteNetLib;
 using SandBox.View.Map;
 using Serilog;
@@ -68,6 +67,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerManager playerManager;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly INetworkConfig configuration;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
@@ -91,6 +91,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Player party id to the map event its close named; a null id closes any hostile encounter start of that party.
     private readonly Dictionary<string, string> closedHostileEncounterMapEventIds = new Dictionary<string, string>();
     private bool presentationTickRegistered;
+    private IMbEvent<PartyBase, Hero> heroPrisonerTaken;
     private readonly System.Threading.Timer pvpRulesTimer;
     private int isDisposed;
 
@@ -100,6 +101,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
+        IPlayerManager playerManager,
         ConversationPartyTracker conversationPartyTracker,
         INetworkConfig configuration,
         IPlayerPartyHostileEncounterService hostileEncounterService,
@@ -120,6 +122,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.playerManager = playerManager;
         this.conversationPartyTracker = conversationPartyTracker;
         this.configuration = configuration;
         this.hostileEncounterService = hostileEncounterService;
@@ -155,7 +158,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Subscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Subscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Subscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
-        messageBroker.Subscribe<PrisonerTaken>(Handle_PrisonerTaken);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
         if (ModInformation.IsServer)
@@ -166,6 +168,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     {
         Interlocked.Exchange(ref isDisposed, 1);
         pvpRulesTimer?.Dispose();
+        heroPrisonerTaken?.ClearListeners(this);
 
         if (presentationTickRegistered && Campaign.Current != null)
             CampaignEvents.TickEvent.ClearListeners(this);
@@ -181,7 +184,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Unsubscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
-        messageBroker.Unsubscribe<PrisonerTaken>(Handle_PrisonerTaken);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
         // The dialog state is a process-wide static, not container state: a session that ends mid-dialog
@@ -197,6 +199,12 @@ internal class PlayerPartyInteractionHandler : IHandler
         PartyBase responderParty)
     {
         if (ModInformation.IsClient) return false;
+
+        if (heroPrisonerTaken == null)
+        {
+            heroPrisonerTaken = CampaignEvents.HeroPrisonerTaken;
+            heroPrisonerTaken.AddNonSerializedListener(this, OnHeroPrisonerTaken);
+        }
 
         PlayerPartyInteractionSession session;
         lock (sessionGate)
@@ -501,11 +509,12 @@ internal class PlayerPartyInteractionHandler : IHandler
             EndSession(session, PlayerPartyInteractionOutcomeType.TradeAccepted);
     }
 
-    private void Handle_PrisonerTaken(MessagePayload<PrisonerTaken> payload)
+    private void OnHeroPrisonerTaken(PartyBase capturer, Hero prisoner)
     {
-        // Companions taken from the same party also raise PrisonerTaken.
-        if (!payload.What.PrisonerHero.IsPlayerHero()) return;
-        if (!objectManager.TryGetIdWithLogging(payload.What.PrisonerParty.Party, out var partyId)) return;
+        // Sneak-ins and prison breaks remove the hero from the party before capture.
+        if (!playerManager.TryGetPlayer(prisoner, out var player)) return;
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
+        if (!objectManager.TryGetIdWithLogging(party.Party, out var partyId)) return;
 
         var session = FindExistingSession(partyId);
         if (session != null)

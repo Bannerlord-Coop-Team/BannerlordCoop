@@ -58,6 +58,10 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+    // A player captured in a settlement leaves an active party waiting there.
+    internal static bool IsAvailableForConversation(this MobileParty party) =>
+        party.IsActive && party.LeaderHero?.IsPrisoner != true;
+
     /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
     internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
     {

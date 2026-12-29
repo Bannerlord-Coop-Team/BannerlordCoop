@@ -331,11 +331,11 @@ internal class ConversationRequestHandler : IHandler
             return false;
         }
 
-        if ((attackerIsPlayer && !attacker.MobileParty.IsActive) ||
-            (defenderIsPlayer && !defender.MobileParty.IsActive))
+        if ((attackerIsPlayer && !attacker.MobileParty.IsAvailableForConversation()) ||
+            (defenderIsPlayer && !defender.MobileParty.IsAvailableForConversation()))
         {
             Logger.Debug(
-                "Rejecting PvP conversation: a player party is inactive. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                "Rejecting PvP conversation: a player party is unavailable. AttackerId={AttackerId}, DefenderId={DefenderId}",
                 request.AttackerId, request.DefenderId);
             network.Send(requestingPeer, new NetworkConversationDenied(ConversationDeniedReason.PlayerUnavailable, request.RequestId));
             return false;

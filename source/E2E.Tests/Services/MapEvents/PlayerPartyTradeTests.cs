@@ -3,6 +3,7 @@ using Common.Network;
 using Common.Util;
 using Coop.Core.Server.Services.Stances.Messages;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Barters;
 using GameInterface.Services.BloodFeuds.Data;
@@ -18,6 +19,7 @@ using GameInterface.Services.TroopRosters.Data;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Conversation;
@@ -198,6 +200,52 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
             Assert.True(trade.CanOffer(localFief));
             Assert.False(trade.CanOffer(remoteFief));
         });
+    }
+
+    [Fact]
+    public void TradeAccept_CaptureBeforeQueuedTransfer_RefusesBothOffers()
+    {
+        var (client1, client2, _, heroId, initiatorId, responderId) = CreateTwoPlayerPartiesWithHeroes();
+        var captorId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        PreparePlayerPartyForCapture(heroId, responderId);
+        Server.Call(() =>
+        {
+            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorId);
+            initiator.ItemRoster.AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), 1);
+            Server.GetRegisteredObject<Hero>(heroId).Gold = 25;
+        });
+        var sessionId = StartTrade(client1, client2, initiatorId, responderId);
+        var item = new ItemRosterElementData(new ItemObjectData(itemId, null, itemModifierNull: true), 1);
+        Server.SimulateMessage(client1.NetPeer, new NetworkPlayerPartyTradeOfferUpdated(
+            sessionId, initiatorId, new[] { item }, Array.Empty<TroopRosterElementData>()));
+        Server.SimulateMessage(client2.NetPeer, new NetworkPlayerPartyTradeOfferUpdated(
+            sessionId, responderId, Array.Empty<ItemRosterElementData>(), Array.Empty<TroopRosterElementData>(), offeredGold: 25));
+        Server.SimulateMessage(client1.NetPeer, new NetworkPlayerPartyTradeAcceptChanged(sessionId, accepted: true));
+
+        Server.Call(() =>
+        {
+            // Let the poll thread remove the session, then finish the capture before draining the queued transfer.
+            var pending = Server.PendingGameThreadActionCount;
+            var poller = ServerPoller.Receive(Server, client2.NetPeer,
+                new NetworkPlayerPartyTradeAcceptChanged(sessionId, accepted: true));
+            Assert.True(SpinWait.SpinUntil(() => Server.PendingGameThreadActionCount > pending, TimeSpan.FromSeconds(10)));
+            var prisoner = Server.GetRegisteredObject<Hero>(heroId);
+            TakePrisonerAction.Apply(Server.GetRegisteredObject<MobileParty>(captorId).Party, prisoner);
+            ServerPoller.DrainNext(Server);
+            poller.AssertReturned();
+
+            Assert.True(prisoner.IsPrisoner);
+            Assert.Equal(25, prisoner.Gold);
+            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorId);
+            Assert.Equal(1, GetItemAmount(initiator, Server.GetRegisteredObject<ItemObject>(itemId)));
+        }, MapEventDisabledMethods);
+
+        var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
+        Assert.Equal(PlayerPartyInteractionOutcomeType.TradeDeclined, ended.OutcomeType);
+        Assert.Equal(PlayerPartyTradeRefusedReason.PartyMissing, ended.TradeRefusedReason);
+        AssertInteractionStateCleared(client1);
+        AssertInteractionStateCleared(client2);
     }
 
     [Fact]
