@@ -6,6 +6,7 @@ using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -100,6 +101,33 @@ public sealed class QuestHeroAcceptTests : IDisposable
     }
 
     [Fact]
+    public void ClosingAndRetryingBeforeTheReplyCancelsOnceWithoutStartingTheQuest()
+    {
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
+        var issue = (HeroIssue)owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
+        var router = server.Resolve<TestNetworkRouter>();
+        router.PauseLink(server.NetPeer, owner.NetPeer);
+
+        ChooseQuest(owner);
+        var serverQuest = scenario.QuestOf(server);
+        owner.Call(() => Campaign.Current.ConversationManager.EndConversation());
+        ChooseQuest(owner, reopen: true);
+        Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestSolutionAccept>());
+        owner.Call(() => Assert.False(Campaign.Current.ConversationManager.IsConversationInProgress));
+
+        router.ResumeLink(server.NetPeer, owner.NetPeer);
+        environment.FlushCoalescer();
+        router.DrainReady();
+
+        var cancel = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        Assert.Equal(IssueOutcome.QuestCancel, cancel.Outcome);
+        Assert.True(serverQuest.IsFinalized);
+        Assert.Null(issue.FirstHero);
+        Assert.Null(owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue);
+    }
+
+    [Fact]
     public void ThrowingBetweenHeroCreationsRemovesTheFirstAndReopensTheOffer()
     {
         var server = scenario.Server;
@@ -118,7 +146,7 @@ public sealed class QuestHeroAcceptTests : IDisposable
         Assert.Null(scenario.ClientA.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IssueQuest);
     }
 
-    private void ChooseQuest(EnvironmentInstance client)
+    private void ChooseQuest(EnvironmentInstance client, bool reopen = false)
     {
         client.Call(() =>
         {
@@ -129,9 +157,10 @@ public sealed class QuestHeroAcceptTests : IDisposable
             var conversation = Campaign.Current.ConversationManager;
             conversation.SetupAndStartMapConversation(null, new MapConversationAgent(character),
                 new MapConversationAgent(CharacterObject.PlayerCharacter));
-            conversation.AddDialogLine(new ConversationSentence("accept", new TextObject("accept"), "test_offer",
-                "issue_classic_quest_start", null, null,
-                () => Campaign.Current.IssueManager.StartIssueQuest(Hero.OneToOneConversationHero), flags: 1u));
+            if (!reopen)
+                conversation.AddDialogLine(new ConversationSentence("accept", new TextObject("accept"), "test_offer",
+                    "issue_classic_quest_start", null, null,
+                    () => Campaign.Current.IssueManager.StartIssueQuest(Hero.OneToOneConversationHero), flags: 1u));
             conversation.ActiveToken = conversation.GetStateIndex("test_offer");
             conversation.GetPlayerSentenceOptions();
             conversation.DoOption(0);
