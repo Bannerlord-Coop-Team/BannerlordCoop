@@ -1,0 +1,50 @@
+﻿using Common;
+using HarmonyLib;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.Settlements;
+using Issue = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssue;
+using Quest = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
+
+namespace GameInterface.Services.Issues.Quests.ProdigalSon.Patches;
+
+/// <summary>The issue holds the reservation even on a client without a running quest.</summary>
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch]
+internal class ProdigalSonHousePatches
+{
+    [HarmonyPatch(typeof(DefaultSettlementAccessModel), nameof(DefaultSettlementAccessModel.CanMainHeroAccessLocation))]
+    [HarmonyPostfix]
+    private static void AllowEntry(Settlement settlement, string locationId, ref bool __result)
+    {
+        if (__result || ModInformation.IsServer || locationId is not ("house_1" or "house_2" or "house_3")) return;
+
+        // Vanilla requires occupants. The owner's group is admitted only after entering the house.
+        var house = settlement?.LocationComplex?.GetLocationWithId(locationId);
+        if (house?.IsReserved != true) return;
+        __result = Campaign.Current.IssueManager.Issues.Values.Any(issue =>
+            issue is Issue rescue && rescue.IsSolvingWithQuest && rescue._targetHouse == house);
+    }
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
+    [HarmonyPrefix]
+    private static bool FinalizeQuest(Quest __instance)
+    {
+        if (ModInformation.IsClient)
+            Campaign.Current.ConversationManager.ConversationEndOneShot -= __instance.OnEndHouseMissionDialog;
+        // A rejected accept cancels a stray quest while the real issue still owns the house.
+        return false;
+    }
+
+    [HarmonyPatch(typeof(Issue), nameof(Issue.OnIssueFinalized))]
+    [HarmonyPostfix]
+    private static void ReleaseHouse(Issue __instance)
+    {
+        // A different giver may have reused the house while this ending waited for a conversation.
+        if (Campaign.Current.IssueManager.Issues.Values.Any(issue =>
+            issue is Issue rescue && rescue._targetHouse == __instance._targetHouse)) return;
+
+        __instance._targetHouse.RemoveReservation();
+    }
+}
