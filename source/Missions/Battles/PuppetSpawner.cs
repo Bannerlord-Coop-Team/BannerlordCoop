@@ -482,7 +482,8 @@ public class PuppetSpawner : IPuppetSpawner
         string mountControllerId = pendingMountAuthority?.ControllerId ?? data.MountOwnerControllerId ?? data.OwnerControllerId;
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
-        bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
+        // A handoff arriving after leaderless deployment has no FinishDeployment left to release the hero.
+        bool retainedPlayerBootstrap = !deployment.IsCommitted && IsRetainedPlayerBootstrap(data);
         if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not

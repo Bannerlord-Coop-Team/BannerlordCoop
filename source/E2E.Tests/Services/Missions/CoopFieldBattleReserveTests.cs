@@ -177,6 +177,59 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
         }
     }
 
+    [Fact]
+    public void RejoinAfterHeroGoesDown_WaitsForHandoffThenKeepsTheRemainingTroops()
+    {
+        using var fixture = new MissionEngineFixture();
+        using var engine = new HeadlessSpawnEngine();
+        var (battleId, _, heroIds) = SetupCoopBattleWithHeroes("host", "returner");
+        var client = Clients.Last();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.PlayerTeam = mission.DefenderTeam;
+            var controller = client.Resolve<CoopBattleController>();
+            controller.Mission = mission.Shell;
+            mission.Shell.MissionBehaviors.Add(controller);
+            Assert.True(controller.Session.TryBegin(battleId));
+            var broker = client.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkBattleActivated(battleId));
+            Assert.True(controller.Deployment.IsActivated);
+
+            var battle = client.GetRegisteredObject<MapEvent>(battleId);
+            Assert.True(client.ObjectManager.TryGetId(battle.DefenderSide.Parties.Single(), out var partyId));
+            var hero = client.GetRegisteredObject<Hero>(heroIds[1]);
+            Game.Current.PlayerTroop = hero.CharacterObject;
+            Assert.True(client.ObjectManager.TryGetId(hero.CharacterObject, out var heroId));
+            var entries = Enumerable.Range(1, 328)
+                .Select(seed => new TroopReserveEntry(seed, seed == 1 ? heroId : troopId, 0)).ToArray();
+            var budget = new BattleAgentBudget();
+            var defender = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, client.ObjectManager, budget);
+            var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
+            defender.SetReserve(new[] { new PartyReserve(partyId, 111, entries, isReceiverPlayerParty: true) },
+                sideTotal: 328, playerOwnedParties: 1, authoritativeBattleSize: 200);
+            attacker.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 328, playerOwnedParties: 1, authoritativeBattleSize: 200);
+            var handler = new CoopBattleMissionSpawnHandler(defender, attacker, broker, BattleSideEnum.Defender)
+            {
+                Mission = mission.Shell,
+                _mapEvent = battle,
+                _missionAgentSpawnLogic = HeadlessSpawnEngine.CreateSpawnLogic(mission.Shell),
+            };
+
+            handler.AfterStart();
+            handler.OnMissionTick(14f);
+            Assert.False(handler.IsSized);
+            Assert.False(mission.EndMissionCalled);
+
+            handler.OnMissionTick(1f);
+            Assert.False(mission.EndMissionCalled);
+            Assert.True(handler.IsSized);
+            Assert.Null(mission.Shell.InitialPlayerAgent);
+            Assert.Equal(217, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
+        }, MapEventDisabledMethods);
+    }
+
     private void SetDefenderRoster(string battleId, int fitTroops)
     {
         var troopId = CreateRegisteredObject<CharacterObject>();

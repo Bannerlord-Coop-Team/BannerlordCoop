@@ -100,7 +100,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     }
 
     // Size once both suppliers populate, then latch. If a reserve never lands, size what arrived after
-    // ReserveHoldDeadlineSeconds, or end the mission when there is no valid size or local player origin.
+    // ReserveHoldDeadlineSeconds, or end the mission when there is no valid size or local party.
     // The server finalizes a field battle with an empty side. A mid-battle migration re-feed re-populates an
     // already-sized supplier and is left to ReinforcementFielder, which can distinguish newly-owned parties with no
     // adopted live agents without disturbing the initial phase sizing.
@@ -118,7 +118,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         bool shouldContinueHolding = ShouldContinueHolding(sizing);
         if (shouldContinueHolding) return;
 
-        if (!HasValidMissionSizing(sizing) || !HasLocalPlayerOrigin())
+        if (!HasValidMissionSizing(sizing) || (!HasLocalPlayerOrigin() && !CanRejoinAsSpectator(sizing)))
         {
             AbortInvalidBattle(sizing);
             return;
@@ -149,8 +149,16 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return targets.DefenderTotal + targets.AttackerTotal > 0;
     }
 
-    // The native deployment controller dereferences InitialPlayerAgent after spawning. Without the local
-    // player's authoritative origin, keep IsSized false and end through the attached mission lifecycle.
+    // Only reached after the handoff deadline. A hero downed while we were away is still counted
+    // as supplied, but the host has no live agent to return. Let leaderless deployment finish.
+    private bool CanRejoinAsSpectator(SideSizing sizing)
+    {
+        var supplier = _playerSide == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
+        return sizing.SizeNow && supplier.WasPlayerHeroSupplied()
+            && base.Mission.InitialPlayerAgent == null
+            && base.Mission.GetMissionBehavior<CoopBattleController>()?.Deployment.IsActivated == true;
+    }
+
     private void AbortInvalidBattle(SideSizing sizing)
     {
         _invalidBattleAbortRequested = true;
