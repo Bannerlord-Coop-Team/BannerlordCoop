@@ -1,6 +1,7 @@
 ﻿using GameInterface.Services.MapEvents;
 using Coop.Api.Messaging;
 using GameInterface.Services.Players;
+using GameInterface.Tests.Utils;
 using Serilog;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -25,8 +26,10 @@ public class MapEventLoadCleanerTests : MapEventTestBase
 
     public MapEventLoadCleanerTests(ITestOutputHelper output) : base(output) { }
 
-    [Fact]
-    public void OnAfterLoad_EndsOnlyTheOutsideBattleThatLostItsSiege()
+    [Theory]
+    [InlineData(MapEvent.BattleTypes.SiegeOutside)]
+    [InlineData(MapEvent.BattleTypes.SallyOut)]
+    public void OnAfterLoad_EndsOnlyTheBattleThatLostItsSiege(MapEvent.BattleTypes battleType)
     {
         var stale = CreateOutsideBattle();
         var live = CreateOutsideBattle();
@@ -38,6 +41,8 @@ public class MapEventLoadCleanerTests : MapEventTestBase
             var liveBattle = Server.GetRegisteredObject<MapEvent>(live.MapEventId);
             var attacker = Server.GetRegisteredObject<MobileParty>(stale.AttackerPartyId);
             var defender = Server.GetRegisteredObject<MobileParty>(stale.DefenderPartyId);
+            staleBattle.SetBattleType(battleType);
+            liveBattle.SetBattleType(battleType);
             var settlement = liveBattle.MapEventSettlement;
 
             // The save kept the settlement and both sides, but lost the siege and the defending camp.
