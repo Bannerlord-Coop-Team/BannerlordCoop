@@ -7,9 +7,9 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
-using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -27,7 +27,6 @@ public class ProdigalSonTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
-    private readonly MethodCallRecorder presentation;
     private readonly string townId;
     private readonly string firstId;
     private readonly string houseId;
@@ -43,12 +42,13 @@ public class ProdigalSonTests : IDisposable
         sonId = environment.CreateRegisteredObject<Hero>();
         leaderId = environment.CreateRegisteredObject<Hero>();
 
-        presentation = new MethodCallRecorder(Priority.First,
-            AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.SetCharacterProperties)),
-            AccessTools.Method(typeof(Quest), nameof(Quest.SetDialogs)));
         byte[] captured = null!;
         scenario = new QuestScenario(environment, (EnvironmentInstance instance, Hero giver) =>
         {
+            // Vanilla builds the gang leader's encyclopedia link when it names the house.
+            Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
+            Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
+
             var town = instance.GetRegisteredObject<Settlement>(townId);
             var first = instance.GetRegisteredObject<Location>(firstId);
             var house = instance.GetRegisteredObject<Location>(houseId);
@@ -70,11 +70,7 @@ public class ProdigalSonTests : IDisposable
         });
     }
 
-    public void Dispose()
-    {
-        presentation.Dispose();
-        environment.Dispose();
-    }
+    public void Dispose() => environment.Dispose();
 
     [Fact]
     public void EmptyHouseOpensForTheObserverOnlyWhileThePersonalRescueIsTaken()
@@ -105,6 +101,8 @@ public class ProdigalSonTests : IDisposable
 
     private void StartRescue()
     {
+        using var dialogs = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(Quest), nameof(Quest.SetDialogs)));
         var server = scenario.Server;
         var client = scenario.ClientA;
         foreach (var instance in new[] { server, client, scenario.ClientB })
