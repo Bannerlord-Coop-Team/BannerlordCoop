@@ -15,14 +15,10 @@ public readonly struct NetworkIssueFinalized : ICommand
     [ProtoMember(3)]
     public readonly IssueOutcome Outcome;
 
-    [ProtoMember(4)]
-    public readonly int ChoiceConversationId;
-
-    public NetworkIssueFinalized(string issueOwnerId, string issueId, IssueOutcome outcome, int choiceConversationId = 0)
+    public NetworkIssueFinalized(string issueOwnerId, string issueId, IssueOutcome outcome)
     {
         IssueOwnerId = issueOwnerId;
         IssueId = issueId;
         Outcome = outcome;
-        ChoiceConversationId = choiceConversationId;
     }
 }

@@ -15,14 +15,10 @@ public readonly struct RequestQuestBranch : ICommand
     [ProtoMember(3)]
     public readonly byte Proof;
 
-    [ProtoMember(4)]
-    public readonly int ChoiceConversationId;
-
-    public RequestQuestBranch(string issueOwnerId, string issueId, byte proof, int choiceConversationId = 0)
+    public RequestQuestBranch(string issueOwnerId, string issueId, byte proof)
     {
         IssueOwnerId = issueOwnerId;
         IssueId = issueId;
         Proof = proof;
-        ChoiceConversationId = choiceConversationId;
     }
 }
