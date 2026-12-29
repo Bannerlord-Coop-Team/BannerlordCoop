@@ -44,6 +44,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
     private readonly IOwnerQuestJournalReplayer journalReplayer;
+    private (IssueBase Issue, int ConversationId) activeChoice;
 
     public FinalizationCoordinator(
         IMessageBroker messageBroker,
@@ -114,10 +115,12 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
+        var conversationId = conversationGuard.ChoiceConversationId;
         acceptCoordinator.RunWhenAccepted(issue, () =>
         {
             messageBroker.Publish(this, new QuestAcceptanceFinished(payload.What.Quest));
-            network.SendAll(new RequestQuestOutcome(issueOwnerId, issue.StringId, payload.What.Outcome, payload.What.Log));
+            network.SendAll(new RequestQuestOutcome(issueOwnerId, issue.StringId, payload.What.Outcome,
+                payload.What.Log, conversationId));
         });
     }
 
@@ -135,10 +138,11 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
+        var conversationId = conversationGuard.ChoiceConversationId;
         acceptCoordinator.RunWhenAccepted(issue, () =>
         {
             messageBroker.Publish(this, new QuestAcceptanceFinished(payload.What.Quest));
-            network.SendAll(new RequestQuestBranch(issueOwnerId, issue.StringId, payload.What.Proof));
+            network.SendAll(new RequestQuestBranch(issueOwnerId, issue.StringId, payload.What.Proof, conversationId));
         });
     }
 
@@ -173,7 +177,8 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 
             using (new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo))
             {
-                CompleteOnServer(issue, descriptor, data.Outcome, data.Log);
+                RunChoice(issue, data.ChoiceConversationId,
+                    () => CompleteOnServer(issue, descriptor, data.Outcome, data.Log));
             }
         }, context: nameof(FinalizationCoordinator));
     }
@@ -218,12 +223,28 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 
             using (new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo))
             {
-                if (!proofStrategy.TryRunBranch(quest, data.Proof))
+                RunChoice(issue, data.ChoiceConversationId, () =>
                 {
-                    Logger.Error("{issue} has no branch for the proof {proof}", data.IssueId, data.Proof);
-                }
+                    if (!proofStrategy.TryRunBranch(quest, data.Proof))
+                        Logger.Error("{issue} has no branch for the proof {proof}", data.IssueId, data.Proof);
+                });
             }
         }, context: nameof(FinalizationCoordinator));
+    }
+
+    // Some branches only advance the dialogue. Only echo a choice if it actually ends this issue.
+    private void RunChoice(IssueBase issue, int conversationId, Action apply)
+    {
+        var previous = activeChoice;
+        activeChoice = (issue, conversationId);
+        try
+        {
+            apply();
+        }
+        finally
+        {
+            activeChoice = previous;
+        }
     }
 
     private void Handle_IssueJournalObserved(MessagePayload<IssueJournalObserved> payload)
@@ -314,7 +335,8 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         commitments.ReturnForIssue(issueOwnerId, issue.StringId);
         ownership.Remove(issueOwnerId, issue.StringId);
 
-        network.SendAll(new NetworkIssueFinalized(issueOwnerId, issue.StringId, payload.What.Outcome));
+        var conversationId = activeChoice.Issue == issue ? activeChoice.ConversationId : 0;
+        network.SendAll(new NetworkIssueFinalized(issueOwnerId, issue.StringId, payload.What.Outcome, conversationId));
     }
 
     private void RememberOwnerIdentity(MessagePayload<QuestSolutionAcceptedOnServer> payload)
@@ -413,11 +435,14 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
-        ReplayEnding(issue, data.Outcome, isOwner);
+        ReplayEnding(issue, data.Outcome, isOwner, data.ChoiceConversationId);
     }
 
-    private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner)
+    private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner, int choiceConversationId = 0)
     {
+        if (isOwner && IsRunningLocally(issue.IssueQuest))
+            conversationGuard.CloseQuestConversation(issue.IssueQuest, choiceConversationId);
+
         using (new AllowedThread())
         using (new QuestEndingReplay())
         using (new QuestJournalReplay())

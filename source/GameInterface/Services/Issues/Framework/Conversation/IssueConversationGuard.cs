@@ -20,6 +20,9 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
     private readonly IObjectManager objectManager;
     private readonly List<(string[] IssueOwnerIds, Action Apply)> waiting = new();
 
+    private int conversationId = 1;
+    private int consequenceDepth;
+
     public IssueConversationGuard(IObjectManager objectManager)
     {
         this.objectManager = objectManager;
@@ -47,8 +50,31 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         apply();
     }
 
+    public void BeginConsequence() => consequenceDepth++;
+    public void EndConsequence() => consequenceDepth--;
+
+    public int ChoiceConversationId => consequenceDepth > 0 ? conversationId : 0;
+
+    public void CloseQuestConversation(QuestBase quest, int choiceConversationId)
+    {
+        var conversation = Campaign.Current.ConversationManager;
+        if (conversation?.IsConversationInProgress != true || choiceConversationId == conversationId) return;
+
+        // RemoveRelatedLines drops sentences without updating the indices held by the open dialogue.
+        bool BelongsToQuest(int index) => index >= 0 && index < conversation._sentences.Count &&
+            conversation._sentences[index].RelatedObject == quest;
+
+        // CurOptions can still contain the previous turn's replies until the UI asks for new ones.
+        if (BelongsToQuest(conversation._currentSentence) ||
+            conversation.CurOptions?.Any(option => BelongsToQuest(option.SentenceNo) &&
+                conversation._sentences[option.SentenceNo].InputToken == conversation.ActiveToken &&
+                conversation._sentences[option.SentenceNo].Id == option.Id) == true)
+            conversation.EndConversation();
+    }
+
     public void OnConversationEnded()
     {
+        conversationId++;
         if (waiting.Count == 0) return;
 
         var stillWaiting = new HashSet<string>();

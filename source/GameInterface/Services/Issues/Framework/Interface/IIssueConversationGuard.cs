@@ -11,6 +11,12 @@ internal interface IIssueConversationGuard
     // Runs now, or behind work still waiting for any of these givers, so their messages apply in the order they came
     void RunInOrder(Action apply, params string[] issueOwnerIds);
 
+    // Only a request made by a dialogue consequence can finish the quest in that conversation.
+    void BeginConsequence();
+    void EndConsequence();
+    int ChoiceConversationId { get; }
+    void CloseQuestConversation(QuestBase quest, int choiceConversationId);
+
     void OnConversationEnded();
 
     // Tells the player the issue is gone, and closes their conversation with the giver after the accept line

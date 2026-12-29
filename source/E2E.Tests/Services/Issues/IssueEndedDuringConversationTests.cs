@@ -1,5 +1,4 @@
-﻿using Coop.Api.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
@@ -224,6 +223,42 @@ public class IssueEndedDuringConversationTests : IDisposable
     }
 
     [Fact]
+    public void ServerEndingClosesTheOwnersConversationWithAnotherNotableBeforeAReplyChangesMeaning()
+    {
+        var otherId = TestEnvironment.CreateRegisteredObject<Hero>();
+        scenario.Accept(scenario.ClientA);
+        var quest = scenario.QuestOf(scenario.ClientA);
+        scenario.ClientA.Call(() =>
+        {
+            using (new AllowedThread()) quest.StartQuest();
+        });
+
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            conversation._currentSentence = -1;
+            QuestLines(quest)(conversation);
+            conversation.AddDialogLine(PlayerLine("unrelated", "other_options", "close_window"));
+        }, otherId);
+
+        var slot = -1;
+        scenario.ClientA.Call(() =>
+        {
+            slot = Assert.Single(Conversation.CurOptions).SentenceNo;
+            Assert.Same(quest, Conversation._sentences[slot].RelatedObject);
+        });
+
+        scenario.Server.Call(() => Notable(scenario.Server).Issue.CompleteIssueWithStayAliveConditionsFailed());
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            // DoOption would run this other reply if the old option were still clickable.
+            Assert.Equal("unrelated", Conversation._sentences[slot].Id);
+            Assert.False(Conversation.IsConversationInProgress);
+        });
+    }
+
+    [Fact]
     public void AnOwnersQuestEndedDuringTheirConversationWithTheGiverReplaysAtOnce()
     {
         scenario.Accept(scenario.ClientA);
@@ -236,10 +271,14 @@ public class IssueEndedDuringConversationTests : IDisposable
             }
         });
 
-        // The owner ends the quest from its dialog with the giver, the way a hand in does
-        TalkToTheNotable(scenario.ClientA, QuestToken, QuestLines(ownerQuest));
-        scenario.ClientA.Call(() => scenario.ClientA.Resolve<IMessageBroker>().Publish(this,
-            new QuestOutcomeRequested(ownerQuest, IssueOutcome.QuestCancel)));
+        // Run the ending from the giver's answer, the way a hand in does.
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            conversation.AddDialogLine(PlayerLine("hand_in", QuestToken, "answer", relatedObject: ownerQuest));
+            conversation.AddDialogLine(new ConversationSentence("answer", new TextObject("done"), "answer",
+                "close_window", null, null, () => ownerQuest.CompleteQuestWithCancel(), relatedObject: ownerQuest));
+        });
+        scenario.ClientA.Call(() => Conversation.DoOption(0));
 
         var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.QuestCancel, finalized.Outcome);
@@ -392,7 +431,8 @@ public class IssueEndedDuringConversationTests : IDisposable
         Assert.True(Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver));
     }
 
-    private void TalkToTheNotable(EnvironmentInstance client, string token, Action<ConversationManager> addLines)
+    private void TalkToTheNotable(EnvironmentInstance client, string token, Action<ConversationManager> addLines,
+        string? notableId = null)
     {
         client.Call(() =>
         {
@@ -401,7 +441,7 @@ public class IssueEndedDuringConversationTests : IDisposable
             Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
 
             var character = ObjectHelper.SkipConstructor<CharacterObject>();
-            character.HeroObject = Notable(client);
+            character.HeroObject = client.GetRegisteredObject<Hero>(notableId ?? scenario.NotableId);
 
             Conversation.SetupAndStartMapConversation(
                 null, new MapConversationAgent(character), new MapConversationAgent(CharacterObject.PlayerCharacter));

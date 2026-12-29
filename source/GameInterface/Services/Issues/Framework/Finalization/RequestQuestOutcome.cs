@@ -19,11 +19,16 @@ public readonly struct RequestQuestOutcome : ICommand
     [ProtoMember(4)]
     public readonly TextObject Log;
 
-    public RequestQuestOutcome(string issueOwnerId, string issueId, IssueOutcome outcome, TextObject log = null)
+    [ProtoMember(5)]
+    public readonly int ChoiceConversationId;
+
+    public RequestQuestOutcome(string issueOwnerId, string issueId, IssueOutcome outcome,
+        TextObject log = null, int choiceConversationId = 0)
     {
         IssueOwnerId = issueOwnerId;
         IssueId = issueId;
         Outcome = outcome;
         Log = log;
+        ChoiceConversationId = choiceConversationId;
     }
 }
