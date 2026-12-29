@@ -121,6 +121,31 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Fact]
+    public void AttackMissionStart_MapEventRemovedBeforeQueueDrains_RejectsRequesterWithoutClaimingBattle()
+    {
+        var client = Clients.First();
+        var (_, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        var request = new NetworkBattleStartRequest(Guid.NewGuid().ToString(), (int)BattleStartMode.Mission,
+            battle.MapEventId, partyId);
+
+        Server.SimulateMessage(client.NetPeer, request, markGameThread: false);
+        Assert.Empty(client.InternalMessages.GetMessages<NetworkBattleStartReply>());
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            Assert.True(Server.ObjectManager.Remove(mapEvent));
+        });
+        Server.PumpGameThread();
+
+        var reply = Assert.Single(client.InternalMessages.GetMessages<NetworkBattleStartReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.False(reply.Accepted);
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
+    }
+
+    [Fact]
     public void AttackMissionStart_DeclarationEndsBattle_RejectsStartAndReleasesBothClients()
     {
         var battle = CreateServerMapEvent();
