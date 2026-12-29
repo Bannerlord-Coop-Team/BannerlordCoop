@@ -1,4 +1,6 @@
 ﻿using Common;
+using Common.Messaging;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
@@ -70,8 +72,14 @@ internal class SnareTheWealthyPatches
             quest._gangParty.MapEvent != null || quest._caravanParty.MapEvent != null) return false;
 
         quest._canEncounterConversationStart = false;
-        return ContainerProvider.TryResolve<SnareTheWealthyEncounterHandler>(out var encounters) &&
-            encounters.Request(quest, action);
+        if (!ContainerProvider.TryResolve<SnareTheWealthyEncounterHandler>(out var encounters) ||
+            !encounters.Request(quest, action)) return false;
+
+        // The menu opens inside the approved entry, where FinishPostfix doesn't hold the party. Still heading for the
+        // village, it would enter again every tick and reopen this conversation.
+        MobileParty.MainParty.SetMoveModeHold();
+        MessageBroker.Instance.Publish(quest, new PartyBehaviorChangeAttempted(MobileParty.MainParty));
+        return true;
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartBattle))]
