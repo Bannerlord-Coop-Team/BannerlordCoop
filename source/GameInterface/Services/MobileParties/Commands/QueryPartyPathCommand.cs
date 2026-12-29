@@ -1,4 +1,4 @@
-#if DEBUG
+﻿#if DEBUG
 using Coop.Api.Commands;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Utils.Commands;
@@ -50,8 +50,7 @@ internal sealed class QueryPartyPathCommand : ICoopCommand
 
         // DoAIMove selects the navigation type here. Ignore the cache decision so repeated queries always reach the scene.
         party.IsComputePathCacheDirty(target, party.ForceAiNoPathMode, out var navigation);
-        if (party.IsCurrentlyAtSea && (party.IsMainParty || party.IsPlayerParty()) &&
-            NavigationHelper.IsPositionValidForNavigationType(target, MobileParty.NavigationType.Naval))
+        if (party.StaysOnWater(target))
             navigation = MobileParty.NavigationType.Naval;
 
         var model = Campaign.Current.Models.PartyNavigationModel;
