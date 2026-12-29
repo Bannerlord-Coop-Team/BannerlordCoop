@@ -46,6 +46,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(fightId, Assert.Single(received[1]).FightId);
 
         Send(1, fightId, LocationFightState.Progress, 35);
+        Assert.Single(received[1]);
         Assert.Empty(received[2]);
         MakeLocationMissionReady(clients[2], instance);
         var snapshot = Assert.Single(received[2]);
@@ -57,6 +58,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         var next = Guid.NewGuid();
         Send(0, next, LocationFightState.Start, 35);
         Send(0, next, LocationFightState.Won, 0);
+        Assert.Equal(LocationFightState.Start, received[0].Last().State);
         Assert.Equal(next, received[2].Last().FightId);
         Assert.Equal(LocationFightState.Won, received[2].Last().State);
     }

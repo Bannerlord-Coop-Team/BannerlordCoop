@@ -644,12 +644,9 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         if (string.IsNullOrEmpty(controllerId)) return;
         if (instanceId != null && instanceId != session.InstanceId) return;
 
-        // Read the host role BEFORE the promotion broadcast replaces the assignment (the departure
-        // fan-out precedes it on the relay).
-        bool wasHost = session.IsHostController(controllerId);
-
+        // Classify the departing peer on the same queue as the preceding assignment and next promotion.
         GameThread.RunSafe(
-            () => MarkControllerWithdrawn(controllerId, wasHost),
+            () => MarkControllerWithdrawn(controllerId, session.IsHostController(controllerId)),
             context: nameof(QueueControllerWithdrawn));
     }
 

@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using GameInterface.Services.MapEvents;
+using HarmonyLib;
 using SandBox;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.Core;
@@ -33,10 +34,20 @@ internal class LocationPvpBlockPatch
                 if (alley != null && handler != null)
                 {
                     var collision = collisionData;
+                    WeaponComponentData weapon = null;
+                    if (blow.IsMissile)
+                    {
+                        // OnAgentHit indexes the live missile table. Only the weapon survives admission.
+                        int index = blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
+                        if (mission._missilesDictionary.TryGetValue(index, out var missile))
+                            weapon = missile.Weapon.CurrentUsageItem;
+                        blow.WeaponRecord._isMissile = false;
+                        blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
+                    }
                     fight.Challenge(alley, () =>
                     {
-                        if (__instance.IsActive() && attacker == Agent.Main && attacker.IsActive())
-                            __instance.RegisterBlow(blow, in collision);
+                        if (__instance._isDeleted || !__instance.IsActive() || attacker != Agent.Main || !attacker.IsActive()) return;
+                        BattleSpawnGate.RunWithRoutedBlow(weapon, null, () => __instance.RegisterBlow(blow, in collision));
                     });
                     return false;
                 }

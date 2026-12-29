@@ -543,7 +543,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     private void ProcessJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
     {
-        foreach (var agentData in joinInfo.AiAgentData)
+        foreach (var agentData in joinInfo.AiAgentData ?? Array.Empty<CoopAgentSpawnData>())
         {
             ProcessAgent(joinInfo.ControllerId, agentData);
         }

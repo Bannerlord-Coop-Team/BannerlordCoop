@@ -162,11 +162,14 @@ internal class LocationHostHandler : IHandler
 
     private void BroadcastFight(LocationHostAssignment assignment, NetworkLocationFight fight)
     {
-        if (playerManager.TryGetPeer(assignment.HostControllerId, out var host))
-            network.Send(host, fight);
-        foreach (var id in assignment.SuccessorControllerIds)
-            if (playerManager.TryGetPeer(id, out var peer))
-                network.Send(peer, fight);
+        void SendTo(string id)
+        {
+            if (id == fight.StarterId && fight.State != LocationFightState.Start) return;
+            if (playerManager.TryGetPeer(id, out var peer)) network.Send(peer, fight);
+        }
+
+        SendTo(assignment.HostControllerId);
+        foreach (var id in assignment.SuccessorControllerIds) SendTo(id);
 
         if (fight.State != LocationFightState.Progress)
             Logger.Information("[LocationFight] {FightId} in {InstanceId} {State}", fight.FightId, fight.InstanceId, fight.State);

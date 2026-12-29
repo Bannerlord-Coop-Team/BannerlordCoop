@@ -265,6 +265,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         var begin = start;
         var callback = finish;
         var openingHit = opener;
+        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
+        var previousMode = Mission.Current.Mode;
         ClearRequest();
         active = message;
         try
@@ -301,8 +303,25 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         {
             if (active != null)
             {
-                Report(LocationFightState.Cancelled);
-                StartRefused?.Invoke(callback);
+                try
+                {
+                    if (handler.IsThereActiveFight())
+                    {
+                        // Startup can fail halfway through caching teams, or while replaying the first hit.
+                        // End only the initialized participants, without a loss callback or a second timer.
+                        MissionFightHandler._onFightEnd = null;
+                        handler._finishTimer = null;
+                        handler._oldMissionMode = previousMode;
+                        handler._playerSideAgents.RemoveAll(a => !handler._playerSideAgentsOldTeamData.ContainsKey(a));
+                        handler._opponentSideAgents.RemoveAll(a => !handler._opponentSideAgentsOldTeamData.ContainsKey(a));
+                        handler.EndFight();
+                    }
+                }
+                finally
+                {
+                    Report(LocationFightState.Cancelled);
+                    StartRefused?.Invoke(callback);
+                }
             }
             throw;
         }
