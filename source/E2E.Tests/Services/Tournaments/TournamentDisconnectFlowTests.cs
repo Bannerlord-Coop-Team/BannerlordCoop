@@ -210,29 +210,6 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     }
 
     [Fact]
-    public void FighterLeavesBeforeSpawnManifest_HostReceivesCompletedBracketWithReplacement()
-    {
-        EnvironmentInstance host = Clients.First();
-        EnvironmentInstance other = Clients.Skip(1).First();
-        SetUpTournamentWithCompetitor(host, other);
-        var pending = GetSnapshot();
-        Send(host, new NetworkRequestTournamentChoice(
-            SessionId, pending.Revision, pending.CurrentMatchId, TournamentPlayerChoice.Join));
-
-        // The last fighter clicks leave before seeing the reply to join.
-        var beforeJoin = GetSnapshot();
-        Send(other, new NetworkRequestTournamentChoice(
-            SessionId, beforeJoin.Revision, beforeJoin.CurrentMatchId, TournamentPlayerChoice.Join));
-        Assert.Equal(TournamentSessionPhase.LiveMatch, GetSnapshot().Phase);
-        Send(other, new NetworkRequestLeaveActiveTournament(SessionId, beforeJoin.Revision));
-
-        var completed = Assert.Single(host.InternalMessages.GetMessages<NetworkTournamentSessionSnapshot>(),
-            message => message.Snapshot.IsCompleted).Snapshot;
-        Assert.True(Assert.Single(completed.Contestants, slot => slot.SlotId == OtherSlotId).IsReplaced);
-        Assert.Equal(completed.WinnerSlotId, Assert.Single(completed.Rounds[0].Matches[0].WinnerSlotIds));
-    }
-
-    [Fact]
     public void DisconnectDuringLiveMatch_ReplicatesForfeitAndNotifiesOnReconnect()
     {
         EnvironmentInstance host = Clients.First();

@@ -37,7 +37,7 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
 
         host.Call(() =>
         {
-            var controller = StageStartedBout(host, fixture, live);
+            var (controller, _, _) = StageStartedBout(host, fixture, live);
             controller.TrySubmitSpawnManifest();
             var first = Assert.Single(
                 host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>()).Manifest;
@@ -58,6 +58,84 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
             Assert.Equal(first.Agents.Select(a => a.AgentId), retry.Agents.Select(a => a.AgentId));
             Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(retry, "host", out _));
         });
+    }
+
+    [Fact]
+    public void FighterLeavesBeforeManifestIsStored_HostRejoinsSameBoutWithReplacement()
+    {
+        using var fixture = new MissionEngineFixture();
+        var host = Clients.First();
+        SetControllerId(host, "host");
+        var sessions = new TournamentSessionRegistry();
+        var live = StartTwoPlayerBout(sessions);
+
+        host.Call(() =>
+        {
+            var (controller, behavior, fight) = StageStartedBout(host, fixture, live);
+            controller.TrySubmitSpawnManifest();
+            var first = Assert.Single(
+                host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>()).Manifest;
+            host.NetworkSentMessages.Clear();
+
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryLeaveActive(
+                live.SessionId, live.Revision, "other", 33, "Recruit", out var ballot, out var outcome));
+            Assert.Equal(TournamentBallotOutcome.Open, outcome);
+            Assert.Equal(TournamentSessionPhase.AwaitingChoices, ballot.Phase);
+            Assert.Equal(live.CurrentMatchId, ballot.CurrentMatchId);
+            Assert.Equal(live.BracketRevision + 1, ballot.BracketRevision);
+            Assert.Empty(ballot.Choices);
+            Assert.Empty(ballot.Rounds[0].Matches[0].WinnerSlotIds);
+            Assert.Equal("recruit", Assert.Single(ballot.Contestants, slot => slot.IsReplaced).CharacterId);
+            Assert.Equal(TournamentMutationStatus.StaleRevision, sessions.TryStoreSpawnManifest(first, "host", out _));
+
+            var recruit = host.CreateRegisteredObject<CharacterObject>("recruit");
+            recruit.HeroObject = ObjectHelper.SkipConstructor<Hero>();
+            recruit.HeroObject._health = 100;
+            var broker = host.Resolve<IMessageBroker>();
+            broker.Publish(this, new TournamentSessionUpdated(ballot));
+            Assert.Empty(fight._currentTournamentAgents);
+            controller.TrySubmitSpawnManifest();
+            Assert.Empty(host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>());
+
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryChoose(
+                ballot.SessionId, ballot.Revision, ballot.CurrentMatchId, "host",
+                TournamentPlayerChoice.Join, out var restarted, out _));
+            Assert.Equal(TournamentSessionPhase.LiveMatch, restarted.Phase);
+
+            // Stage the native spawn from the refreshed bracket before the headless host handles the start.
+            fight._currentTournamentAgents = behavior.CurrentMatch.Participants
+                .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
+            SetField(controller, "startedMatchId", restarted.CurrentMatchId);
+            broker.Publish(this, new TournamentSessionUpdated(restarted));
+            controller.TrySubmitSpawnManifest();
+            var fresh = Assert.Single(
+                host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>()).Manifest;
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(fresh, "host", out _));
+        });
+    }
+
+    private static TournamentSessionSnapshot StartTwoPlayerBout(TournamentSessionRegistry sessions)
+    {
+        var bracket = TournamentMissionRulesTests.Snapshot(new[]
+        {
+            TournamentMissionRulesTests.Contestant("npc", "other-character", 11, "other", true),
+            TournamentMissionRulesTests.Contestant("human", "human-character", 22, "host", true)
+        });
+        var seed = new TournamentSessionSeed(bracket.SessionId, bracket.MissionInstanceId, bracket.TownId,
+            bracket.SceneName, bracket.PrizeItemId, "recruit", bracket.Contestants);
+        Assert.Equal(TournamentMutationStatus.Applied, sessions.TryCreate(seed, out var state));
+        Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStart(
+            state.SessionId, state.Revision, "host", bracket.Rounds, bracket.CurrentMatchId, out state));
+        foreach (var player in new[] { "host", "other" })
+        {
+            Assert.Equal(TournamentMutationStatus.Applied,
+                sessions.TryEnterMission(state.SessionId, state.Revision, player, out state));
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryChoose(
+                state.SessionId, state.Revision, state.CurrentMatchId, player, TournamentPlayerChoice.Join,
+                out state, out _));
+        }
+        Assert.Equal(TournamentSessionPhase.LiveMatch, state.Phase);
+        return state;
     }
 
     [Fact]
@@ -183,8 +261,8 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
         });
     }
 
-    private static CoopTournamentController StageStartedBout(
-        EnvironmentInstance host, MissionEngineFixture fixture, TournamentSessionSnapshot live)
+    private static (CoopTournamentController, CoopTournamentBehavior, CoopTournamentFightMissionController)
+        StageStartedBout(EnvironmentInstance host, MissionEngineFixture fixture, TournamentSessionSnapshot live)
     {
         var controller = host.Resolve<CoopTournamentController>();
         controller.Mission = fixture.CreateMission(host).Shell;
@@ -197,13 +275,14 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
         BannerManager.Initialize();
         var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
         SetField(behavior, "snapshot", live);
-        new TournamentNativeBracketHydrator(host.ObjectManager).Apply(behavior, live);
+        SetField(behavior, "bracketHydrator", new TournamentNativeBracketHydrator(host.ObjectManager));
+        behavior.AfterStart();
         var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
         fight._currentTournamentAgents = behavior.CurrentMatch.Participants
             .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
         controller.Initialize(live, behavior, fight, controller.Mission);
         SetField(controller, "startedMatchId", live.CurrentMatchId);
-        return controller;
+        return (controller, behavior, fight);
     }
 
     private static TournamentSpawnManifestData CreateManifest(Guid agentId, string controllerId) =>

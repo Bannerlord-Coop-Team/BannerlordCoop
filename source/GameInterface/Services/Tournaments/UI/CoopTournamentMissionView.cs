@@ -70,6 +70,11 @@ public sealed class CoopTournamentMissionView : MissionGauntletTournamentView
             !TryResolveInitialSnapshot(out initialSnapshot))
             return;
 
+        // The ballot can reopen while the mission loads, before the view subscribes to updates.
+        if (controller.TryGetTownSession(initialSnapshot.TownId, out var latest) &&
+            latest.SessionId == initialSnapshot.SessionId && latest.Revision > initialSnapshot.Revision)
+            initialSnapshot = latest;
+
         dataSource = new CoopTournamentVM(DisableUi, behavior, initialSnapshot, controller);
         gauntletLayer = new GauntletLayer("MissionCoopTournament", ViewOrderPriority);
         gauntletLayer.Input.RegisterHotKeyCategory(HotKeyManager.GetCategory("GenericPanelGameKeyCategory"));

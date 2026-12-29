@@ -252,7 +252,8 @@ public class CoopTournamentController : CoopMissionController
             TransferHostAuthority(previousHost);
 
         BeginUpdatedMatch(previous, updated);
-        if (updated.CurrentMatchId != previousMatchId)
+        if (updated.CurrentMatchId != previousMatchId ||
+            TournamentMatchTransitionRules.RequiresArenaCleanup(previous, updated))
             ResetMatchRuntimeState();
         if (missionReadyForManifest)
             spectatorAgentManager.Reconcile(updated);
@@ -334,8 +335,7 @@ public class CoopTournamentController : CoopMissionController
         TournamentSessionSnapshot previous,
         TournamentSessionSnapshot updated)
     {
-        if (latestManifest == null || previous.Phase != TournamentSessionPhase.LiveMatch) return;
-        if (previous.CurrentMatchId != updated.CurrentMatchId) return;
+        if (latestManifest == null || !TournamentMatchTransitionRules.PreservesRunningMatch(previous, updated)) return;
 
         TournamentMatchData current = previous.Rounds
             .SelectMany(round => round.Matches)
