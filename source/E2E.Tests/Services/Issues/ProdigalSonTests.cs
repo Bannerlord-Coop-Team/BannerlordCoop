@@ -2,8 +2,10 @@
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -13,6 +15,7 @@ using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Localization;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using Issue = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssue;
 using Quest = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
@@ -100,8 +103,7 @@ public class ProdigalSonTests : IDisposable
         });
     }
 
-    [Fact]
-    public void StalePaymentIsRefusedAndRetryPaysTheLeaderAndRewardsTheOwnerOnce()
+    private void StartRescue()
     {
         var server = scenario.Server;
         var client = scenario.ClientA;
@@ -121,7 +123,40 @@ public class ProdigalSonTests : IDisposable
                 if (instance == client) issue.IssueQuest.StartQuest();
             });
         }
+    }
 
+    [Theory]
+    [InlineData(true, IssueOutcome.QuestFail)]
+    [InlineData(false, IssueOutcome.QuestCancel)]
+    public void HostilityFailsTheRescueOnlyWhenTheOwnerStartedTheWar(bool ownerStartedWar, IssueOutcome expected)
+    {
+        StartRescue();
+        var server = scenario.Server;
+        server.Call(() =>
+        {
+            var giver = server.GetRegisteredObject<Hero>(scenario.NotableId);
+            var owner = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var actor = ownerStartedWar ? owner : server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
+            using (new AllowedThread())
+            {
+                owner.Clan.Id = new MBGUID(1);
+                giver.Clan.Id = new MBGUID(2);
+                if (actor != owner) actor.Clan = owner.Clan;
+            }
+            VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, giver.MapFaction);
+            using var scope = new MainHeroSubstitutionScope(actor, actor.PartyBelongedTo);
+            CampaignEventDispatcher.Instance.OnWarDeclared(actor.MapFaction, giver.MapFaction,
+                DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility);
+        });
+        Assert.Equal(expected, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    [Fact]
+    public void StalePaymentIsRefusedAndRetryPaysTheLeaderAndRewardsTheOwnerOnce()
+    {
+        StartRescue();
+        var server = scenario.Server;
+        var client = scenario.ClientA;
         using var effects = new MethodCallRecorder(Priority.First,
             AccessTools.Method(typeof(GainRenownAction), nameof(GainRenownAction.ApplyInternal)),
             AccessTools.Method(typeof(ChangeRelationAction), nameof(ChangeRelationAction.ApplyPlayerRelation)));

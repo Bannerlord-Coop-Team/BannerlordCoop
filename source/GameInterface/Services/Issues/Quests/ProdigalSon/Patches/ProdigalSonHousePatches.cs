@@ -27,15 +27,10 @@ internal class ProdigalSonHousePatches
             issue is Issue rescue && rescue.IsSolvingWithQuest && rescue._targetHouse == house);
     }
 
+    // A rejected accept cancels a stray quest while the real issue still owns the house.
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
     [HarmonyPrefix]
-    private static bool FinalizeQuest(Quest __instance)
-    {
-        if (ModInformation.IsClient)
-            Campaign.Current.ConversationManager.ConversationEndOneShot -= __instance.OnEndHouseMissionDialog;
-        // A rejected accept cancels a stray quest while the real issue still owns the house.
-        return false;
-    }
+    private static bool FinalizeQuest() => false;
 
     [HarmonyPatch(typeof(Issue), nameof(Issue.OnIssueFinalized))]
     [HarmonyPostfix]

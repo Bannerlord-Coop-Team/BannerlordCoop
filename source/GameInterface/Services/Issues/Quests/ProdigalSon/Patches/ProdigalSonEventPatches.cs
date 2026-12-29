@@ -1,9 +1,12 @@
 ﻿using Common;
+using GameInterface.Services.Heroes.Patches;
 using HarmonyLib;
 using SandBox.Issues;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using Issue = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssue;
@@ -20,12 +23,42 @@ internal class ProdigalSonEventPatches
     {
         yield return AccessTools.Method(typeof(ProdigalSonIssueBehavior), nameof(ProdigalSonIssueBehavior.CheckForIssue));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnTimedOut));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnWarDeclared));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroKilled));
     }
 
     private static bool Prefix() => ModInformation.IsServer;
+}
+
+/// <summary>Remember who started the war before the event relay substitutes each quest owner.</summary>
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch]
+internal static class ProdigalSonWarPatches
+{
+    [ThreadStatic]
+    private static Hero warInitiator;
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
+    [HarmonyPrefix]
+    private static void CaptureWarInitiator(out Hero __state)
+    {
+        __state = warInitiator;
+        warInitiator = ResolvedMainHeroContext.ResolvedMainHero;
+    }
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
+    [HarmonyFinalizer]
+    private static void RestoreWarInitiator(Hero __state) => warInitiator = __state;
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.OnWarDeclared))]
+    [HarmonyPrefix]
+    private static bool WarDeclared(ref DeclareWarAction.DeclareWarDetail detail)
+    {
+        if (ModInformation.IsClient) return false;
+        if (detail == DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility && warInitiator != Hero.MainHero)
+            detail = DeclareWarAction.DeclareWarDetail.Default;
+        return true;
+    }
 }
 
 /// <summary>Relay coercion only with a party, and keep the son's movement restriction on the mirror too.</summary>

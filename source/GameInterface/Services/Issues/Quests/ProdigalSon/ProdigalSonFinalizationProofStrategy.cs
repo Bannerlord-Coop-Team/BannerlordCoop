@@ -28,8 +28,7 @@ internal sealed class ProdigalSonFinalizationProofStrategy : IFinalizationProofS
                 rescue._isHouseFightFinished = true;
                 break;
             case ProdigalSonBranch.FreedSon:
-                if (rescue._isHouseFightFinished) rescue.FinishQuestSuccess1();
-                else Logger.Warning("The owner of {quest} has not defeated the thugs", quest.StringId);
+                rescue.FinishQuestSuccess1();
                 break;
             case ProdigalSonBranch.Persuaded:
                 if (rescue._playerTriedToPersuade) rescue.FinishQuestSuccess3();

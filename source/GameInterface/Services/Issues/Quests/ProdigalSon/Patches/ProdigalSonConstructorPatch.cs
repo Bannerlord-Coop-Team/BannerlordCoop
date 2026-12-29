@@ -50,6 +50,10 @@ internal class ProdigalSonConstructorPatch
 
     private static void DisableOnServer(Hero son)
     {
-        if (ModInformation.IsServer) DisableHeroAction.Apply(son);
+        if (!ModInformation.IsServer) return;
+
+        // An existing hall entry would make BeforeMissionOpened skip both the son and the thugs.
+        son.CurrentSettlement?.LocationComplex?.RemoveCharacterIfExists(son);
+        DisableHeroAction.Apply(son);
     }
 }
