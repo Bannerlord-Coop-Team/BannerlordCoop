@@ -4,7 +4,6 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Missions.Services.Network;
 
@@ -29,8 +28,12 @@ internal class HeldRelayPayloads
         this.getUtcNow = getUtcNow;
     }
 
-    // Whether any payload from the sender is held.
+    // A sender can have a pending replacement even after its original membership was confirmed.
     public bool IsHolding(string sender) => held.ContainsKey(sender);
+
+    public bool IsConfirmed(RelayPacket relay, int generation) =>
+        this.generation == generation && held.TryGetValue(relay.ControllerId, out var senderHold) &&
+        senderHold.Confirmed is NetworkMissionPeerEntered entered && Matches(relay, entered);
 
     // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
     public void Hold(NetPeer peer, RelayPacket relay, int generation)
@@ -62,18 +65,32 @@ internal class HeldRelayPayloads
         DropExpired(getUtcNow(), generation);
         if (!held.TryGetValue(sender, out var senderHold)) return Array.Empty<HeldPayload>();
 
-        held.Remove(sender);
-        incomplete = senderHold.Expired.Contains((entered.InstanceId, entered.PeerCredential));
-        if (incomplete) return Array.Empty<HeldPayload>();
+        senderHold.Confirmed = entered;
+        incomplete = senderHold.Expired.Remove((entered.InstanceId, entered.PeerCredential));
 
-        var released = senderHold.Payloads
-            .Where(payload => payload.Relay.InstanceId == entered.InstanceId &&
-                (payload.Relay.SourceCredential == Guid.Empty || payload.Relay.SourceCredential == entered.PeerCredential))
-            .ToArray();
-        LogDropped(senderHold.Payloads.Count - released.Length, senderHold.Overflowed, sender,
-            "they were for an earlier visit or an instance other than " + entered.InstanceId);
-        return released;
+        // A reconnect rotates the credential without a departure. Keep its relays in order for its own announcement.
+        var released = new List<HeldPayload>();
+        var payloads = senderHold.Payloads;
+        for (int remaining = payloads.Count; remaining > 0; remaining--)
+        {
+            var payload = payloads.Dequeue();
+            if (!Matches(payload.Relay, entered))
+                payloads.Enqueue(payload);
+            else if (!incomplete)
+                released.Add(payload);
+        }
+
+        if (payloads.Count == 0 && senderHold.Expired.Count == 0)
+        {
+            held.Remove(sender);
+            LogDropped(0, senderHold.Overflowed, sender, "the hold was full");
+        }
+        return released.ToArray();
     }
+
+    private static bool Matches(RelayPacket relay, NetworkMissionPeerEntered entered) =>
+        relay.InstanceId == entered.InstanceId &&
+        (relay.SourceCredential == Guid.Empty || relay.SourceCredential == entered.PeerCredential);
 
     // Removes and logs everything held from the sender.
     public void DropSender(string sender, string reason)
@@ -154,6 +171,7 @@ internal class HeldRelayPayloads
     {
         public readonly Queue<HeldPayload> Payloads = new();
         public readonly HashSet<(string InstanceId, Guid Credential)> Expired = new();
+        public NetworkMissionPeerEntered? Confirmed;
         public int Overflowed;
     }
 

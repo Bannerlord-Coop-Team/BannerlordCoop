@@ -84,6 +84,31 @@ public class ClientRelayPacketHandlerTests
         Assert.Equal(new[] { "payload 2" }, applied);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReconnectBeforeTheFirstEntryKeepsTheReplacementSpawnAndMarkerTogether(bool spawnExpires)
+    {
+        var original = Guid.NewGuid();
+        var replacement = Guid.NewGuid();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        handler.HandlePacket(server, Relay("sender", 1, replacement));
+        if (spawnExpires) utcNow += HeldRelayPayloads.HoldTimeout;
+
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, original));
+        handler.HandlePacket(server, Relay("sender", 2, replacement));
+        Assert.False(missionContext.HasIncompleteUpdateStreams);
+        Assert.Empty(applied);
+
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, replacement));
+
+        Assert.Equal(spawnExpires, missionContext.HasIncompleteUpdateStreams);
+        if (spawnExpires)
+            Assert.Empty(applied);
+        else
+            Assert.Equal(new[] { "payload 1", "payload 2" }, applied);
+    }
+
     [Fact]
     public void ExpiredRelayFromBeforeTheSenderLeftDoesNotFailItsNextVisit()
     {
@@ -99,9 +124,10 @@ public class ClientRelayPacketHandlerTests
         utcNow += HeldRelayPayloads.HoldTimeout - TimeSpan.FromSeconds(2);
 
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+        handler.HandlePacket(server, Relay("sender", 4, current));
 
         Assert.False(missionContext.HasIncompleteUpdateStreams);
-        Assert.Equal(new[] { "payload 3" }, applied);
+        Assert.Equal(new[] { "payload 3", "payload 4" }, applied);
     }
 
     [Fact]

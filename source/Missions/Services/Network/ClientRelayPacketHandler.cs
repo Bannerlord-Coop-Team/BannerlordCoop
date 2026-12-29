@@ -121,14 +121,17 @@ public class ClientRelayPacketHandler : IPacketHandler
             if (relay.QueuesBehindEntryBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId))
                 return;
 
-            fromMember = missionContext.ControllersInMission.Contains(relay.ControllerId);
+            // A late entry for another mission can put the sender back in the mirror while its spawn is still held.
+            fromMember = !held.IsHolding(relay.ControllerId) && missionContext.ControllersInMission.Contains(relay.ControllerId);
             // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
             // traffic is dropped, as on the mesh.
-            if (!fromMember && relay.DeliveryMethod.IsReliable())
-                held.Hold(peer, relay, generation);
+            if (!fromMember && !held.IsConfirmed(relay, generation))
+            {
+                if (relay.DeliveryMethod.IsReliable())
+                    held.Hold(peer, relay, generation);
+                return;
+            }
         }
-
-        if (!fromMember) return;
 
         // Outside the lock, because dispatching publishes and re-enters handlers that take the gate.
         Dispatch(peer, relay.Payload);
