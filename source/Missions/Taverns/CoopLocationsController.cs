@@ -608,7 +608,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
         // Dedupe across all peers: NAT punch can yield more than one connection to the same remote
         // client, delivering its join info multiple times. Only spawn one agent per id.
-        if (npcPuppetSpawner.IsTombstoned(agentData.AgentId) || agentRegistry.TryGetAgentInfo(agentData.AgentId, out _))
+        if (npcPuppetSpawner.IsTombstoned(agentData.AgentId)) return;
+        if (agentRegistry.TryGetAgentInfo(agentData.AgentId, out _))
         {
             // On a clean rejoin this should NOT fire — if it does, the leaver's agent was left in the
             // registry on leave/disconnect (stale collection), which blocks the re-spawn.
