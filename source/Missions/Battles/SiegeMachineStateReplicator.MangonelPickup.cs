@@ -92,13 +92,13 @@ public partial class SiegeMachineStateReplicator
                 pendingMangonelPickups[request.AgentId] = request;
             return;
         }
-        if (!(usable is Mangonel machine) || machine.StartingAmmoCount <= 0 ||
+        if (!(usable is RangedSiegeWeapon machine) || BoulderAmmo(machine) < 0 ||
             !machine.AmmoPickUpPoints.Any(p => p.Id.Id == request.PointId)) return;
 
         if (request.Phase != MangonelPickupPhase.Request)
         {
             if (request.RemainingAmmo < 0) return;
-            ApplyMangonelSupply(machine, request.RemainingAmmo);
+            ApplyBoulderSupply(machine, request.RemainingAmmo);
             if (!localMangonelPickups.TryGetValue(request.AgentId, out var local) ||
                 local.RequestId != request.RequestId) return;
             localMangonelPickups.Remove(request.AgentId);
@@ -106,7 +106,9 @@ public partial class SiegeMachineStateReplicator
                 !agentRegistry.IsLocallyControlled(info.Agent) ||
                 info.SiegeEquipmentGrantRevision != request.GrantRevision ||
                 !info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty) return;
-            var weapon = new MissionWeapon(machine.OriginalMissileItem, null, null, 1);
+            var weapon = machine is Trebuchet
+                ? new MissionWeapon(machine.OriginalMissileItem, null, null)
+                : new MissionWeapon(machine.OriginalMissileItem, null, null, 1);
             info.Agent.EquipWeaponToExtraSlotAndWield(ref weapon);
             // A remote approval arrives after vanilla has released the pickup standing point.
             if (!info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty &&
@@ -143,7 +145,7 @@ public partial class SiegeMachineStateReplicator
         info.Agent != null && info.Agent.Mission == Mission.Current && info.Agent.IsActive() &&
         info.CurrentAuthority == request.AgentOwner && info.AuthorityRevision == request.AgentRevision;
 
-    private static void ApplyMangonelSupply(Mangonel machine, int remaining)
+    private static void ApplyBoulderSupply(RangedSiegeWeapon machine, int remaining)
     {
         // A delayed snapshot cannot replenish a finite supply already exhausted by an approval.
         if (remaining >= 0 && machine.StartingAmmoCount > 0 && remaining < machine.AmmoCount)

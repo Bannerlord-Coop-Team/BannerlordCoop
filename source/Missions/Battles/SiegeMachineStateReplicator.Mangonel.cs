@@ -25,12 +25,14 @@ public partial class SiegeMachineStateReplicator
 
     private bool IsCurrentLoad(NetworkMangonelLoad load, out CoopAgentInfo info, out Mangonel machine)
     {
-        return TryResolveMangonelLoad(load, out info, out machine) &&
-            TryGetMachineAuthority(load.MachineId, out var owner, out int epoch, out int revision) &&
+        machine = null;
+        if (!TryResolveMangonelLoad(load, out info, out var weapon) || !(weapon is Mangonel mangonel)) return false;
+        machine = mangonel;
+        return TryGetMachineAuthority(load.MachineId, out var owner, out int epoch, out int revision) &&
             owner == load.Simulator && epoch == load.HostEpoch && revision == load.MachineRevision;
     }
 
-    private bool TryResolveMangonelLoad(NetworkMangonelLoad load, out CoopAgentInfo info, out Mangonel machine)
+    private bool TryResolveMangonelLoad(NetworkMangonelLoad load, out CoopAgentInfo info, out RangedSiegeWeapon machine)
     {
         info = null;
         machine = null;
@@ -44,10 +46,10 @@ public partial class SiegeMachineStateReplicator
             Mission.Current == null || !agentRegistry.TryGetAgentInfo(load.AgentId, out info) ||
             info.Agent == null || info.Agent.Mission != Mission.Current || !info.Agent.IsActive() ||
             info.CurrentAuthority != load.AgentOwner || info.AuthorityRevision != load.AgentRevision ||
-            !machinesById.TryGetValue(load.MachineId, out var usable) || !(usable is Mangonel mangonel) ||
-            mangonel.LoadAmmoStandingPoint == null || mangonel.LoadAmmoStandingPoint.Id.Id != load.PointId)
+            !machinesById.TryGetValue(load.MachineId, out var usable) || !(usable is RangedSiegeWeapon weapon) ||
+            weapon.LoadAmmoStandingPoint == null || weapon.LoadAmmoStandingPoint.Id.Id != load.PointId)
             return false;
-        machine = mangonel;
+        machine = weapon;
         return true;
     }
 
@@ -284,12 +286,20 @@ public partial class SiegeMachineStateReplicator
         if (!mangonelLoads.TryGetValue(info.AgentId, out var load))
         {
             if (info.CurrentAuthority != session.OwnControllerId || info.SiegeEquipmentGrant == Guid.Empty ||
-                !TryGetMachineAuthority(consumed.Machine.Id.Id, out var simulator, out int epoch, out int revision) ||
-                simulator != session.OwnControllerId) return;
+                !TryGetMachineAuthority(consumed.Machine.Id.Id, out var simulator, out int epoch, out int revision)) return;
+            bool trebuchet = consumed.Machine is Trebuchet;
+            if (!trebuchet && simulator != session.OwnControllerId) return;
             load = new NetworkMangonelLoad(session.InstanceId, Guid.NewGuid(), info.SiegeEquipmentGrant,
                 info.AgentId, info.CurrentAuthority, info.AuthorityRevision, consumed.Machine.Id.Id,
                 consumed.Machine.LoadAmmoStandingPoint.Id.Id, simulator, epoch, revision,
-                MangonelLoadPhase.Request, session.OwnControllerId);
+                trebuchet ? MangonelLoadPhase.OwnerConsumed : MangonelLoadPhase.Request, session.OwnControllerId);
+            if (trebuchet)
+            {
+                // Vanilla removes the boulder on the loader's client. Free the host's copy before the next request.
+                network.SendAll(load);
+                ApplyMangonelLoad(load);
+                return;
+            }
             mangonelLoads.Add(info.AgentId, load);
             acceptedMangonelLoads[load.RequestId] = load;
             animatedMangonelLoads.Add(load.RequestId);

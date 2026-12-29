@@ -765,7 +765,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         NativeLoadTick(sut, machine);
     }
 
-    private static void Complete(SiegeMachineStateReplicator sut, Mangonel machine, Agent agent) =>
+    private static void Complete(SiegeMachineStateReplicator sut, RangedSiegeWeapon machine, Agent agent) =>
         AccessTools.Method(typeof(SiegeMachineStateReplicator), "HandleMangonelAmmoConsumed").Invoke(sut,
             new object[] { new MessagePayload<MangonelAmmoConsumed>(machine, new MangonelAmmoConsumed(machine, agent)) });
     private static NetworkMangonelLoad Sent(Mock<IBattleNetwork> network, MangonelLoadPhase phase)
@@ -783,7 +783,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     }
     private static T Field<T>(object target, string name) => (T)AccessTools.Field(target.GetType(), name).GetValue(target);
     private static StandingPoint Point(Mangonel machine) => Field<StandingPoint>(machine, "LoadAmmoStandingPoint");
-    private static void SetState(Mangonel machine, RangedSiegeWeapon.WeaponState state) =>
+    private static void SetState(RangedSiegeWeapon machine, RangedSiegeWeapon.WeaponState state) =>
         AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(machine, state);
     private void Stub(Type type, string name, string prefix) => harmony.Patch(AccessTools.Method(type, name),
         prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), prefix));

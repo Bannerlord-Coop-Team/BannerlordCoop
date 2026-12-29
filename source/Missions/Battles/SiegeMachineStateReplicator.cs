@@ -311,12 +311,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         lastSent.Remove(machineId);
         lastSentLadderMotions.Remove(machineId);
         if (releasingLadders.Remove(machineId)) PushClaimsToGate();
-        network.SendAll(new NetworkSiegeMachineAuthority(
-            machineId,
-            CurrentAuthorityOwner(machineId),
-            hostEpoch,
-            authorityRevision: 0,
-            senderControllerId: session.OwnControllerId));
+        network.SendAll(CaptureAuthority(machineId));
         AuthorityChanged?.Invoke(machineId);
     }
 
@@ -517,6 +512,10 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         return true;
     }
 
+    private static int BoulderAmmo(UsableMachine machine) =>
+        machine is RangedSiegeWeapon { StartingAmmoCount: > 0 } weapon && (weapon is Mangonel || weapon is Trebuchet)
+            ? weapon.AmmoCount : -1;
+
     // Capture exactly the fields this simulator owns. The same routine is used for steady-state deltas and
     // on-demand join snapshots so a stable machine does not depend on having changed since the last join.
     private static NetworkSiegeMachineState CaptureState(UsableMachine machine, bool isHost, bool simulatedLocally,
@@ -558,7 +557,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         return new NetworkSiegeMachineState(machine.Id.Id, hitPoints, destructionState, gateState, ladderState,
             moveDistance, hasArrived, weaponState, aimDirection, aimReleaseAngle, stoneAmmo: stoneAmmo,
-            mangonelAmmo: isHost && machine is Mangonel mangonel && mangonel.StartingAmmoCount > 0 ? mangonel.AmmoCount : -1,
+            mangonelAmmo: isHost ? BoulderAmmo(machine) : -1,
             ladderPose: ladderPose);
     }
 
@@ -1056,7 +1055,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             bool isRegistered = machinesById.TryGetValue(obj.MachineId, out var machine);
             if (isRegistered && machine.DestructionComponent?.IsDestroyed == true)
             {
-                AnnounceCurrentAuthority(obj.MachineId);
+                network.SendAll(CaptureAuthority(obj.MachineId));
                 return;
             }
 
@@ -1080,13 +1079,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                     return;
                 }
 
-                AnnounceCurrentAuthority(obj.MachineId);
+                network.SendAll(CaptureAuthority(obj.MachineId));
                 return;
             }
 
             if (isRegistered && HasLocalPlayerUser(machine))
             {
-                AnnounceCurrentAuthority(obj.MachineId);
+                network.SendAll(CaptureAuthority(obj.MachineId));
                 return;
             }
 
@@ -1095,13 +1094,14 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         });
     }
 
-    private void AnnounceCurrentAuthority(int machineId)
-        => network.SendAll(new NetworkSiegeMachineAuthority(
-            machineId,
-            CurrentAuthorityOwner(machineId),
-            GetSnapshotAuthorityEpoch(machineId),
-            GetAuthorityRevision(machineId),
-            session.OwnControllerId));
+    private NetworkSiegeMachineAuthority CaptureAuthority(int machineId, int stoneAmmo = -1, SiegeLadderPose pose = null)
+    {
+        // The host owns boulders even when one remote crew replaces another.
+        machinesById.TryGetValue(machineId, out var machine);
+        return new NetworkSiegeMachineAuthority(machineId, CurrentAuthorityOwner(machineId),
+            GetSnapshotAuthorityEpoch(machineId), GetAuthorityRevision(machineId),
+            session.OwnControllerId, stoneAmmo, pose, BoulderAmmo(machine));
+    }
 
     // [Host, game thread] Record and announce a machine's simulation owner (null = back to the host).
     private void SetMachineAuthority(int machineId, string controllerId, SiegeLadderPose releasedPose = null)
@@ -1134,8 +1134,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             claimedMachines[machineId] = controllerId;
         }
 
-        var decision = new NetworkSiegeMachineAuthority(machineId, controllerId ?? string.Empty,
-            hostEpoch, authorityRevision, session.OwnControllerId, stoneAmmo, pose);
+        var decision = CaptureAuthority(machineId, stoneAmmo, pose);
         pendingMachineHandoffs.Remove(machineId);
         if (releasedPose != null)
         {
@@ -1213,7 +1212,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 releasingLadders.Remove(obj.MachineId);
                 pendingMachineHandoffs.Remove(obj.MachineId);
                 // Every peer installs transferred ammo. Only the incoming ladder simulator needs the pose.
-                if (obj.HasStoneAmmo || (obj.LadderPose != null && obj.ControllerId == session.OwnControllerId))
+                if (obj.HasStoneAmmo || obj.BoulderAmmo >= 0 ||
+                    (obj.LadderPose != null && obj.ControllerId == session.OwnControllerId))
                     pendingMachineHandoffs[obj.MachineId] = obj;
             }
             DrainPendingMachineStates();
@@ -1344,6 +1344,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 ApplyWithCaptureSuppressedOrLog(ladder, () => ladderPresentation.InstallPose(ladder, pose));
             else if (machine is StonePile pile)
                 ApplyWithCaptureSuppressedOrLog(pile, () => pile.SetAmmo(handoff.StoneAmmo));
+            else if (machine is RangedSiegeWeapon weapon)
+                ApplyWithCaptureSuppressedOrLog(weapon, () => ApplyBoulderSupply(weapon, handoff.BoulderAmmo));
         }
         beforeGatePush?.Invoke();
         PushClaimsToGate();
@@ -1681,8 +1683,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         {
             stonePile.SetAmmo(state.StoneAmmo);
         }
-        if (state.HasMangonelAmmo && machine is Mangonel mangonel)
-            ApplyMangonelSupply(mangonel, state.MangonelAmmo);
+        if (state.HasMangonelAmmo && machine is RangedSiegeWeapon weapon)
+            ApplyBoulderSupply(weapon, state.MangonelAmmo);
 
         if (state.HitPoints >= 0f && machine.DestructionComponent != null)
         {
@@ -1819,12 +1821,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 // assignment the server gave it on entry.
                 foreach (var authority in authorityRevisions)
                 {
-                    network.Send(controllerId, new NetworkSiegeMachineAuthority(
-                        authority.Key,
-                        CurrentAuthorityOwner(authority.Key),
-                        GetAuthorityEpoch(authority.Key),
-                        authority.Value,
-                        session.OwnControllerId));
+                    network.Send(controllerId, CaptureAuthority(authority.Key));
                 }
             }
 

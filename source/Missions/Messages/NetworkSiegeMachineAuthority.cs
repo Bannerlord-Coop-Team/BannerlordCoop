@@ -36,6 +36,11 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(8)]
     public readonly SiegeLadderPose LadderPose;
 
+    /// <summary>Host-owned boulders. Zero on the wire means no finite supply was sent.</summary>
+    public int BoulderAmmo => boulderAmmoWire - 1;
+    [ProtoMember(9)]
+    private readonly int boulderAmmoWire;
+
     public NetworkSiegeMachineAuthority(
         int machineId,
         string controllerId,
@@ -43,7 +48,8 @@ public class NetworkSiegeMachineAuthority : IEvent
         int authorityRevision = 0,
         string senderControllerId = null,
         int stoneAmmo = -1,
-        SiegeLadderPose ladderPose = null)
+        SiegeLadderPose ladderPose = null,
+        int boulderAmmo = -1)
     {
         MachineId = machineId;
         ControllerId = controllerId;
@@ -53,5 +59,6 @@ public class NetworkSiegeMachineAuthority : IEvent
         StoneAmmo = stoneAmmo;
         HasStoneAmmo = stoneAmmo >= 0;
         LadderPose = ladderPose;
+        boulderAmmoWire = boulderAmmo + 1;
     }
 }

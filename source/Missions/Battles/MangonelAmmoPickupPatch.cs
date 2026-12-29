@@ -4,6 +4,7 @@ using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Reflection.Emit;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -13,32 +14,44 @@ namespace Missions.Battles;
 public readonly struct MangonelAmmoPickup : IEvent
 {
     public Agent Agent { get; }
-    public Mangonel Machine { get; }
-    public MangonelAmmoPickup(Agent agent, Mangonel machine) { Agent = agent; Machine = machine; }
+    public RangedSiegeWeapon Machine { get; }
+    public MangonelAmmoPickup(Agent agent, RangedSiegeWeapon machine) { Agent = agent; Machine = machine; }
 }
 
-[HarmonyPatch(typeof(Mangonel), "OnTick")]
+[HarmonyPatch]
 [HarmonyPatchCategory(MissionModule.WeaponPickupPatchCategory)]
 public class MangonelAmmoPickupPatch
 {
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        yield return AccessTools.DeclaredMethod(typeof(Mangonel), "OnTick");
+        yield return AccessTools.DeclaredMethod(typeof(Trebuchet), "OnTick");
+    }
+
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
     {
         var equip = AccessTools.Method(typeof(Agent), nameof(Agent.EquipWeaponToExtraSlotAndWield));
         var consume = AccessTools.Method(typeof(RangedSiegeWeapon), "ConsumeAmmo");
         var pickupReplacement = AccessTools.Method(typeof(MangonelAmmoPickupPatch), nameof(PickUp));
         var consumeReplacement = AccessTools.Method(typeof(MangonelAmmoPickupPatch), nameof(Consume));
+        var remove = AccessTools.Method(typeof(Agent), nameof(Agent.RemoveEquippedWeapon));
+        var removeReplacement = AccessTools.Method(typeof(MangonelAmmoPickupPatch), nameof(RemoveBoulder));
+        bool trebuchet = __originalMethod.DeclaringType == typeof(Trebuchet);
+        int removals = 0;
         int pickups = 0;
         int consumes = 0;
         foreach (var instruction in instructions)
         {
-            if (instruction.Calls(equip))
+            if (instruction.Calls(equip) || (trebuchet && instruction.Calls(remove)))
             {
                 var machine = new CodeInstruction(OpCodes.Ldarg_0);
                 machine.MoveLabelsFrom(instruction);
                 yield return machine;
+                bool pickup = instruction.Calls(equip);
                 instruction.opcode = OpCodes.Call;
-                instruction.operand = pickupReplacement;
-                pickups++;
+                instruction.operand = pickup ? pickupReplacement : removeReplacement;
+                if (pickup) pickups++;
+                else removals++;
             }
             else if (instruction.Calls(consume))
             {
@@ -48,21 +61,30 @@ public class MangonelAmmoPickupPatch
             }
             else if (instruction.Calls(pickupReplacement)) pickups++;
             else if (instruction.Calls(consumeReplacement)) consumes++;
+            else if (instruction.Calls(removeReplacement)) removals++;
             yield return instruction;
         }
-        if (pickups != 1 || consumes != 1)
-            throw new InvalidOperationException($"Failed to bind Mangonel pickup supply: {pickups} pickups, {consumes} consumes.");
+        if (pickups != 1 || consumes != 1 || (trebuchet && removals != 2))
+            throw new InvalidOperationException($"Failed to bind {__originalMethod} supply: {pickups} pickups, {consumes} consumes, {removals} removals.");
     }
 
     private static bool UsesSharedSupply(RangedSiegeWeapon machine) =>
         BattleSpawnConfig.Enabled && BattleSpawnGate.IsCoopBattleActive && machine.StartingAmmoCount > 0;
 
-    private static void PickUp(Agent agent, ref MissionWeapon weapon, Mangonel machine)
+    private static void PickUp(Agent agent, ref MissionWeapon weapon, RangedSiegeWeapon machine)
     {
         if (UsesSharedSupply(machine))
             MessageBroker.Instance.Publish(machine, new MangonelAmmoPickup(agent, machine));
         else
             agent.EquipWeaponToExtraSlotAndWield(ref weapon);
+    }
+
+    private static void RemoveBoulder(Agent agent, EquipmentIndex slot, Trebuchet machine)
+    {
+        agent.RemoveEquippedWeapon(slot);
+        // Both a completed load and a cancelled one can free the loader's extra slot.
+        if (slot == EquipmentIndex.ExtraWeaponSlot && UsesSharedSupply(machine))
+            MessageBroker.Instance.Publish(machine, new MangonelAmmoConsumed(machine, agent));
     }
 
     private static void Consume(RangedSiegeWeapon machine)
