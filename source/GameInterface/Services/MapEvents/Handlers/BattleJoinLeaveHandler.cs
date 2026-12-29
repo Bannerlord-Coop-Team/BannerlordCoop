@@ -337,6 +337,9 @@ internal class BattleJoinLeaveHandler : IHandler
             return false;
         }
 
+        // The general encounter menu can still be open when a walls battle moves into the keep.
+        if (mapEvent.IsSiegeAmbush || mapEvent.IsSiegeKeepStage()) return false;
+
         var siege = mapEvent.MapEventSettlement?.SiegeEvent;
         if (siege != null && mapEvent.IsSiegeStyleJoin() && mapEvent.ContainsPlayerParty())
         {
