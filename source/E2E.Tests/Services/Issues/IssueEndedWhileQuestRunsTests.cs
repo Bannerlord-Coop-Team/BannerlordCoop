@@ -4,6 +4,7 @@ using E2E.Tests.Environment;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Issues;
@@ -27,6 +28,41 @@ public class IssueEndedWhileQuestRunsTests : IDisposable
         TestEnvironment.Dispose();
         quests.Dispose();
         preconditions.Dispose();
+    }
+
+    [Fact]
+    public void TheServerProtectsEachNotableGiverUntilTheirQuestEnds()
+    {
+        var otherGiverId = scenario.AddIssue();
+        scenario.Accept(scenario.ClientA);
+        QuestScenario.AcceptIssue(scenario.ClientB, otherGiverId);
+
+        scenario.Server.Call(() =>
+        {
+            var giver = scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId);
+            var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
+            using (new AllowedThread())
+            {
+                giver.Occupation = Occupation.GangLeader;
+                otherGiver.Occupation = Occupation.GangLeader;
+            }
+
+            Assert.DoesNotContain(giver.Issue.IssueQuest, Campaign.Current.QuestManager.Quests);
+            Assert.False(CanDieOfOldAge(giver));
+            Assert.False(CanDieOfOldAge(otherGiver));
+
+            giver.Issue.CompleteIssueWithStayAliveConditionsFailed();
+
+            Assert.True(CanDieOfOldAge(giver));
+            Assert.False(CanDieOfOldAge(otherGiver));
+        });
+
+        static bool CanDieOfOldAge(Hero hero)
+        {
+            var result = true;
+            CampaignEventDispatcher.Instance.CanHeroDie(hero, KillCharacterAction.KillCharacterActionDetail.DiedOfOldAge, ref result);
+            return result;
+        }
     }
 
     [Fact]
