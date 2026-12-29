@@ -1,16 +1,23 @@
-﻿using Coop.Core.Server.Services.Instances;
+﻿using Coop.Api.Messaging;
+using Coop.Core.Server.Services.Instances;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEventSides.Messages;
+using GameInterface.Services.PlayerCaptivityService.Messages;
+using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -152,54 +159,118 @@ public class MapEventDiplomacyTests : MapEventTestBase
         });
     }
 
-    [Fact]
-    public void PeaceDuringFieldMission_KeepsTheAiAttackerForTheDefendersBattleResult()
+    [Theory]
+    [InlineData(BattleState.DefenderVictory)]
+    [InlineData(BattleState.AttackerVictory)]
+    public void PeaceDuringFieldMission_AwardsRegularPrisonersAndReleasesTheDefeatedHero(BattleState result)
     {
-        using var clock = new MapClockScope();
         var battle = CreateServerMapEvent();
-        RegisterAsPlayerParty("Defender", TestEnvironment.CreateRegisteredObject<Hero>(), battle.DefenderPartyId);
+        var id = battle.MapEventId;
+        var playerWon = result == BattleState.DefenderVictory;
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        string? defenderId = null;
+        Server.Call(() =>
+        {
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(defender.LeaderHero, out defenderId));
+        });
+        RegisterAsPlayerParty("Defender", defenderId!, battle.DefenderPartyId);
+        var (_, joinerId) = CreatePlayerHeroParty("Joiner");
+        if (playerWon)
+            JoinServerPartyToSide(id, joinerId, BattleSideEnum.Defender);
         var client = Clients.First();
+        var joiner = Clients.Last();
         TestEnvironment.ConnectRegisteredPlayer(client, "Defender");
+        TestEnvironment.ConnectRegisteredPlayer(joiner, "Joiner");
 
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(id);
             var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
             var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
-            KingdomTestSetup.PutInNewKingdomAndActivate(attacker);
-            KingdomTestSetup.PutInNewKingdomAndActivate(defender);
-            FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            foreach (var party in new[] { attacker, defender })
+            {
+                KingdomTestSetup.PutInNewKingdomAndActivate(party);
+                var leader = party.LeaderHero;
+                leader.Occupation = Occupation.Lord;
+                if (!party.MemberRoster.Contains(leader.CharacterObject))
+                    party.MemberRoster.AddToCounts(leader.CharacterObject, 1);
+                leader.PartyBelongedTo = party;
+            }
+            KingdomTestSetup.PutInNewKingdomAndActivate(Server.GetRegisteredObject<MobileParty>(joinerId));
+            var loser = playerWon ? attacker : defender;
+            var hero = loser.LeaderHero;
+            loser.MemberRoster.AddToCounts(troop, 1, false, 1);
+            var attackingFaction = attacker.MapFaction;
+            var defendingFaction = defender.MapFaction;
+            FactionManager.DeclareWar(attackingFaction, defendingFaction);
+            Assert.True(attackingFaction.IsAtWarWith(defendingFaction));
+            EnsureEncounterModel();
             new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
-            Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
-            var participant = Assert.Single(mapEvent.AttackerSide.Parties);
             var missions = Server.Resolve<IMissionManager>();
-            Assert.True(ServerBattleModeArbiter.TryClaimMission(battle.MapEventId));
+            var broker = Server.Resolve<IMessageBroker>();
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(id));
             try
             {
-                Assert.True(missions.TryEnterMission(client.NetPeer, "Defender", battle.MapEventId, out _));
-                Campaign.Current.MapTimeTracker.Tick(CampaignTime.SecondsInMinute);
-                MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
-
-                Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
-                Assert.Same(participant, Assert.Single(mapEvent.AttackerSide.Parties));
+                Assert.True(missions.TryEnterMission(client.NetPeer, "Defender", id, out _));
+                Server.Resolve<IBattleHostRegistry>().Set(id, new BattleHostAssignment("Defender", Array.Empty<string>(), epoch: 1));
+                MakePeaceAction.Apply(attackingFaction, defendingFaction);
                 Assert.Same(mapEvent, attacker.MapEvent);
+                MapEventHostileActionConsequences.Apply(mapEvent, defender.Party, "rejoin");
+                Assert.False(attackingFaction.IsAtWarWith(defendingFaction));
+
+                Campaign.Current.Models.BattleRewardModel = new GuaranteedCaptureModel();
+                var reservation = Guid.NewGuid();
+                if (!playerWon)
+                    broker.Publish(joiner.NetPeer, new BattleJoinAccepted(id, "Joiner", reservation));
+                Server.SimulateMessage(client.NetPeer, new NetworkBattleResultReady(id, result, 1));
+                if (!playerWon)
+                {
+                    // The last member leaves before the pending join is cancelled and the retained report is applied.
+                    Server.SimulateMessage(client.NetPeer, new NetworkMissionLeft("Defender", id));
+                    Assert.False(missions.TryGetControllers(id, out _));
+                    CampaignEventDispatcher.Instance.OnMapEventContinuityNeedsUpdate(attackingFaction);
+                    Assert.Same(mapEvent, attacker.MapEvent);
+                    broker.Publish(joiner.NetPeer, new BattleJoinCancelled(id, "Joiner", reservation));
+                }
+
+                Assert.True(mapEvent.IsFinalized);
+                Assert.False(Server.Resolve<IBattlePeaceTracker>().HasPeace(mapEvent));
+                Assert.Null(hero.PartyBelongedToAsPrisoner);
+                Assert.False(hero.IsPrisoner);
+                if (playerWon)
+                {
+                    Assert.True(hero.IsReleased);
+                    var loot = Assert.Single(Server.InternalMessages.GetMessages<PlayerPrisonersLooted>(),
+                        message => message.Player.ControllerId == "Defender");
+                    Assert.True(Server.ObjectManager.TryGetHandle(troop, out var handle));
+                    Assert.Equal(1, Assert.Single(loot.Prisoners.Data, entry => entry.CharacterId == handle).Number);
+                }
+                else
+                {
+                    var release = Assert.Single(Server.InternalMessages.GetMessages<PlayerCaptivityEndedByServer>());
+                    Assert.Same(hero, release.PrisonerHero);
+                    Assert.Equal(EndCaptivityDetail.ReleasedAfterPeace, release.Detail);
+                    Assert.Equal(1, attacker.PrisonRoster.GetTroopCount(troop));
+                }
             }
             finally
             {
-                missions.TryLeaveMission(client.NetPeer, "Defender", battle.MapEventId, out _);
-                ServerBattleModeArbiter.Release(battle.MapEventId);
+                missions.TryLeaveMission(client.NetPeer, "Defender", id, out _);
+                ServerBattleModeArbiter.Release(id);
             }
-        }, MapEventDisabledMethods);
+        }, BattleResultDisabledMethods);
+    }
 
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
-        foreach (var instance in Clients)
+    // Give the first winner the captures every time, independent of traits and the neutral joiner's contribution.
+    private sealed class GuaranteedCaptureModel : DefaultBattleRewardModel
+    {
+        public override void GetCaptureMemberChancesForWinnerParties(MapEvent endedMapEvent,
+            MBReadOnlyList<MapEventParty> winnerParties, out MBList<KeyValuePair<MapEventParty, float>> woundedMemberChances,
+            out MBList<KeyValuePair<MapEventParty, float>> healthyMemberChances)
         {
-            instance.Call(() =>
-            {
-                var mapEvent = instance.GetRegisteredObject<MapEvent>(battle.MapEventId);
-                var attacker = instance.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
-                Assert.Same(attacker.Party, Assert.Single(mapEvent.AttackerSide.Parties).Party);
-            });
+            woundedMemberChances = healthyMemberChances = new() { new(winnerParties[0], 1f) };
         }
     }
 

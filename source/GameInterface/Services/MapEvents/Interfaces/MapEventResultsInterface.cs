@@ -56,13 +56,15 @@ public class MapEventResultsInterface : IMapEventResultsInterface
     private readonly IItemRosterInterface itemRosterInterface;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly ILootShipHold lootShipHold;
+    private readonly IBattlePeaceTracker peace;
 
 #if DEBUG
     private readonly IRaidLootWarningFixture raidLootWarningFixture;
 #endif
 
     public MapEventResultsInterface(IObjectManager objectManager, ITroopRosterInterface troopRosterInterface,
-        IItemRosterInterface itemRosterInterface, IRetreatedMapEventPartyTracker retreatedPartyTracker, ILootShipHold lootShipHold
+        IItemRosterInterface itemRosterInterface, IRetreatedMapEventPartyTracker retreatedPartyTracker, ILootShipHold lootShipHold,
+        IBattlePeaceTracker peace
 #if DEBUG
         , IRaidLootWarningFixture raidLootWarningFixture = null
 #endif
@@ -73,6 +75,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
         this.itemRosterInterface = itemRosterInterface;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.lootShipHold = lootShipHold;
+        this.peace = peace;
 #if DEBUG
         this.raidLootWarningFixture = raidLootWarningFixture;
 #endif
@@ -771,8 +774,6 @@ public class MapEventResultsInterface : IMapEventResultsInterface
         // No prisoners are taken if one side retreated
         if (mapEvent.RetreatingSide != BattleSideEnum.None) return;
 
-        bool occupiedFieldBattle = MapEventPatches.HasOccupiedFieldBattleMission(mapEvent);
-
         // The coop player capture used to run as a prefix on native MapEvent.CaptureDefeatedPartyMembers,
         // which this reimplementation replaces — so it must be invoked explicitly. It runs FIRST because
         // capturing a player clears that party's roster on the server (PlayerCaptivityServerHandler), so
@@ -827,8 +828,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
                             MapEventParty captorParty = MapEvent.FindWinnerPartyToGetCurrentLootObjectBasedOnChances(captureChances);
 
                             // Peace already ran its release pass. Take the hero here instead of offering a later capture choice.
-                            if (occupiedFieldBattle && captorParty != null &&
-                                mapEvent.MadePeaceDuringBattle(captorParty.Party.MapFaction, hero.MapFaction))
+                            if (captorParty != null && peace.MadePeace(mapEvent, captorParty.Party.MapFaction, hero.MapFaction))
                             {
                                 TakePrisonerAction.Apply(captorParty.Party, hero);
                                 continue;
@@ -932,7 +932,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
             defeatedParty.MemberRoster.RemoveZeroCounts();
         }
 
-        if (!occupiedFieldBattle) return;
+        if (!peace.HasPeace(mapEvent)) return;
 
         // Player defeats also put the player and their companions directly into the winner's prison roster.
         foreach (var winner in winnerParties)
@@ -941,7 +941,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
             {
                 var hero = prisoner.HeroObject;
                 if (hero.PartyBelongedToAsPrisoner == winner.Party && hero.CaptivityStartTime >= mapEvent.BattleStartTime &&
-                    mapEvent.MadePeaceDuringBattle(winner.Party.MapFaction, hero.MapFaction))
+                    peace.MadePeace(mapEvent, winner.Party.MapFaction, hero.MapFaction))
                     EndCaptivityAction.ApplyByPeace(hero);
             }
         }

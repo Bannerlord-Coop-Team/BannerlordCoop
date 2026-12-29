@@ -714,9 +714,6 @@ internal class MapEventPatches
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.IsBattleModeBusy(mapEvent);
 
-    internal static bool HasOccupiedFieldBattleMission(MapEvent mapEvent) =>
-        mapEvent.IsFieldBattle && !mapEvent.IsNavalMapEvent && HasOccupiedBattleMission(mapEvent);
-
     internal static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.HasOccupiedBattleMission(mapEvent);
@@ -853,14 +850,11 @@ internal class InteractionPatches
 
         if (!__result)
         {
-            // Keep the mission's attackers for the result. Only relax vanilla's war check against defenders.
-            if (side != BattleSideEnum.Attacker || party?.MapEventSide != __instance.AttackerSide ||
-                !MapEventPatches.HasOccupiedFieldBattleMission(__instance)) return;
-
-            var faction = party.MapFaction;
-            __result = __instance.AttackerSide.Parties.All(ally => ally.Party.IsActive && !ally.Party.MapFaction.IsAtWarWith(faction)) &&
-                __instance.DefenderSide.Parties.All(enemy => enemy.Party.IsActive &&
-                    (enemy.Party.MapFaction.IsAtWarWith(faction) || __instance.MadePeaceDuringBattle(faction, enemy.Party.MapFaction)));
+            // A neutral ally on the defending side doesn't change which parties fought before peace.
+            if (side == BattleSideEnum.Attacker && party.MapEventSide == __instance.AttackerSide && party.IsActive &&
+                ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace) &&
+                __instance.DefenderSide.Parties.Any(enemy => peace.MadePeace(__instance, party.MapFaction, enemy.Party.MapFaction)))
+                __result = true;
             return;
         }
 
