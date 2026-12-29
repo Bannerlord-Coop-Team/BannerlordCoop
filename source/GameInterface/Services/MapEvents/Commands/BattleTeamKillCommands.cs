@@ -468,10 +468,12 @@ internal class BattleTeamKillCommands
 
         var mission = Mission.Current;
         if (mission is null) { failure = "Failed: no active mission."; return false; }
-        if (mission.PlayerTeam is null) { failure = "Failed: no player team in this mission."; return false; }
+        var playerTeam = mission.PlayerTeam;
+        if (playerTeam?.IsValid != true) { failure = "Failed: no player team in this mission."; return false; }
 
+        // Town bystanders can have Team.Invalid, whose native team has no mission for IsEnemyOf.
         agents = mission.Agents
-            .Where(a => a != null && a.IsActive() && a.Team != null && a.Team.IsEnemyOf(mission.PlayerTeam))
+            .Where(a => a != null && a.IsActive() && a.Team is { IsValid: true } team && team.IsEnemyOf(playerTeam))
             .ToList();
         return true;
     }
