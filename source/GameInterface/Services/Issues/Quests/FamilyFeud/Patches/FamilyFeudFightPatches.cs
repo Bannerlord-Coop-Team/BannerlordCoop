@@ -1,11 +1,12 @@
-﻿using Common;
-using GameInterface.Services.Locations;
+﻿using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Conversations.Patches;
 using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
 using SandBox.Missions.MissionLogics;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.Core;
@@ -25,6 +26,14 @@ internal class FamilyFeudFightPatches
     private static bool MissionStarted(Quest __instance) =>
         __instance.IsOngoing && __instance._checkForMissionEvents && PlayerEncounter.LocationEncounter != null;
 
+    [HarmonyPatch(nameof(Quest.PlayerAndCulpritKnockedDownNotableQuestSuccess))]
+    [HarmonyPrefix]
+    private static bool AfterKnockdown(Quest __instance) => __instance.IsOngoing;
+
+    [HarmonyPatch(nameof(Quest.CulpritDiedInNotableFightFail))]
+    [HarmonyPrefix]
+    private static bool AfterDeath(Quest __instance) => __instance.IsOngoing;
+
     [HarmonyPatch(nameof(Quest.HandleAgentBehaviorAfterQuestConversations))]
     [HarmonyPrefix]
     private static bool AfterConversation(Quest __instance) =>
@@ -36,7 +45,7 @@ internal class FamilyFeudFightPatches
     private static bool Start(Quest __instance, bool playerBetrayedCulprit)
     {
         // A conversation-end delegate can outlive the quest or the mission it was started in.
-        if (!__instance.IsOngoing || Mission.Current == null) return false;
+        if (!__instance.IsOngoing || Mission.Current == null || FamilyFeudFight.InProgress(__instance)) return false;
         var fight = LocationFightPatches.Current;
         var player = Agent.Main;
         var notable = MissionConversationLogic.Current?.ConversationManager.ConversationAgents.FirstOrDefault() as Agent;
@@ -61,6 +70,8 @@ internal class FamilyFeudFightPatches
 /// <summary>One admission attempt. A refusal restores only the changes made by this conversation.</summary>
 internal sealed class FamilyFeudFight
 {
+    // Only retain the delegate and setup for the current mission. The saved quest owns all campaign state.
+    private static readonly ConditionalWeakTable<Quest, FamilyFeudFight> Attempts = new();
     private readonly Quest quest;
     private readonly ILocationFight fight;
     private readonly Agent player;
@@ -78,8 +89,29 @@ internal sealed class FamilyFeudFight
         this.opponents = opponents;
     }
 
+    public static bool InProgress(Quest quest) => Attempts.TryGetValue(quest, out _);
+
+    public static void Cancel(Quest quest)
+    {
+        if (!Attempts.TryGetValue(quest, out var attempt)) return;
+        attempt.fight.WithdrawPending(attempt.Finished);
+        var handler = Mission.Current?.GetMissionBehavior<MissionFightHandler>();
+        if (quest._notableAgent != null && handler?.IsThereActiveFight() == true &&
+            attempt.fight.CanHit(null, quest._notableAgent))
+        {
+            // EndFight calls Finished, which restores the setup for a cancelled quest.
+            handler._finishTimer = null;
+            handler.EndFight();
+            return;
+        }
+
+        attempt.Unsubscribe();
+        if (Mission.Current != null) attempt.Restore();
+    }
+
     public void Start(bool betray)
     {
+        Attempts.Add(quest, this);
         var allies = new List<Agent> { quest._culpritAgent };
         if (betray) player.SetTeam(Mission.Current.SpectatorTeam, sync: false);
         else
@@ -146,17 +178,23 @@ internal sealed class FamilyFeudFight
         var notable = quest._notableAgent;
         if (Agent.Main != null && notable?._isDeleted == false && notable.IsActive() &&
             notable.Position.DistanceSquared(Agent.Main.Position) < 49f)
-            MissionConversationLogic.Current.StartConversation(notable, setActionsInstantly: false);
+            LocationConversationPatches.RequestScriptedConversation(notable, () =>
+                quest.IsOngoing && quest._notableAgent == notable && !quest._conversationAfterFightIsDone);
         else if (quest._isNotableKnockedDownInMissionFight)
             quest.PlayerAndCulpritKnockedDownNotableQuestSuccess();
         else
             quest.CulpritDiedInNotableFightFail();
     }
 
-    private void MissionEnded(IMission mission) => Unsubscribe();
+    private void MissionEnded(IMission mission)
+    {
+        fight.WithdrawPending(Finished);
+        Unsubscribe();
+    }
 
     private void Unsubscribe()
     {
+        Attempts.Remove(quest);
         fight.StartRefused -= Refused;
         CampaignEvents.OnMissionEndedEvent.ClearListeners(this);
     }

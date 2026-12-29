@@ -1,10 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Locations.Conversations;
-using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
-using SandBox.Missions.MissionLogics;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.MountAndBlade;
@@ -38,23 +35,12 @@ internal class FamilyFeudCleanupPatches
             return false;
         }
 
-        var conversation = Campaign.Current.ConversationManager;
-        conversation.ConversationEndOneShot -= __instance.CulpritJoinedPlayersArmy;
-        conversation.ConversationEndOneShot -= __instance.PlayerAndCulpritKnockedDownNotableQuestSuccess;
-        conversation.ConversationEndOneShot -= __instance.CulpritDiedInNotableFightFail;
+        FamilyFeudFight.Cancel(__instance);
         if (!__instance._culpritJoinedPlayerParty) return false;
 
         // The gang belongs to the mission character service. The accompanying culprit belongs to this party.
         PlayerEncounter.LocationEncounter?.RemoveAccompanyingCharacter(__instance._culprit);
         if (Mission.Current == null || !__instance._checkForMissionEvents) return false;
-
-        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
-        if (__instance._notableAgent != null && handler?.IsThereActiveFight() == true &&
-            LocationFightPatches.Current?.CanHit(null, __instance._notableAgent) == true)
-        {
-            handler._finishTimer = null;
-            handler.EndFight();
-        }
 
         var agent = Mission.Current.Agents.FirstOrDefault(a => a.Character == __instance._culprit.CharacterObject && a.IsActive());
         if (agent == null) return false;
