@@ -14,6 +14,7 @@ using TaleWorlds.ObjectSystem;
 using Daughter = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest;
 using Feud = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 using Son = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
+using Spy = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests;
 
@@ -25,6 +26,7 @@ internal class QuestLocationCharacterPatches
     private static IEnumerable<MethodBase> TargetMethods()
     {
         yield return AccessTools.Method(typeof(Son), nameof(Son.BeforeMissionOpened));
+        yield return AccessTools.Method(typeof(Spy), nameof(Spy.OnMissionStarted));
         yield return AccessTools.Method(typeof(Daughter), nameof(Daughter.OnBeforeMissionOpened));
         yield return AccessTools.Method(typeof(Feud), nameof(Feud.QuestAcceptedConsequences));
     }
