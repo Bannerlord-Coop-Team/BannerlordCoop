@@ -323,7 +323,9 @@ public class MobilePartyMovementTests : SyncTestBase
             if (chaseParty)
             {
                 var party = MobileParty.MainParty;
-                party.SetMoveEngageParty(owner.GetRegisteredObject<MobileParty>(TargetPartyId), MobileParty.NavigationType.All);
+                var target = owner.GetRegisteredObject<MobileParty>(TargetPartyId);
+                target.IsVisible = true; // Vanilla holds instead of chasing a hidden party.
+                party.SetMoveEngageParty(target, MobileParty.NavigationType.All);
                 party.Ai.CheckPartyNeedsUpdate();
                 Assert.Equal(MoveModeType.Party, party.PartyMoveMode);
             }
