@@ -40,13 +40,15 @@ namespace Common.Messaging
 
         private static Action<object, object> Bind<TTarget, T>(MethodInfo method)
         {
-            // A struct instance method takes this by reference. Unbox in place so mutations stay in the box.
-            if (typeof(TTarget).IsValueType && !method.IsStatic)
+            // Open delegates cannot bind virtual generic methods, and struct methods need the receiver by reference.
+            if (!method.IsStatic && (typeof(TTarget).IsValueType || (method.IsVirtual && method.IsGenericMethod)))
             {
                 var instance = Expression.Parameter(typeof(object));
                 var argument = Expression.Parameter(typeof(object));
-                var body = Expression.Call(
-                    Expression.Unbox(instance, typeof(TTarget)), method, Expression.Convert(argument, typeof(T)));
+                var receiver = typeof(TTarget).IsValueType
+                    ? Expression.Unbox(instance, typeof(TTarget))
+                    : Expression.Convert(instance, typeof(TTarget));
+                var body = Expression.Call(receiver, method, Expression.Convert(argument, typeof(T)));
                 return Expression.Lambda<Action<object, object>>(body, instance, argument).Compile();
             }
 

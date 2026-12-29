@@ -31,6 +31,20 @@ public class MessageBrokerTests
     /// <summary>Value-type message for the typed invocation path.</summary>
     private readonly record struct ValueMessage(int Number) : IMessage;
 
+    /// <summary>Base handler for a subscriber that overrides a generic method.</summary>
+    private abstract class GenericSubscriber
+    {
+        public IMessage? Received { get; protected set; }
+
+        public abstract void Handle<T>(MessagePayload<T> payload) where T : IMessage;
+    }
+
+    /// <summary>Records the message delivered through the override.</summary>
+    private sealed class RecordingSubscriber : GenericSubscriber
+    {
+        public override void Handle<T>(MessagePayload<T> payload) => Received = payload.What;
+    }
+
     /// <summary>Mutable receiver whose delegate owns a boxed copy.</summary>
     private struct CountingSubscriber
     {
@@ -481,6 +495,19 @@ public class MessageBrokerTests
 
         Assert.Equal(1, broker.EntryCountFor<ProbeMessage>());
         GC.KeepAlive(live);
+    }
+
+    [Fact]
+    public void Publish_WithAnOverriddenGenericHandler_DeliversTheMessageToTheOverride()
+    {
+        var broker = new MessageBroker();
+        GenericSubscriber subscriber = new RecordingSubscriber();
+        broker.Subscribe<ProbeMessage>(subscriber.Handle<ProbeMessage>);
+        var message = new ProbeMessage();
+
+        broker.Publish(this, message);
+
+        Assert.Same(message, subscriber.Received);
     }
 
     [Fact]
