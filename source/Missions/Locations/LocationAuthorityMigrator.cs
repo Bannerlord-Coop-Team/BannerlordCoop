@@ -32,6 +32,7 @@ public interface ILocationAuthorityMigrator : System.IDisposable
     /// Every peer corrects its registry; the promoted host also revives settlement AI.
     /// </summary>
     void ApplyLateSpawnedPuppet(Agent agent, System.Guid agentId);
+    bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse);
 }
 
 /// <inheritdoc cref="ILocationAuthorityMigrator"/>
@@ -336,7 +337,7 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
     // [Game thread] Turn an inert puppet into a locally simulated settlement NPC. Humans get the
     // native AI stack re-created from their roster entry; an unresolvable entry (or an animal) falls
     // back to plain engine AI — stationary for humans (SR-031), native idle wandering for animals.
-    private bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse)
+    public bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse)
     {
         // A kept follow target or frame lock would pin the agent on the old owner's pose. That includes a horse,
         // which the movement poll hands to AI like any locally owned mount, as in battle.
@@ -371,7 +372,9 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
 
         if (component.AgentNavigator == null)
             component.CreateAgentNavigator(entry);
-        entry.AddBehaviors(agent);
+        // Returning a borrowed fighter can restore a navigator that already has its settlement behaviors.
+        if (component.AgentNavigator._behaviorGroups.Count == 0)
+            entry.AddBehaviors(agent);
         if (reconnectPointUse)
             ReconnectAdoptedPointUse(agent, component.AgentNavigator);
         return true;

@@ -34,12 +34,14 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Taverns;
 
-public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior
+public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior, ILocationFightSource
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopLocationsController>();
     private readonly INetwork relayNetwork;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ILocationSession session;
+    private readonly LocationFight fight;
+    public ILocationFight Fight => fight;
     private readonly ILocationHostRegistry hostRegistry;
     private readonly ILocationOwnedAgentReplicator npcReplicator;
     private readonly LocationPuppetSpawner npcPuppetSpawner;
@@ -118,8 +120,10 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
             bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
             withdrawalState, authorityState);
+        fight = new LocationFight(session, relayNetwork, messageBroker, coopMissionComponent.AgentRegistry,
+            partyAgentMap, authorityMigrator, npcPuppetSpawner, bindingMap, conversationAgentGuard);
         populationDirector = new LocationPopulationDirector(
-            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState);
+            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, fight.PopulationReady);
 
         messageBroker.Subscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation);
     }
@@ -128,6 +132,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         Cleanup(
             () => messageBroker.Unsubscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation),
+            fight.Dispose,
             npcReplicator.Dispose,
             npcPuppetSpawner.Dispose,
             populationDirector.Dispose,
@@ -161,6 +166,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             TryRegisterLocalPartyAgents();
 
         npcPuppetSpawner.DrainPendingPuppets();
+        fight.Tick();
     }
 
     // SR-026/SR-041 (V8): the engine's removal virtuals are the host-side despawn capture — no
@@ -527,7 +533,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         Logger.Debug("Sending join request");
 
-        if (_localAgentRegistered == false || Agent.Main == null)
+        if (_localAgentRegistered == false)
         {
             Logger.Information("[LocationSync] Skipping join info to {Controller} — local party not registered yet (will re-announce on render)", controllerId);
             return;
@@ -540,8 +546,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         network.Send(controllerId, request);
         Logger.Information("Sent Join Request for {PlayerID} to {Controller}", request.ControllerId, controllerId);
 
-        // Catch the joiner up on the settlement NPCs we own (SR-025) — only the host owns any, so
-        // this is a no-op everywhere else.
+        // The population host includes NPCs currently fighting under another player's control.
         npcReplicator.ReplicateCurrentAgentsTo(controllerId);
         if (session.IsLocalHost)
             coopMissionComponent.WeaponDropHandler.CatchUpJoiner(controllerId);
@@ -575,7 +580,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     private void ProcessJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
     {
-        foreach (var agentData in joinInfo.AiAgentData)
+        foreach (var agentData in joinInfo.AiAgentData ?? Array.Empty<CoopAgentSpawnData>())
         {
             ProcessAgent(joinInfo.ControllerId, agentData);
         }
