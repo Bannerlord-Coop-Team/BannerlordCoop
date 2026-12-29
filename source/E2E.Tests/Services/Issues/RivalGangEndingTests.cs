@@ -73,6 +73,8 @@ public class RivalGangEndingTests : MapEventTestBase
                 settlement.SetSettlementComponent(instance.GetRegisteredObject<Town>(townId));
                 giver.StayingInSettlement = settlement;
                 giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+                // Vanilla names the solver, and applies the giver relation, only for an accepted issue.
+                giver.Issue.IsTriedToSolveBefore = true;
                 return new Quest("gang_fight", giver, instance.GetRegisteredObject<Hero>(rivalId), 8, Reward, 0.5f);
             });
             instance.Call(() => Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
