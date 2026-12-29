@@ -86,5 +86,8 @@ public class QuestPartyCleanupTests : MapEventTestBase
                 ContainerProvider.SetContainer(Server.Container);
             }
         }, MapEventDisabledMethods);
+
+        // Finalizing the battle queues a later drain.
+        Server.PumpGameThread();
     }
 }
