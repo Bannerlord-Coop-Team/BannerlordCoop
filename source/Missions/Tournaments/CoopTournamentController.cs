@@ -39,6 +39,7 @@ public class CoopTournamentController : CoopMissionController
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentController>();
     private readonly INetwork relayNetwork;
     private readonly INetworkWorldItemRegistry worldItemRegistry;
+    private readonly IMissionWeaponMatcher weaponMatcher;
     private readonly IGuardedHitWindow guardedHitWindow;
     private readonly TournamentMissionSession session;
     private readonly TournamentMatchLifecycle matchLifecycle;
@@ -149,6 +150,7 @@ public class CoopTournamentController : CoopMissionController
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
         INetworkWorldItemRegistry worldItemRegistry,
+        IMissionWeaponMatcher weaponMatcher,
         ITournamentSpectatorAgentManagerFactory spectatorAgentManagerFactory,
         IGuardedHitWindow guardedHitWindow,
         IMissionContext missionContext,
@@ -168,6 +170,7 @@ public class CoopTournamentController : CoopMissionController
 
         this.relayNetwork = relayNetwork;
         this.worldItemRegistry = worldItemRegistry;
+        this.weaponMatcher = weaponMatcher;
         this.guardedHitWindow = guardedHitWindow;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         spectatorAgentManager = spectatorAgentManagerFactory.Create(coopMissionComponent);
@@ -1950,12 +1953,9 @@ public class CoopTournamentController : CoopMissionController
             out weapon);
     }
 
-    // Only a tableau item shows its banner, and replayed missiles arrive without one.
-    internal static bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
-        current.Item == canonical.Item &&
-        current.ItemModifier == canonical.ItemModifier &&
+    private bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
         current.RawDataForNetwork == canonical.RawDataForNetwork &&
-        (current.Item?.IsUsingTableau != true || current.Banner?.Serialize() == canonical.Banner?.Serialize());
+        weaponMatcher.MatchesIdentity(current, canonical);
 
     private void ApplyRuntimeTeamScores(NetworkTournamentRuntimeState state)
     {
