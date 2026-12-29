@@ -27,16 +27,27 @@ public class AlleyDebugCommand
         new CoopCommandResult(false, output, "command_failed");
 
     // Resolves a settlement by name or id plus a numeric alley index to an alley, with a ready-to-show error on failure.
-    private static bool TryGetAlley(ICommandObjectResolver resolver, string settlementId, string indexArg, out Alley alley, out Settlement settlement, out string error)
+    internal static bool TryGetAlley(ICommandObjectResolver resolver, string settlementId, string indexArg, out Alley alley, out string error)
     {
         alley = null;
 
-        if (!resolver.TryResolveSettlement(settlementId, out settlement, out error))
+        if (!resolver.TryResolveSettlement(settlementId, out var settlement, out error))
             return false;
 
+        return TryGetAlley(settlement, indexArg, out alley, out error);
+    }
+
+    internal static bool TryGetAlley(Settlement settlement, string indexArg, out Alley alley, out string error)
+    {
+        alley = null;
+        if (settlement == null)
+        {
+            error = "Enter a settlement to select an alley.";
+            return false;
+        }
         if (settlement.Alleys == null || settlement.Alleys.Count == 0)
         {
-            error = $"Settlement '{settlementId}' has no alleys";
+            error = $"Settlement '{settlement.StringId}' has no alleys";
             return false;
         }
         if (!int.TryParse(indexArg, out int index) || index < 0 || index >= settlement.Alleys.Count)
@@ -45,6 +56,7 @@ public class AlleyDebugCommand
             return false;
         }
 
+        error = null;
         alley = settlement.Alleys[index];
         return true;
     }
@@ -138,7 +150,7 @@ public class AlleyDebugCommand
         {
             if (ModInformation.IsClient) return Failed("Run coop.debug.alley.set_owner on the server (host) only");
 
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out _, out var error)) return Failed(error);
+            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
 
             if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return Failed("Unable to resolve IObjectManager");
 
@@ -192,7 +204,7 @@ public class AlleyDebugCommand
         {
             if (ModInformation.IsClient) return Failed("Run coop.debug.alley.abandon on the server (host) only");
 
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out _, out var error)) return Failed(error);
+            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
             if (alley.Owner == null) return Failed("Alley is not owned");
 
             if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return Failed("Unable to resolve IObjectManager");
@@ -255,7 +267,7 @@ public class AlleyDebugCommand
         {
             if (ModInformation.IsClient) return Failed("Run coop.debug.alley.attack on the server (host) only");
 
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out _, out var error)) return Failed(error);
+            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
             if (alley.Owner == null || alley.Owner.IsGangLeader) return Failed("Alley is not player-owned; only a player alley can be attacked");
 
             // Force an AI attack now (bypasses the daily roll). Needs a gang-occupied rival alley in the same
@@ -290,7 +302,7 @@ public class AlleyDebugCommand
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out _, out var error)) return Failed(error);
+            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
 
             var sb = new StringBuilder();
             sb.AppendLine($"Alley [{args[1]}] in {alley.Settlement.Name}");

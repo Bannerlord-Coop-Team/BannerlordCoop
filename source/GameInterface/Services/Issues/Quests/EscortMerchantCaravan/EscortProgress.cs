@@ -2,8 +2,6 @@
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
-using GameInterface.Serialization;
-using GameInterface.Serialization.External;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -36,16 +34,14 @@ internal sealed class EscortProgress : IEscortProgress
     private readonly INetwork network;
     private readonly IPlayerManager players;
     private readonly ISendCoalescer coalescer;
-    private readonly IBinaryPackageFactory packages;
 
     public EscortProgress(IObjectManager objects, IIssueOwnerResolver owners, INetwork network,
-        IBinaryPackageFactory packages, IPlayerManager players, ISendCoalescer coalescer = null)
+        IPlayerManager players, ISendCoalescer coalescer = null)
     {
         this.objects = objects;
         this.owners = owners;
         this.network = network;
         this.coalescer = coalescer;
-        this.packages = packages;
         this.players = players;
     }
 
@@ -79,7 +75,7 @@ internal sealed class EscortProgress : IEscortProgress
             !players.TryGetPeer(controller, out var peer)) return;
         network.Send(peer, new NetworkEscortProgress(
             giverId: Id(issue.IssueOwner), issueId: issue.StringId, controllerId: controller,
-            notice: BinaryPackageSerializer.Serialize(packages.GetBinaryPackage<TextObjectBinaryPackage>(text)),
+            notice: text,
             extraTime: extraTime
         ));
     }
@@ -101,19 +97,17 @@ internal sealed class EscortProgressHandler : IHandler
     private readonly IObjectManager objects;
     private readonly IIssueResolver issues;
     private readonly IControllerIdProvider controller;
-    private readonly IBinaryPackageFactory packages;
     private readonly IIssueConversationGuard conversations;
     private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public EscortProgressHandler(IMessageBroker messages, IObjectManager objects, IIssueResolver issues,
-        IControllerIdProvider controller, IBinaryPackageFactory packages, IIssueConversationGuard conversations,
+        IControllerIdProvider controller, IIssueConversationGuard conversations,
         IOwnerQuestJournalReplayer journalReplayer)
     {
         this.messages = messages;
         this.objects = objects;
         this.issues = issues;
         this.controller = controller;
-        this.packages = packages;
         this.conversations = conversations;
         this.journalReplayer = journalReplayer;
         messages.Subscribe<NetworkEscortProgress>(Receive);
@@ -134,9 +128,7 @@ internal sealed class EscortProgressHandler : IHandler
             if (state.Notice != null)
             {
                 if (issue.IssueQuest is Quest active && active.IsOngoing)
-                    MBInformationManager.AddQuickInformation(
-                        BinaryPackageSerializer.Deserialize<TextObjectBinaryPackage>(state.Notice).Unpack<TextObject>(packages),
-                        state.ExtraTime);
+                    MBInformationManager.AddQuickInformation(state.Notice, state.ExtraTime);
                 return;
             }
             if (!(issue.IssueQuest is Quest quest) || !quest.IsOngoing) return;
