@@ -198,7 +198,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             });
         }
 
-        // The headless map has neither a captor screen nor a campaign scene to reposition defeated parties.
+        // The headless campaign has no prisoner chance tables for regular troops. Heroes can still be captured.
         using var exits = new MethodCallRecorder(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
         relief.Call(() =>
         {
@@ -207,7 +207,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             else
                 PlayerEncounter.Battle.BattleState = result;
         }, BattleResultDisabledMethods
-            .Append(AccessTools.Method(typeof(MapEvent), "CaptureDefeatedPartyMembers"))
+            .Append(AccessTools.Method(typeof(DefaultBattleRewardModel), nameof(DefaultBattleRewardModel.CanTroopBeTakenPrisoner)))
             .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
 
         var close = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>());
@@ -218,7 +218,19 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         {
             Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battleId!, out _));
             client.Call(() => Assert.Null(MobileParty.MainParty.MapEvent));
-            Assert.True(exits.CountFor(client) > 0);
+            if (result == BattleState.None)
+            {
+                Assert.True(exits.CountFor(client) > 0);
+                continue;
+            }
+
+            var commit = Assert.Single(client.InternalMessages.GetMessages<NetworkCommitMapEventResults>());
+            Assert.Equal(battleId, commit.MapEventId);
+            Assert.Equal(client == relief ? BattleSideEnum.Attacker : BattleSideEnum.Defender, commit.PlayerSide);
+            Assert.Equal(result == BattleState.AttackerVictory ? BattleSideEnum.Attacker : BattleSideEnum.Defender, commit.WinningSide);
+            // The losing party stays on the captivity screen. Only abandonment exits both menus.
+            if (commit.PlayerSide != commit.WinningSide)
+                client.Call(() => Assert.True(PlayerCaptivity.IsCaptive));
         }
     }
 

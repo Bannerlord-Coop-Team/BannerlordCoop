@@ -692,7 +692,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="城墙已被攻占，守军退守主楼。进攻以在{SECONDS}秒内选择最多{TROOP_COUNT}名士兵。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="城墙已被攻占，守军退守主楼。主楼中已没有你的位置，你将看到战斗结果。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="只有围城指挥官才能下令发起攻城。" /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="有玩家参与此次围城时不可用。" /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="请等待当前攻城战结束。" /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="任命家族领袖" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="你的血脉中没有符合条件的继承人。{HERO}将保留其角色并接管你的家族。你的旅程将就此结束，重新加入时你将创建一个新角色。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="任命新的家族领袖" /> <!-- Appoint a New Clan Leader -->

@@ -669,7 +669,7 @@
     <string id="str_coop_siege_keep_walls_taken_choose" text="Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds." />
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result." />
     <string id="str_coop_siege_only_leader_commands_assault" text="Only the siege leader can command the assault." />
-    <string id="str_coop_siege_player_involved" text="Not available while a player is involved in this siege." />
+    <string id="str_coop_siege_relief_busy" text="Wait for the current siege battle to finish." />
     <string id="str_coop_succession_appoint_button" text="Appoint Clan Leader" />
     <string id="str_coop_succession_appoint_description" text="Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin." />
     <string id="str_coop_succession_appoint_title" text="Appoint a New Clan Leader" />

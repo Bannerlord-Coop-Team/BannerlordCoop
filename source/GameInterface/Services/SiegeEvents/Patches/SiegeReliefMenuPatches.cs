@@ -36,7 +36,7 @@ internal class SiegeReliefMenuPatches
         if (battle == null || !battle.ContainsPlayerParty()) return;
 
         args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=coop_siege_relief_busy}Wait for the current siege battle to finish.");
+        args.Tooltip = new TextObject("{=str_coop_siege_relief_busy}Wait for the current siege battle to finish.");
     }
 
     // The same consequence also handles ordinary field and village encounters.
