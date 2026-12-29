@@ -241,6 +241,9 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
             var mission = fixture.CreateMission(client);
             mission.PlayerTeam = mission.DefenderTeam;
             var team = mission.PlayerTeam.Shell;
+            // Harmony can inline Mission.PlayerTeam before the fixture patches its getter.
+            mission.Shell.Teams = mission.Teams;
+            mission.Teams._playerTeam = team;
             var companion = mission.SpawnAgent(new AgentBuildData(client.GetRegisteredObject<Hero>(companionId).CharacterObject)
                 .Team(team).Controller(AgentControllerType.AI));
             team.GeneralAgent = companion;
