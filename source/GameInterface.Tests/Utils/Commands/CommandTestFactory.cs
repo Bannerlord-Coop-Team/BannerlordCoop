@@ -40,6 +40,10 @@ internal static class CommandTestFactory
         if (type == typeof(IObjectManager)) return objectManager;
         if (type == typeof(ICommandObjectResolver)) return new CommandObjectResolver(objectManager);
         if (!type.IsInterface) return null;
+#if DEBUG
+        // Moq cannot proxy this internal interface. Only resolve_match executes the simulation.
+        if (type == typeof(global::GameInterface.Services.Tournaments.Handlers.ITournamentMatchSimulation)) return null;
+#endif
 
         var mock = (Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(type));
         return mock.Object;

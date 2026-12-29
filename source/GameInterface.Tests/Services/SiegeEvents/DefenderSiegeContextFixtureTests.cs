@@ -5,15 +5,18 @@ using Common.Network;
 using Common.Network.Messages;
 using Common.Tests.Utils;
 using Coop.Core.Server.Connections;
+using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages;
 using Common.Util;
 using Coop.Tests.Mocks;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Interfaces;
+using GameInterface.Services.Stances.Interfaces;
 using GameInterface.Services.Villages.Commands;
 using GameInterface.Tests.Bootstrap;
 using HarmonyLib;
@@ -632,7 +635,8 @@ public class DefenderSiegeContextFixtureTests
                     // Coop.Core does not expose this internal handler to GameInterface.Tests.
                     var type = Type.GetType("Coop.Core.Server.Services.Players.Handlers.PlayerPartyVisibilityHandler, Coop.Core", true);
                     visibilityHandler = (IDisposable)Activator.CreateInstance(type, broker, players.Object,
-                        Mock.Of<IConnectionCollection>(), Objects, network.Object, siege.Object);
+                        Mock.Of<IConnectionCollection>(), Objects, Mock.Of<IPartyVisualInterface>(), siege.Object,
+                        Mock.Of<IArmyLeaver>(), Mock.Of<IPartyDiplomaticHandlerCampaignBehaviorInterface>());
                     players.Setup(value => value.ClearPeer(It.IsAny<NetPeer>())).Returns((NetPeer peer) =>
                     {
                         string controllerId = PeerOwners[peer];

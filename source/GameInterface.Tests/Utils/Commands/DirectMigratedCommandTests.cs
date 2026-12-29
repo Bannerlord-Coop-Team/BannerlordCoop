@@ -96,6 +96,9 @@ public class DirectMigratedCommandTests
                 "battle_reward_fixture_start",
                 "engage_nearest_bandit",
                 "kms",
+#if DEBUG
+                "large_battle_roster_begin",
+#endif
                 "move_to_settlement",
                 "route_enemies",
                 "start_nearest_bandit_attack",
