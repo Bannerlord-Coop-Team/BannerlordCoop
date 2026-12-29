@@ -155,7 +155,10 @@ internal class BattleMissionStartHandler : IHandler
             try
             {
                 if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                {
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
+                }
 
                 operation = "validate requesting participant";
                 if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))
