@@ -130,15 +130,17 @@ public class CreateCharacterState : ConnectionStateBase
             return;
         }
 
-        if (!playerManager.AddPlayer(player, out var duplicateControllerId))
+        if (!playerManager.AddPlayer(player))
         {
-            // The registry logs the collision when two players finish creation with the same controller id.
-            if (!duplicateControllerId)
-                Logger.Error(
-                    "The player registry refused controller {ControllerId}; rolling back and disconnecting the joining peer",
-                    controllerId);
+            Logger.Error(
+                "The player registry refused controller {ControllerId}; rolling back and disconnecting the joining peer",
+                controllerId);
 
-            RollbackUnregisteredCreation(player, duplicateControllerId ? DisconnectReasons.DuplicateControllerId : null);
+            // Two joins can reach character creation before either registers its hero.
+            if (playerManager.TryGetPlayer(controllerId, out _))
+                RollbackUnregisteredCreation(player, DisconnectReasons.DuplicateControllerId);
+            else
+                RollbackUnregisteredCreation(player);
             return;
         }
 

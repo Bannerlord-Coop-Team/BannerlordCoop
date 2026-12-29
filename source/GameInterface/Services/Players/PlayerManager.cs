@@ -29,8 +29,6 @@ public interface IPlayerManager
     /// The server also refuses to register a hero or party another player controls.</summary>
     /// <returns>True if the registry accepted the player.</returns>
     bool AddPlayer(Player player);
-    /// <summary>Reports a controller collision under the same lock as the registration attempt.</summary>
-    bool AddPlayer(Player player, out bool duplicateControllerId);
     /// <summary>Swaps a registration for its replacement.</summary>
     /// <returns>false if <paramref name="registeredPlayer"/> is no longer the current registration, or on the server if
     /// another registered player holds the replacement's hero or party</returns>
@@ -195,12 +193,8 @@ public class PlayerManager : IPlayerManager
     }
 
     /// <inheritdoc cref="IPlayerManager.AddPlayer(Player)"/>
-    public bool AddPlayer(Player player) => AddPlayer(player, out _);
-
-    /// <inheritdoc cref="IPlayerManager.AddPlayer(Player, out bool)"/>
-    public bool AddPlayer(Player player, out bool duplicateControllerId)
+    public bool AddPlayer(Player player)
     {
-        duplicateControllerId = false;
         if (player == null) return false;
 
         if (string.IsNullOrEmpty(player.ControllerId))
@@ -213,9 +207,11 @@ public class PlayerManager : IPlayerManager
         {
             if (_players.TryGetValue(player.ControllerId, out var registered))
             {
-                // Two joins can both enter character creation before either one registers its hero.
-                duplicateControllerId = !ReferenceEquals(registered, player);
-                if (duplicateControllerId)
+                // Keep the existing registration rather than replacing it silently: the caller
+                // owns that decision, and the join flow already deregisters a dead registration
+                // before creating a replacement. Reaching this means an unexpected double-add, or
+                // a save written before this fix that carries two entries for one controller.
+                if (!ReferenceEquals(registered, player))
                     logger.Error(
                         "Controller {ControllerId} is already registered to hero {RegisteredHeroId}; " +
                         "refusing to also register hero {HeroId}",

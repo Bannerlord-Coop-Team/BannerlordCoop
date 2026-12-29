@@ -255,12 +255,8 @@ public class CreateCharacterStateRollbackTests
             heroInterface.Setup(value => value.TryGetRegistrationHandles(hero, out handles)).Returns(!handleCaptureFails);
             heroInterface.Setup(value => value.SetupServerHero(hero)).Throws(new InvalidOperationException("setup failed"));
 
-            playerManager.Setup(value => value.AddPlayer(It.IsAny<Player>(), out It.Ref<bool>.IsAny))
-                .Callback((Player player, out bool duplicateControllerId) =>
-                {
-                    duplicateControllerId = false;
-                    createdPlayer = player;
-                })
+            playerManager.Setup(value => value.AddPlayer(It.IsAny<Player>()))
+                .Callback<Player>(player => createdPlayer = player)
                 .Returns(true);
             playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), Peer)).Returns(true);
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);

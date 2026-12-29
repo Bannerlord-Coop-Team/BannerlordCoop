@@ -338,7 +338,7 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Kontaktiere den Server..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Erstelle Helden der anderen Spieler..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Die Verbindung wurde getrennt" /> <!-- You have been Disconnected -->
-    <string id="str_coop_connection_duplicate_controller_id" text="Diese Konto-ID wird bereits verwendet, melde dich daher mit deinem eigenen Konto an.&#xA;Charaktere werden nicht auf eine neue ID übertragen." /> <!-- This account ID is already in use, so sign in with your own account.
+    <string id="str_coop_connection_duplicate_controller_id" text="Diese Konto-ID wird bereits verwendet, meldet Euch daher mit Eurem eigenen Konto an.&#xA;Charaktere werden nicht auf eine neue ID übertragen." /> <!-- This account ID is already in use, so sign in with your own account.
 Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="Kampagne wird betreten..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Synchronisierung wird abgeschlossen..." /> <!-- Finishing synchronization... -->
