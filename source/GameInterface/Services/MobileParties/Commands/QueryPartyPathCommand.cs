@@ -3,7 +3,7 @@ using Coop.Api.Commands;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Utils.Commands;
 using Helpers;
-using System.Globalization;
+using System;
 using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -23,7 +23,8 @@ internal sealed class QueryPartyPathCommand : ICoopCommand
 
     public string Prefix => "coop.debug.mobileparty";
     public string Name => "query_path";
-    public string Description => "Find a path between two points on the party's current terrain (land or sea) without moving it.";
+    public string Description =>
+        "Compares a fresh path on the party's current terrain (land or sea) with its cached path, position and move target without moving it.";
     public CoopCommandSide Side => CoopCommandSide.Both;
     public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
     {
@@ -36,62 +37,78 @@ internal sealed class QueryPartyPathCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (!TryCoordinate(args[0], out var startX) || !TryCoordinate(args[1], out var startY) ||
-            !TryCoordinate(args[2], out var targetX) || !TryCoordinate(args[3], out var targetY))
+        if (!CommandHelpers.TryParseFiniteFloat(args[0], out var startX) ||
+            !CommandHelpers.TryParseFiniteFloat(args[1], out var startY) ||
+            !CommandHelpers.TryParseFiniteFloat(args[2], out var targetX) ||
+            !CommandHelpers.TryParseFiniteFloat(args[3], out var targetY))
             return new CoopCommandResult(false, "Expected four finite map coordinates.", "invalid_arguments");
 
         if (!resolver.TryResolveMobileParty(args[4], out var party, out var error))
             return new CoopCommandResult(false, error, "command_failed");
 
-        var start = new CampaignVec2(new Vec2(startX, startY), !party.IsCurrentlyAtSea);
-        var target = new CampaignVec2(new Vec2(targetX, targetY), !party.IsCurrentlyAtSea);
-        if (!start.IsValid() || !NavigationHelper.IsPositionValidForNavigationType(target, party.NavigationCapability))
-            return new CoopCommandResult(false, "Both points must be navigable on the party's terrain.", "command_failed");
+        bool onLand = !party.IsCurrentlyAtSea;
+        string terrain = onLand ? "on land" : "at sea";
+        var start = new CampaignVec2(new Vec2(startX, startY), onLand);
+        if (!start.IsValid())
+            return new CoopCommandResult(false, $"Invalid start point for a party {terrain}.", "command_failed");
+
+        var target = new CampaignVec2(new Vec2(targetX, targetY), onLand);
+        if (!NavigationHelper.IsPositionValidForNavigationType(target, party.NavigationCapability))
+            return new CoopCommandResult(false, $"Target is not navigable for this party {terrain}.", "command_failed");
 
         // DoAIMove selects the navigation type here. Ignore the cache decision so repeated queries always reach the scene.
         party.IsComputePathCacheDirty(target, party.ForceAiNoPathMode, out var navigation);
         if (party.StaysOnWater(target))
             navigation = MobileParty.NavigationType.Naval;
 
+        // Mirror MobileParty.ComputePath without overwriting the party's route. Recheck the radius, multiplier
+        // and cost order on game updates. Vanilla passes sea to land first despite the scene parameter names.
+        const float LandAgentRadius = 0.3f;
+        const float ExtraCostMultiplier = 2f;
         var model = Campaign.Current.Models.PartyNavigationModel;
         var scene = Campaign.Current.MapSceneWrapper;
-        float radius = party.IsCurrentlyAtSea ? model.GetEmbarkDisembarkThresholdDistance() : 0.3f;
+        float radius = onLand ? LandAgentRadius : model.GetEmbarkDisembarkThresholdDistance();
         int[] excluded = model.GetInvalidTerrainTypesForNavigationType(navigation);
         int seaToLand = party.GetRegionSwitchCostFromSeaToLand();
         int landToSea = party.GetRegionSwitchCostFromLandToSea();
         var path = new NavigationPath();
-        // MobileParty.ComputePath passes the two costs in this order, despite the scene parameter names.
         bool found = scene.GetPathBetweenAIFaces(start.Face, target.Face, start.ToVec2(), target.ToVec2(),
-            radius, path, excluded, 2f, seaToLand, landToSea);
+            radius, path, excluded, ExtraCostMultiplier, seaToLand, landToSea);
 
         var output = new StringBuilder();
-        output.AppendFormat(CultureInfo.InvariantCulture,
-            "start=({0:R},{1:R}) startFace={2} target=({3:R},{4:R}) targetFace={5} mesh={6} navigation={7} radius={8:R} excluded=[{9}] costs=({10},{11}) found={12}",
-            startX, startY, start.Face.FaceIndex, targetX, targetY, target.Face.FaceIndex, scene.GetSceneNavigationMeshCrc(),
-            navigation, radius, string.Join(",", excluded), seaToLand, landToSea, found);
-        output.Append(" corners=");
-        float distance = AppendCorners(output, path, start.ToVec2());
-        output.AppendFormat(CultureInfo.InvariantCulture,
-            " distance={0:R} active={1} cachedTarget=({2:R},{3:R}) begin={4} cachedCorners=",
-            distance, party._pathMode, party._pathLastPosition.X, party._pathLastPosition.Y, party.PathBegin);
-        AppendCorners(output, party.Path, party.Position.ToVec2());
-        output.AppendFormat(CultureInfo.InvariantCulture, " ticks={0} position=({1:R},{2:R}) moveTarget=({3:R},{4:R})",
-            CampaignTime.Now.NumTicks, party.Position.X, party.Position.Y, party.MoveTargetPoint.X, party.MoveTargetPoint.Y);
+        output.Append(FormattableString.Invariant(
+            $"start=({startX:R},{startY:R}) startFace={start.Face.FaceIndex} target=({targetX:R},{targetY:R}) targetFace={target.Face.FaceIndex}"));
+        output.Append(FormattableString.Invariant(
+            $" mesh={scene.GetSceneNavigationMeshCrc()} navigation={navigation} radius={radius:R} excluded=[{string.Join(",", excluded)}]"));
+        output.Append(FormattableString.Invariant($" costs=({seaToLand},{landToSea}) found={found} corners="));
+        AppendCorners(output, path);
+        output.Append(FormattableString.Invariant($" distance={PathLength(path, start.ToVec2()):R} active={party._pathMode}"));
+        output.Append(FormattableString.Invariant(
+            $" cachedTarget=({party._pathLastPosition.X:R},{party._pathLastPosition.Y:R}) begin={party.PathBegin} cachedCorners="));
+        AppendCorners(output, party.Path);
+        output.Append(FormattableString.Invariant(
+            $" ticks={CampaignTime.Now.NumTicks} position=({party.Position.X:R},{party.Position.Y:R})"));
+        output.Append(FormattableString.Invariant($" moveTarget=({party.MoveTargetPoint.X:R},{party.MoveTargetPoint.Y:R})"));
         return new CoopCommandResult(true, output.ToString());
     }
 
-    private static bool TryCoordinate(string value, out float coordinate) =>
-        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out coordinate) &&
-        !float.IsNaN(coordinate) && !float.IsInfinity(coordinate);
+    private static void AppendCorners(StringBuilder output, NavigationPath path)
+    {
+        for (int i = 0; i < path.Size; i++)
+        {
+            Vec2 point = path[i];
+            output.Append(FormattableString.Invariant($"({point.x:R},{point.y:R})"));
+        }
+    }
 
-    private static float AppendCorners(StringBuilder output, NavigationPath path, Vec2 previous)
+    private static float PathLength(NavigationPath path, Vec2 start)
     {
         float distance = 0f;
+        Vec2 previous = start;
         for (int i = 0; i < path.Size; i++)
         {
             Vec2 point = path[i];
             distance += (point - previous).Length;
-            output.AppendFormat(CultureInfo.InvariantCulture, "({0:R},{1:R})", point.x, point.y);
             previous = point;
         }
         return distance;
