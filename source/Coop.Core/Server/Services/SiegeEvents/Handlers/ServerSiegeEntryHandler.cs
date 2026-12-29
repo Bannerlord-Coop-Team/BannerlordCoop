@@ -274,48 +274,37 @@ internal class ServerSiegeEntryHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
 
             var camp = settlement.SiegeEvent?.BesiegerCamp;
-            if (camp == null)
-            {
-                Logger.Error("Party {PartyId} tried to assault {SettlementId} which is not under siege", obj.PartyId, obj.SettlementId);
-                return;
-            }
-
-            if (!ReferenceEquals(party.BesiegerCamp, camp))
+            if (camp == null || !ReferenceEquals(party.BesiegerCamp, camp))
             {
                 Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not in its besieger camp", obj.PartyId, obj.SettlementId);
-                network.Send(peer, new SendInformationMessage("Unable to start the assault: your party is no longer besieging the settlement."));
+                network.Send(peer, new NetworkSiegeAssaultDenied(SiegeAssaultDeniedReason.NotInCamp));
                 return;
             }
 
-            // Create the assault authoritatively with patches LIVE so the map event registers + replicates and
-            // SiegeAssaultPromptPatches fires SiegeAssaultStarted (broadcasting the attacker/defender prompts). The
-            // camp leader is the authoritative attacker, matching vanilla lead_assault_on_consequence.
-            if (settlement.Party.MapEvent == null)
+            if (settlement.Party.MapEvent != null)
             {
-                if (!ReferenceEquals(camp.LeaderParty, party))
-                {
-                    Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not leading its besieger camp", obj.PartyId, obj.SettlementId);
-                    network.Send(peer, new SendInformationMessage("Unable to start the assault: only the siege leader can command the assault."));
-                    return;
-                }
-
-                // SiegeEntryFlowPatches only reroutes the assault menu consequence, so the vanilla
-                // preparation-complete on_condition is bypassed; enforce it authoritatively here.
-                if (!camp.IsPreparationComplete)
-                {
-                    Logger.Warning("Party {PartyId} tried to assault {SettlementId} before siege preparations completed", obj.PartyId, obj.SettlementId);
-                    return;
-                }
-
-                StartBattleAction.ApplyStartAssaultAgainstWalls(party, settlement);
+                // A repeat click can catch a besieger up to an assault that's already running.
+                if (settlement.Party.MapEvent.IsSiegeAssault && objectManager.TryGetId(camp.LeaderParty, out var leaderId))
+                    network.SendAll(new NetworkPromptSiegeAssault(leaderId, obj.SettlementId));
                 return;
             }
 
-            // Assault already live (e.g. a repeat click): re-broadcast the prompt so a besieger still catching up enters it.
-            if (settlement.Party.MapEvent.IsSiegeAssault && objectManager.TryGetId(camp.LeaderParty, out var leaderId))
+            if (!ReferenceEquals(camp.LeaderParty, party))
             {
-                network.SendAll(new NetworkPromptSiegeAssault(leaderId, obj.SettlementId));
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not leading its besieger camp", obj.PartyId, obj.SettlementId);
+                network.Send(peer, new NetworkSiegeAssaultDenied(SiegeAssaultDeniedReason.NotCampLeader));
+                return;
             }
+
+            // The client reroutes the menu consequence, so check preparations on the server too.
+            if (!camp.IsPreparationComplete)
+            {
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} before siege preparations completed", obj.PartyId, obj.SettlementId);
+                return;
+            }
+
+            // Keep patches live so the map event registers, replicates and prompts both sides.
+            StartBattleAction.ApplyStartAssaultAgainstWalls(party, settlement);
         });
     }
 

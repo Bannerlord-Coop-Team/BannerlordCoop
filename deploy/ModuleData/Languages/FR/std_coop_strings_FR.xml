@@ -691,6 +691,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="Vos troupes pour le donjon sont prêtes. En attente des autres joueurs." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Les murs sont pris. Les défenseurs se sont repliés dans le donjon. Attaquez pour choisir jusqu'à {TROOP_COUNT} soldats dans les {SECONDS} secondes." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Les murs sont pris. Les défenseurs se sont repliés dans le donjon. Il n'y a plus de place pour vous dans le donjon, vous en verrez le résultat." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Votre groupe n’assiège plus la colonie." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Seul le chef du siège peut commander l'assaut." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_player_involved" text="Indisponible tant qu'un joueur participe à ce siège." /> <!-- Not available while a player is involved in this siege. -->
     <string id="str_coop_succession_appoint_button" text="Nommer le chef de clan" /> <!-- Appoint Clan Leader -->
