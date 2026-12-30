@@ -8,6 +8,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -156,6 +157,76 @@ public class ArmyDialogPatchesTests : MapEventTestBase
         }
     }
 
+    [Fact]
+    public void PlayerAsksLordToJoinArmy_ChargesInfluenceOnceOnServer()
+    {
+        var client = Clients.First();
+        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        var (armyId, leaderPartyId) = SetupArmyWithMember(TestEnvironment);
+        var harmony = new Harmony($"{nameof(ArmyDialogPatchesTests)}.{Guid.NewGuid():N}");
+        SetMainParty(client, leaderPartyId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+            hero.PartyBelongedTo = party;
+        });
+
+        foreach (var instance in AllEnvironmentInstances)
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
+                clan._influence = 100f;
+            });
+        }
+        ClearMessages(TestEnvironment);
+
+        client.Call(() =>
+        {
+            var previousClan = Campaign.Current.PlayerDefaultFaction;
+            try
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.True(client.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
+                Campaign.Current.PlayerDefaultFaction = clan;
+                oneToOneConversationHero = hero;
+                harmony.Patch(
+                    AccessTools.PropertyGetter(typeof(Hero), nameof(Hero.OneToOneConversationHero)),
+                    prefix: new HarmonyMethod(AccessTools.Method(
+                        typeof(ArmyDialogPatchesTests), nameof(GetOneToOneConversationHeroPrefix))));
+                harmony.Patch(
+                    AccessTools.Method(typeof(DefaultArmyManagementCalculationModel),
+                        nameof(DefaultArmyManagementCalculationModel.CalculatePartyInfluenceCost)),
+                    prefix: new HarmonyMethod(AccessTools.Method(
+                        typeof(ArmyDialogPatchesTests), nameof(FixedInfluenceCostPrefix))));
+
+                InvokeMethod(
+                    typeof(LordConversationsCampaignBehavior),
+                    nameof(LordConversationsCampaignBehavior.player_ask_to_join_players_army_on_consequence));
+            }
+            finally
+            {
+                harmony.UnpatchAll(harmony.Id);
+                oneToOneConversationHero = null;
+                Campaign.Current.PlayerDefaultFaction = previousClan;
+            }
+        });
+
+        foreach (var instance in AllEnvironmentInstances)
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
+                Assert.Equal(70f, clan.Influence);
+                AssertOutOfArmy(instance, partyId, armyId);
+            });
+        }
+    }
+
     /// <param name="playerIsLeader">
     /// true: client's main party is the army leader, conversation hero belongs to the member party.
     /// false: client's main party is the member, conversation hero belongs to the leader party.
@@ -221,6 +292,12 @@ public class ArmyDialogPatchesTests : MapEventTestBase
     private static bool GetOneToOneConversationHeroPrefix(ref Hero __result)
     {
         __result = oneToOneConversationHero;
+        return false;
+    }
+
+    private static bool FixedInfluenceCostPrefix(ref int __result)
+    {
+        __result = 30;
         return false;
     }
 }

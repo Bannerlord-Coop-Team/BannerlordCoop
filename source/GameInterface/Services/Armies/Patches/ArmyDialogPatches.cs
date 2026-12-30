@@ -41,7 +41,13 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefixlord_considers_army_on_consequence(LordConversationsCampaignBehavior __instance)
     {
-        var army = Hero.OneToOneConversationHero.PartyBelongedTo.Army;
+        var army = Hero.OneToOneConversationHero.PartyBelongedTo?.Army;
+        if (army == null)
+        {
+            InformationManager.DisplayMessage(new InformationMessage(
+                $"Failed to join {Hero.OneToOneConversationHero.Name}'s army"));
+            return false;
+        }
         var message = new MobilePartyInArmyAdded(army, MobileParty.MainParty, addPartyToMergedPartiesBool: true);
         MessageBroker.Instance.Publish(__instance, message);
 
@@ -88,6 +94,7 @@ internal class ArmyDialogPatches
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
 
+        MobileParty.MainParty.Army = null;
         armyLeaver.Leave(mainParty);
 
         PlayerEncounter.Finish(true);
@@ -122,6 +129,17 @@ internal class ArmyDialogPatches
 
         armyLeaver.Leave(mainParty);
 
+        return false;
+    }
+
+    [HarmonyPatch(typeof(LordConversationsCampaignBehavior), nameof(LordConversationsCampaignBehavior.player_ask_to_join_players_army_on_consequence))]
+    [HarmonyPrefix]
+    private static bool Prefixplayer_ask_to_join_players_army_on_consequence()
+    {
+        MessageBroker.Instance.Publish(null, new ChangeClanInfluence(Clan.PlayerClan,
+            Campaign.Current.Models.ArmyManagementCalculationModel.
+            CalculatePartyInfluenceCost(MobileParty.MainParty,
+            Hero.OneToOneConversationHero.PartyBelongedTo)));
         return false;
     }
 }
