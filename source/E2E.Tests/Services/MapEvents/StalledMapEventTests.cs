@@ -196,6 +196,27 @@ public class StalledMapEventTests : MapEventTestBase
     }
 
     [Fact]
+    public void StalledBattle_IsEndedByUnstuckWhileCampaignTimeIsStopped()
+    {
+        var context = CreateStalledMapEvent();
+        CreatePlayerHeroParty("unstuck-player");
+        string[] result = null;
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("unstuck-player", out var player));
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+
+            result = Server.Resolve<IServerPlayerUnstuck>().Apply(player, forceCaptivityRelease: false);
+
+            Assert.Equal(BattleState.AttackerVictory, mapEvent.BattleState);
+        }, MapEventDisabledMethods);
+
+        Assert.Contains("Ended 1 battles left with no healthy troops on one side.", result);
+        AssertReleasedEverywhere(context);
+    }
+
+    [Fact]
     public void CaptiveUnstuck_ReleasesCaptorFromEndedBattleAndResolvesStalledBattleWhileTimeIsStopped()
     {
         var context = CreateStalledMapEvent();

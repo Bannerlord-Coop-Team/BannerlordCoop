@@ -44,7 +44,7 @@ internal class PlayerUnstuckHandler : IHandler
     private readonly INetwork network;
     private readonly IBugReportService bugReportService;
     private readonly IObjectManager objectManager;
-    private readonly IPlayerCaptivityInterface playerCaptivity;
+    private readonly IPlayerCaptivityInterface playerCaptivityInterface;
     private readonly IPlayerManager playerManager;
     private readonly ISettlementInterface settlementInterface;
     private readonly IServerPlayerUnstuck serverPlayerUnstuck;
@@ -54,7 +54,7 @@ internal class PlayerUnstuckHandler : IHandler
         INetwork network,
         IBugReportService bugReportService,
         IObjectManager objectManager,
-        IPlayerCaptivityInterface playerCaptivity,
+        IPlayerCaptivityInterface playerCaptivityInterface,
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IServerPlayerUnstuck serverPlayerUnstuck)
@@ -63,7 +63,7 @@ internal class PlayerUnstuckHandler : IHandler
         this.network = network;
         this.bugReportService = bugReportService;
         this.objectManager = objectManager;
-        this.playerCaptivity = playerCaptivity;
+        this.playerCaptivityInterface = playerCaptivityInterface;
         this.playerManager = playerManager;
         this.settlementInterface = settlementInterface;
         this.serverPlayerUnstuck = serverPlayerUnstuck;
@@ -190,23 +190,12 @@ internal class PlayerUnstuckHandler : IHandler
             var repairFailed = new TextObject("{=str_coop_unstuck_captivity_repair_failed}Failed to restore captivity status: {ERROR}");
             TryStep(actions, "captivity repair", repairFailed, () =>
             {
-                if (hero == null || !objectManager.TryGetId(hero, out var heroId) || heroId != data.HeroId) return null;
-
-                switch (data.Captivity)
-                {
-                    case UnstuckCaptivity.Free:
-                        playerCaptivity.SetCaptor(hero, null);
-                        break;
-                    case UnstuckCaptivity.Held:
-                        if (objectManager.TryGetObjectWithLogging<PartyBase>(data.CaptorPartyId, out var captor))
-                            playerCaptivity.SetCaptor(hero, captor);
-                        break;
-                }
+                RepairCaptivity(hero, data);
                 return null;
             });
         }
 
-        if (hero?.IsPrisoner == true)
+        if (hero?.IsPrisoner == true || data.Captivity == UnstuckCaptivity.Held)
         {
             actions.Add(new TextObject("{=str_coop_unstuck_still_captive}You are still a prisoner.").ToString());
         }
@@ -234,6 +223,22 @@ internal class PlayerUnstuckHandler : IHandler
 
         messageBroker.Publish(this, new PlayerUnstuckCompleted(data.PartyId, actions.ToArray()));
         ShowReport(actions);
+    }
+
+    private void RepairCaptivity(Hero hero, NetworkPlayerUnstuckResult data)
+    {
+        if (hero == null || !objectManager.TryGetId(hero, out var heroId) || heroId != data.HeroId) return;
+
+        if (data.Captivity == UnstuckCaptivity.Free)
+        {
+            playerCaptivityInterface.SetCaptor(hero, null);
+            return;
+        }
+
+        if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.CaptorPartyId, out var captor))
+            throw new InvalidOperationException($"Captor {data.CaptorPartyId} was not found.");
+
+        playerCaptivityInterface.SetCaptor(hero, captor);
     }
 
     private static void TryStep(List<string> actions, string step, TextObject failedText, Func<TextObject> apply)

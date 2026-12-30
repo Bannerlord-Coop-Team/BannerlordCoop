@@ -114,6 +114,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
             {
                 var captor = hero.PartyBelongedToAsPrisoner;
                 var captorId = captor?.MobileParty?.StringId ?? captor?.Settlement?.StringId ?? "<unknown captor>";
+                // The coop patch routes player heroes through the release handler to restore the parked party.
                 EndCaptivityAction.ApplyByEscape(hero);
                 if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null)
                     throw new InvalidOperationException($"The captivity release of hero {hero.StringId} did not finish.");
@@ -277,22 +278,22 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
     private string[] SendResult(Player player, Hero hero, List<string> actions)
     {
         var result = actions.ToArray();
-        if (playerManager.TryGetPeer(player.ControllerId, out var peer))
-        {
-            var captivity = UnstuckCaptivity.Unknown;
-            string heroId = null;
-            string captorId = null;
-            if (hero != null && objectManager.TryGetIdWithLogging(hero, out heroId))
-            {
-                var captor = hero.PartyBelongedToAsPrisoner;
-                if (hero.IsPrisoner && captor != null && objectManager.TryGetIdWithLogging(captor, out captorId))
-                    captivity = UnstuckCaptivity.Held;
-                else if (hero.IsActive && captor == null)
-                    captivity = UnstuckCaptivity.Free;
-            }
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return result;
 
-            network.Send(peer, new NetworkPlayerUnstuckResult(player.MobilePartyId, result, captivity, heroId, captorId));
+        // Missing ids, a prisoner without a captor and inconsistent hero state all leave captivity unknown.
+        var captivity = UnstuckCaptivity.Unknown;
+        string heroId = null;
+        string captorId = null;
+        if (hero != null && objectManager.TryGetIdWithLogging(hero, out heroId))
+        {
+            var captor = hero.PartyBelongedToAsPrisoner;
+            if (hero.IsPrisoner && captor != null && objectManager.TryGetIdWithLogging(captor, out captorId))
+                captivity = UnstuckCaptivity.Held;
+            else if (hero.IsActive && captor == null)
+                captivity = UnstuckCaptivity.Free;
         }
+
+        network.Send(peer, new NetworkPlayerUnstuckResult(player.MobilePartyId, result, captivity, heroId, captorId));
 
         return result;
     }

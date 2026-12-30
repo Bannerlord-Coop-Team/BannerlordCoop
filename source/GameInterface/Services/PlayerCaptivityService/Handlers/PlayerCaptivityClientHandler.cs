@@ -42,18 +42,18 @@ internal class PlayerCaptivityClientHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PlayerCaptivityClientHandler>();
     private readonly IObjectManager objectManager;
-    private readonly IPlayerCaptivityInterface playerCaptivity;
+    private readonly IPlayerCaptivityInterface playerCaptivityInterface;
     private readonly INetwork network;
     private readonly IMessageBroker messageBroker;
 
     public PlayerCaptivityClientHandler(
         IObjectManager objectManager,
-        IPlayerCaptivityInterface playerCaptivity,
+        IPlayerCaptivityInterface playerCaptivityInterface,
         INetwork network,
         IMessageBroker messageBroker)
     {
         this.objectManager = objectManager;
-        this.playerCaptivity = playerCaptivity;
+        this.playerCaptivityInterface = playerCaptivityInterface;
         this.network = network;
         this.messageBroker = messageBroker;
 
@@ -301,7 +301,7 @@ internal class PlayerCaptivityClientHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (objectManager.TryGetObjectWithLogging<Hero>(heroId, out var hero))
-                playerCaptivity.SetCaptor(hero, null);
+                playerCaptivityInterface.SetCaptor(hero, null);
         }, context: $"clear captor of released hero {heroId}");
     }
 
@@ -314,11 +314,11 @@ internal class PlayerCaptivityClientHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
+            if (!objectManager.TryGetObjectWithLogging<MobileParty>(playerPartyId, out var playerParty))
+                return;
+
             using (new AllowedThread())
             {
-                if (!objectManager.TryGetObjectWithLogging<MobileParty>(playerPartyId, out var playerParty))
-                    return;
-
                 playerParty.Position = releasePosition;
                 playerParty.SetMoveModeHold();
                 playerParty.ResetNavigationToHold();
