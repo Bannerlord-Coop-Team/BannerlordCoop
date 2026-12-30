@@ -53,7 +53,6 @@ public class ClientRelayPacketHandler : IPacketHandler
     {
     }
 
-    // Registers for relay packets and for the membership events that release or drop a sender's held payloads.
     internal ClientRelayPacketHandler(
         IPacketManager packetManager,
         IMessagePacketHandler messagePacketHandler,
@@ -75,21 +74,15 @@ public class ClientRelayPacketHandler : IPacketHandler
         entryBarrier = new RelayEntryBarrier(logger);
 
         packetManager.RegisterPacketHandler(this);
-        missionContext.InstanceEnded += Handle_InstanceEnded;
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
-        messageBroker.Subscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
-        messageBroker.Subscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
     }
 
     // Unregisters every subscription, discards whatever is still held and logs any uncounted pre-barrier drops.
     public void Dispose()
     {
         packetManager.RemovePacketHandler(this);
-        missionContext.InstanceEnded -= Handle_InstanceEnded;
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
-        messageBroker.Unsubscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
-        messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
         lock (gate)
         {
             held.DropAll("the relay handler was disposed");
@@ -107,7 +100,7 @@ public class ClientRelayPacketHandler : IPacketHandler
             // Accept admits this visit's barrier and ignores one echoing an earlier visit.
             lock (gate)
             {
-                entryBarrier.Accept(relay.Generation, missionContext.Generation, relay.InstanceId);
+                entryBarrier.Accept(relay.Generation, missionContext.Generation);
             }
             return;
         }
@@ -122,8 +115,11 @@ public class ClientRelayPacketHandler : IPacketHandler
                 return;
 
             var credentials = missionContext.GetPeerCredentials(relay.ControllerId, relay.InstanceId);
-            if (relay.SourceCredential != Guid.Empty && relay.SourceCredential == credentials.Previous) return;
-            if (!credentials.Current.HasValue || !relay.MatchesCredential(credentials.Current.Value))
+            bool fromPreviousVisit = relay.SourceCredential != Guid.Empty && relay.SourceCredential == credentials.Previous;
+            if (fromPreviousVisit) return;
+
+            bool fromCurrentMember = credentials.Current.HasValue && relay.MatchesCredential(credentials.Current.Value);
+            if (!fromCurrentMember)
             {
                 if (relay.DeliveryMethod.IsReliable())
                     held.Hold(peer, relay, generation);
@@ -141,8 +137,7 @@ public class ClientRelayPacketHandler : IPacketHandler
     {
         lock (gate)
         {
-            if (!held.IsHolding(payload.What.ControllerId) ||
-                entryBarrier.IsOtherInstance(missionContext.Generation, payload.What.InstanceId)) return;
+            if (!held.IsHolding(payload.What.ControllerId)) return;
         }
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
@@ -155,29 +150,6 @@ public class ClientRelayPacketHandler : IPacketHandler
     {
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
         ReleaseHeld(payload.What);
-    }
-
-    // Drops a sender's held payloads when it leaves.
-    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
-        DropDeparted(payload.What.ControllerId, payload.What.InstanceId);
-
-    // Drops a sender's held payloads when it disconnects, as for a graceful leave.
-    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
-        DropDeparted(payload.What.ControllerId, payload.What.InstanceId);
-
-    private void Handle_InstanceEnded()
-    {
-        lock (gate) held.DropAll("the local client left the mission");
-    }
-
-    // The next visit's spawn can beat this departure on the relay channel.
-    private void DropDeparted(string sender, string instanceId)
-    {
-        lock (gate)
-        {
-            var credentials = missionContext.GetPeerCredentials(sender, instanceId);
-            held.Take(sender, instanceId, credentials.Previous, missionContext.Generation, out _);
-        }
     }
 
     // Dispatches the sender's unexpired held payloads for this visit, so an expired or earlier visit's hold never applies.

@@ -41,8 +41,7 @@ internal class HeldRelayPayloads
 
         if (senderHold.Payloads.Count >= LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer)
         {
-            if (relay.QueuesBehindEntryBarrier)
-                senderHold.Incomplete.Add((relay.InstanceId, relay.SourceCredential));
+            senderHold.MarkLost(relay);
             senderHold.Overflowed++;
             return;
         }
@@ -59,23 +58,24 @@ internal class HeldRelayPayloads
         incomplete = senderHold.Incomplete.Remove((instanceId, credential));
 
         // A reconnect rotates the credential without a departure. Keep its relays in order for its own announcement.
-        var released = new List<HeldPayload>();
-        var payloads = senderHold.Payloads;
-        for (int remaining = payloads.Count; remaining > 0; remaining--)
+        var matching = new List<HeldPayload>();
+        var kept = new Queue<HeldPayload>();
+        foreach (var payload in senderHold.Payloads)
         {
-            var payload = payloads.Dequeue();
-            if (payload.Relay.InstanceId != instanceId || !payload.Relay.MatchesCredential(credential))
-                payloads.Enqueue(payload);
-            else if (!incomplete)
-                released.Add(payload);
+            bool fromThisVisit = payload.Relay.InstanceId == instanceId && payload.Relay.MatchesCredential(credential);
+            if (fromThisVisit)
+                matching.Add(payload);
+            else
+                kept.Enqueue(payload);
         }
 
-        if (payloads.Count == 0 && senderHold.Incomplete.Count == 0)
+        senderHold.Payloads = kept;
+        if (kept.Count == 0 && senderHold.Incomplete.Count == 0)
         {
             held.Remove(sender);
             LogDropped(0, senderHold.Overflowed, sender, "the hold was full");
         }
-        return released.ToArray();
+        return incomplete ? Array.Empty<HeldPayload>() : matching.ToArray();
     }
 
     // Removes and logs everything held, with why it was dropped.
@@ -116,16 +116,14 @@ internal class HeldRelayPayloads
             held.Remove(sender);
     }
 
-    // Dequeues the expired payloads from the front of an arrival-ordered queue, returning how many.
+    // Expired ordered relays mark their visit incomplete even if a later marker survives.
     private static int DequeueExpired(SenderHold senderHold, DateTime utcNow)
     {
         var payloads = senderHold.Payloads;
         int expired = 0;
         while (payloads.Count > 0 && IsExpired(payloads.Peek(), utcNow))
         {
-            var relay = payloads.Dequeue().Relay;
-            if (relay.SourceCredential != Guid.Empty)
-                senderHold.Incomplete.Add((relay.InstanceId, relay.SourceCredential));
+            senderHold.MarkLost(payloads.Dequeue().Relay);
             expired++;
         }
         return expired;
@@ -146,9 +144,16 @@ internal class HeldRelayPayloads
     // One sender's held payloads in arrival order, plus how many arrived past the cap and were dropped.
     private sealed class SenderHold
     {
-        public readonly Queue<HeldPayload> Payloads = new();
+        public Queue<HeldPayload> Payloads = new();
         public readonly HashSet<(string InstanceId, Guid Credential)> Incomplete = new();
         public int Overflowed;
+
+        public void MarkLost(RelayPacket relay)
+        {
+            // Only ordered relays carry a visit credential.
+            if (relay.SourceCredential != Guid.Empty)
+                Incomplete.Add((relay.InstanceId, relay.SourceCredential));
+        }
     }
 
     // A relayed payload held until its sender joins.

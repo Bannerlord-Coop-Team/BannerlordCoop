@@ -215,15 +215,19 @@ public class ClientRelayPacketHandlerTests
     }
 
     [Fact]
-    public void HeldRelayIsNotAppliedAfterItsSenderLeavesAndReenters()
+    public void ReturningSendersHeldRelaySurvivesThePreviousDeparture()
     {
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
         handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
-        handler.HandlePacket(server, Relay("sender", 1));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, previous));
+        handler.HandlePacket(server, Relay("sender", 1, current));
 
         broker.Publish(this, new MissionPeerLeft("sender", InstanceId));
-        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
-
         Assert.Empty(applied);
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+
+        Assert.Equal(new[] { "payload 1" }, applied);
     }
 
     private static RelayPacket Relay(string sender, byte marker, Guid credential = default) =>

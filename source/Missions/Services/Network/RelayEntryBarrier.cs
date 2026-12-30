@@ -11,7 +11,6 @@ internal class RelayEntryBarrier
     private readonly ILogger logger;
     // Mission generation of the last accepted barrier; no real generation matches before the first.
     private int acceptedGeneration = -1;
-    private string acceptedInstanceId;
     // Generation whose drops are being counted; none before the first drop.
     private int droppingGeneration = -1;
     // Drops in that generation after its first, which was logged on its own.
@@ -24,7 +23,7 @@ internal class RelayEntryBarrier
     }
 
     // Accepts a barrier that echoes the current generation, letting this visit's ordered relays through; ignores any other.
-    public void Accept(int echoedGeneration, int currentGeneration, string instanceId)
+    public void Accept(int echoedGeneration, int currentGeneration)
     {
         if (echoedGeneration > currentGeneration)
         {
@@ -41,12 +40,8 @@ internal class RelayEntryBarrier
         }
 
         acceptedGeneration = echoedGeneration;
-        acceptedInstanceId = instanceId;
         FlushDrops();
     }
-
-    public bool IsOtherInstance(int generation, string instanceId) =>
-        acceptedGeneration == generation && acceptedInstanceId != instanceId;
 
     // Passes an ordered relay read at a generation whose barrier has arrived; otherwise it was forwarded before this entry,
     // so the drop is recorded and refused.

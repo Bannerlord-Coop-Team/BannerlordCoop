@@ -18,7 +18,6 @@ public interface IMissionContext : IDisposable
 
     /// <summary>Counts local mission exits, so state captured during one visit can tell it is from an earlier one.</summary>
     int Generation { get; }
-    event Action InstanceEnded;
     void BeginInstance(string instanceId);
 
     /// <summary>The current credential admits relays. The previous one identifies late packets from the last visit.</summary>
@@ -64,7 +63,6 @@ public class MissionContext : IMissionContext, IHandler
 
     private readonly object gate = new();
     private int generation;
-    public event Action InstanceEnded;
 
     public IReadOnlyCollection<string> ControllersInMission
     {
@@ -153,7 +151,6 @@ public class MissionContext : IMissionContext, IHandler
             incompleteStreams.Clear();
             generation++;
         }
-        InstanceEnded?.Invoke();
     }
 
     // Leaving a mission wipes the whole mirror — same effect as leaving a location (Handle_PlayerLeftLocation),

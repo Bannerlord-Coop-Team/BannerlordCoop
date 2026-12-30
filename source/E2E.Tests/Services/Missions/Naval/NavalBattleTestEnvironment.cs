@@ -513,7 +513,6 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
         public IReadOnlyCollection<string> ControllersInMission => members.ToArray();
 
         public int Generation { get; private set; }
-        public event Action? InstanceEnded;
 
         public void BeginInstance(string instanceId) => members.Clear();
 
@@ -556,7 +555,6 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             members.Clear();
             incompleteStreams.Clear();
             Generation++;
-            InstanceEnded?.Invoke();
         }
 
         public void Dispose()
