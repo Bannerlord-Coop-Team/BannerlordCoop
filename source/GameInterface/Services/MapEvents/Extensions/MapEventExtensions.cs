@@ -32,10 +32,12 @@ public static class MapEventExtensions
             ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
     }
 
+    public static bool IsClosedToNewParties(this MapEvent mapEvent) =>
+        mapEvent.IsSiegeAmbush || mapEvent.MapEventSettlement?.CurrentSiegeState == Settlement.SiegeState.InTheLordsHall;
+
     /// <summary>Only the walls and land battles around the camp admit parties from the map.</summary>
     public static bool CanJoinSiegeFromMap(this MapEvent mapEvent)
-        => mapEvent.IsOpen() && mapEvent.IsSiegeStyleJoin() && !mapEvent.IsSiegeAmbush &&
-            mapEvent.MapEventSettlement?.CurrentSiegeState != Settlement.SiegeState.InTheLordsHall &&
+        => mapEvent.IsOpen() && mapEvent.IsSiegeStyleJoin() && !mapEvent.IsClosedToNewParties() &&
             !mapEvent.IsNavalMapEvent && !mapEvent.HasCalculatedResults();
 
     /// <summary>Whether the battle's results were calculated or applied, after which no battle report may change what they read.</summary>

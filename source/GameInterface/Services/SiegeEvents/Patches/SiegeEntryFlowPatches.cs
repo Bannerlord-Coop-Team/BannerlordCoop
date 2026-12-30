@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
@@ -26,6 +27,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
@@ -120,7 +122,7 @@ internal class SiegeEntryFlowPatches
     {
         if (ModInformation.IsServer) return;
 
-        SiegeReliefMenuPatches.CheckActiveBattle(args, breakIn: false);
+        CheckActiveBattle(args, breakIn: false);
     }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
@@ -129,19 +131,42 @@ internal class SiegeEntryFlowPatches
     {
         if (ModInformation.IsServer) return true;
 
-        var mapEvent = SiegeReliefMenuPatches.ActiveBattle;
+        var mapEvent = ActiveBattle;
         if (mapEvent == null)
         {
             MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
             return false;
         }
 
-        return JoinBattle(mapEvent, mapEvent.CampSide());
+        JoinBattle(mapEvent, mapEvent.CampSide());
+        return false;
     }
 
-    internal static bool JoinBattle(MapEvent mapEvent, BattleSideEnum side)
+    internal static MapEvent ActiveBattle => Settlement.CurrentSettlement?.Party?.MapEvent ??
+        Settlement.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent;
+
+    internal static void CheckActiveBattle(MenuCallbackArgs args, bool breakIn)
     {
-        if (!mapEvent.CanJoinSiegeFromMap() || PlayerEncounter.EncounteredBattle != mapEvent) return false;
+        if (ModInformation.IsServer || !args.IsEnabled) return;
+        JoinEncounterConditionPatch.DisableIfMainPartyJoinIsPending(args);
+        var battle = ActiveBattle;
+        if (!args.IsEnabled || battle == null || !battle.ContainsPlayerParty()) return;
+
+        if (!battle.CanJoinSiegeFromMap())
+        {
+            args.IsEnabled = false;
+            args.Tooltip = JoinEncounterConditionPatch.SiegeBusyTooltip;
+        }
+        else if (breakIn)
+        {
+            args.IsEnabled = false;
+            args.Tooltip = new TextObject("{=str_coop_siege_relief_join}The battle has started. Assault the siege camp to join the defenders outside.");
+        }
+    }
+
+    internal static void JoinBattle(MapEvent mapEvent, BattleSideEnum side)
+    {
+        if (!mapEvent.CanJoinSiegeFromMap() || PlayerEncounter.EncounteredBattle != mapEvent) return;
 
         PlayerEncounter.JoinBattle(side);
 
@@ -149,15 +174,14 @@ internal class SiegeEntryFlowPatches
         if (MobileParty.MainParty?.MapEvent == mapEvent)
         {
             GameMenu.SwitchToMenu("encounter");
-            return false;
+            return;
         }
 
-        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return false;
+        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return;
 
         // JoinBattle publishes synchronously, so its handler has already recorded the request TryDefer reads.
         if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
             Logger.Warning("No pending siege join for map event {MapEventId} in the current encounter", mapEvent.StringId);
-        return false;
     }
 
     /// <summary>[Client] Holds back join_siege_event while the main party's join waits for its involved-party snapshot.</summary>

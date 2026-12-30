@@ -345,14 +345,23 @@ internal class BattleJoinLeaveHandler : IHandler
         }
 
         // The general encounter menu can still be open when a walls battle moves into the keep.
-        if (mapEvent.IsSiegeAmbush || mapEvent.IsSiegeKeepStage()) return false;
+        if (mapEvent.IsClosedToNewParties())
+        {
+            Logger.Warning("Ignoring join request: {PartyId} on {Side} of {MapEventId}, keep={Keep}, ambush={Ambush}",
+                data.PartyId, data.Side, data.MapEventId, mapEvent.IsSiegeKeepStage(), mapEvent.IsSiegeAmbush);
+            return false;
+        }
 
         var siege = mapEvent.MapEventSettlement?.SiegeEvent;
         if (siege != null && mapEvent.IsSiegeStyleJoin() && mapEvent.ContainsPlayerParty())
         {
             var siegeSide = data.Side == mapEvent.CampSide() ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
             if (!mapEvent.CanJoinSiegeFromMap() || !siege.CanPartyJoinSide(party, siegeSide))
+            {
+                Logger.Warning("Ignoring join request: {PartyId} cannot join {Side} of {MapEventId}, siege side={SiegeSide}, calculated={Calculated}, naval={Naval}",
+                    data.PartyId, data.Side, data.MapEventId, siegeSide, mapEvent.HasCalculatedResults(), mapEvent.IsNavalMapEvent);
                 return false;
+            }
         }
 
         side = mapEvent.GetMapEventSide(data.Side);
@@ -432,12 +441,13 @@ internal class BattleJoinLeaveHandler : IHandler
         {
             if (!playerManager.TryGetPlayer(peer, out var player) ||
                 !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
-                !objectManager.TryGetObjectWithLogging<MapEvent>(payload.What.MapEventId, out var battle) ||
-                party.MapEvent != battle || battle.FindMapEventParty(party.Party) is not { } member ||
-                !pendingSiegeDeployments.TryGetValue(member, out var joiningPeer) || joiningPeer != peer) return;
+                !objectManager.TryGetObjectWithLogging<MapEvent>(payload.What.MapEventId, out var battle)) return;
+            if (party.MapEvent != battle || battle.FindMapEventParty(party.Party) is not { } member) return;
+            if (!pendingSiegeDeployments.TryGetValue(member, out var joiningPeer) || joiningPeer != peer) return;
 
             pendingSiegeDeployments.Remove(member);
-            if (payload.What.Accepted || !objectManager.TryGetIdWithLogging(party.Party, out var partyId)) return;
+            if (payload.What.Accepted) return;
+            if (!objectManager.TryGetIdWithLogging(party.Party, out var partyId)) return;
             RemovePartyFromBattleAndBroadcast(partyId, requestingPeer: peer);
         });
     }
