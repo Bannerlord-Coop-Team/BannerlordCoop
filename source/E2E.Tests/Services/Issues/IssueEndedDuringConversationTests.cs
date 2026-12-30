@@ -230,10 +230,11 @@ public class IssueEndedDuringConversationTests : IDisposable
 
         TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
         {
+            // No line has been spoken yet, so only the visible reply belongs to the quest.
             conversation._currentSentence = -1;
             QuestLines(quest)(conversation);
             conversation.AddDialogLine(PlayerLine("unrelated", "other_options", "close_window"));
-        }, otherId);
+        }, notableId: otherId);
 
         var slot = -1;
         scenario.ClientA.Call(() =>
@@ -267,7 +268,7 @@ public class IssueEndedDuringConversationTests : IDisposable
             conversation.AddDialogLine(NpcLine("farewell", "hero_leave", "close_window"));
             conversation.AddDialogLine(PlayerLine("leave", MainOptionsToken, "hero_leave"));
             conversation._currentSentence = conversation._sentences.IndexOf(greeting);
-        }, otherId);
+        }, notableId: otherId);
 
         scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
             .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithTimeOut()));
@@ -289,11 +290,11 @@ public class IssueEndedDuringConversationTests : IDisposable
         TalkToTheNotable(scenario.ClientA, MainOptionsToken, conversation =>
         {
             var greeting = conversation.AddDialogLine(NpcLine("greeting", "start", MainOptionsToken));
-            conversation.AddDialogLine(PlayerLine("hero_task_given", MainOptionsToken, QuestManager.QuestDiscussToken));
+            conversation.AddDialogLine(PlayerLine("ask_about_task", MainOptionsToken, QuestManager.QuestDiscussToken));
             conversation.AddDialogLine(NpcLine("quest_answer", QuestManager.QuestDiscussToken, "close_window", relatedObject: quest));
             conversation._currentSentence = conversation._sentences.IndexOf(greeting);
         });
-        scenario.ClientA.Call(() => Assert.Equal("hero_task_given", Assert.Single(Conversation.CurOptions).Id));
+        scenario.ClientA.Call(() => Assert.Equal("ask_about_task", Assert.Single(Conversation.CurOptions).Id));
 
         scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
             .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithCancel()));
@@ -306,7 +307,38 @@ public class IssueEndedDuringConversationTests : IDisposable
     }
 
     [Fact]
-    public void AnOwnersQuestEndedDuringTheirConversationWithTheGiverReplaysAtOnce()
+    public void ContinueClosesTheConversationWhenTheServerRemovesTheNextNpcLine()
+    {
+        var quest = StartOwnersQuest();
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            conversation.AddDialogLine(PlayerLine("ask", QuestToken, "first", relatedObject: quest));
+            conversation.AddDialogLine(NpcLine("first", "first", "second", relatedObject: quest));
+            conversation.AddDialogLine(NpcLine("second", "second", "close_window", relatedObject: quest));
+        });
+        scenario.ClientA.Call(() =>
+        {
+            Conversation.DoOption(0);
+            Conversation.GetPlayerSentenceOptions();
+            Assert.Empty(Conversation.CurOptions);
+            Assert.False(Conversation.IsConversationEnded());
+        });
+
+        scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
+            .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithCancel()));
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            Assert.True(Conversation.IsConversationInProgress);
+            Assert.Equal("first", Conversation.CurrentSentenceText);
+            Conversation.ContinueConversation();
+            Assert.False(Conversation.IsConversationInProgress);
+        });
+    }
+
+    [Fact]
+    public void AnEndingTheOwnerChoosesInDialogueKeepsItsFinalReplyOnScreen()
     {
         var ownerQuest = StartOwnersQuest();
 
@@ -325,6 +357,7 @@ public class IssueEndedDuringConversationTests : IDisposable
         {
             Assert.True(Conversation.IsConversationInProgress);
             Assert.True(ownerQuest.IsFinalized);
+            Assert.Equal("done", Conversation.CurrentSentenceText);
             Assert.Null(Notable(scenario.ClientA).Issue);
         });
 
@@ -496,8 +529,9 @@ public class IssueEndedDuringConversationTests : IDisposable
             var character = ObjectHelper.SkipConstructor<CharacterObject>();
             character.HeroObject = client.GetRegisteredObject<Hero>(notableId ?? scenario.NotableId);
 
+            // ContinueConversation checks the listener against the main hero's character when no line follows.
             Conversation.SetupAndStartMapConversation(
-                null, new MapConversationAgent(character), new MapConversationAgent(CharacterObject.PlayerCharacter));
+                null, new MapConversationAgent(character), new MapConversationAgent(Hero.MainHero.CharacterObject));
             addLines(Conversation);
             Conversation.ActiveToken = Conversation.GetStateIndex(token);
             Conversation.GetPlayerSentenceOptions();

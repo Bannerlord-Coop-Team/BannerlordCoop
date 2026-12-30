@@ -1,5 +1,4 @@
 ﻿using Common;
-using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using System;
@@ -21,9 +20,6 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
 {
     private readonly IObjectManager objectManager;
     private readonly List<(string[] IssueOwnerIds, Action Apply)> waiting = new();
-
-    private readonly HashSet<QuestBase> dialogueRequests = new(ReferenceComparer<QuestBase>.Instance);
-    private int consequenceDepth;
 
     public IssueConversationGuard(IObjectManager objectManager)
     {
@@ -52,42 +48,39 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         apply();
     }
 
-    public void BeginConsequence() => consequenceDepth++;
-    public void EndConsequence() => consequenceDepth--;
-
-    public void NoteQuestRequest(QuestBase quest)
-    {
-        if (consequenceDepth > 0 && Campaign.Current.ConversationManager.IsConversationInProgress)
-            dialogueRequests.Add(quest);
-    }
-
-    public void CloseQuestConversation(QuestBase quest)
+    public void CloseConversationShowingQuestReply(QuestBase quest)
     {
         var conversation = Campaign.Current.ConversationManager;
-        if (conversation?.IsConversationInProgress != true) return;
+        if (!conversation.IsConversationInProgress) return;
 
-        ConversationSentence LineAt(int index) => index >= 0 && index < conversation._sentences.Count
-            ? conversation._sentences[index] : null;
+        if (HasVisibleQuestReply(conversation, quest))
+            conversation.EndConversation();
+    }
 
-        bool IsQuestReply(ConversationSentenceOption option)
+    internal static bool HasVisibleQuestReply(ConversationManager conversation, QuestBase quest)
+    {
+        if (conversation.CurOptions == null) return false;
+
+        foreach (var option in conversation.CurOptions)
         {
-            var line = LineAt(option.SentenceNo);
-            if (line?.InputToken != conversation.ActiveToken || line.Id != option.Id) return false;
+            if (option.SentenceNo < 0 || option.SentenceNo >= conversation._sentences.Count) continue;
+            var line = conversation._sentences[option.SentenceNo];
 
-            // Vanilla adds the question, but the giver's quest supplies the answer.
-            return line.RelatedObject == quest ||
-                (line.Id == "hero_task_given" && conversation.OneToOneConversationHero == quest.QuestGiver);
+            // CurOptions can still hold the previous step's replies while the NPC speaks.
+            if (line.InputToken != conversation.ActiveToken || line.Id != option.Id) continue;
+
+            // Vanilla supplies the task question, but the giver's quest supplies its answer.
+            var isQuestReply = line.RelatedObject == quest;
+            var asksAboutQuest = line.OutputToken == conversation.GetStateIndex(QuestManager.QuestDiscussToken) &&
+                conversation.OneToOneConversationHero == quest.QuestGiver;
+            if (isQuestReply || asksAboutQuest) return true;
         }
 
-        // Keep a hand-in's final line. A branch may only advance the dialogue, so protect fresh options too.
-        if ((LineAt(conversation._currentSentence)?.RelatedObject == quest && !dialogueRequests.Contains(quest)) ||
-            conversation.CurOptions?.Any(IsQuestReply) == true)
-            conversation.EndConversation();
+        return false;
     }
 
     public void OnConversationEnded()
     {
-        dialogueRequests.Clear();
         if (waiting.Count == 0) return;
 
         var stillWaiting = new HashSet<string>();
