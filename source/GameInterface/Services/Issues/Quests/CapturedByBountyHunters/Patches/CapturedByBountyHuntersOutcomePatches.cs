@@ -21,7 +21,8 @@ internal class CapturedByBountyHuntersOutcomePatches
     [HarmonyPostfix]
     private static void OnMapEventEndedPostfix(MapEvent mapEvent)
     {
-        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) ||
+            !ContainerProvider.TryResolve<IRetreatedMapEventPartyTracker>(out var tracker))
         {
             return;
         }
@@ -32,30 +33,32 @@ internal class CapturedByBountyHuntersOutcomePatches
             var party = owner?.PartyBelongedTo;
             var atTarget = mapEvent.MapEventSettlement == quest._questHideout;
 
-            // A defeated owner can lose their party before the assault ends.
-            if (party == null && atTarget && WasCapturedLosingThisAssault(owner, mapEvent))
-            {
-                quest.AddLog(quest.PlayerLostTheFightLogText);
-                quest.FailConsequences(isTimedOut: false);
-                return;
-            }
-
             // Retreat leaves the owner's party attached until the battle is finalized.
-            var ownerRetreated = atTarget && party?.MapEvent == mapEvent &&
-                ContainerProvider.TryResolve<IRetreatedMapEventPartyTracker>(out var tracker) &&
-                tracker.IsRetreated(mapEvent, party.Party);
+            var ownerStillFighting = party?.MapEvent == mapEvent && !tracker.IsRetreated(mapEvent, party.Party);
+            var raidersWonAtTarget = atTarget && mapEvent.Component is HideoutEventComponent &&
+                mapEvent.BattleState == BattleState.AttackerVictory;
 
-            // The winning raiders leave the hideout after OnMapEventEnded, so it isn't empty yet.
-            var clearedByOthers = atTarget && mapEvent.Component is HideoutEventComponent &&
-                mapEvent.BattleState == BattleState.AttackerVictory && (party?.MapEvent != mapEvent || ownerRetreated);
-            if (clearedByOthers || (party == null && quest._questHideout.Parties.Count == 0))
+            var outcome = CapturedByBountyHuntersBattleService.ClassifyBattleEnd(
+                ownerCapturedLosing: party == null && atTarget && WasCapturedLosingThisAssault(owner, mapEvent),
+                raidersWonAtTarget: raidersWonAtTarget,
+                ownerStillFighting: ownerStillFighting,
+                ownerHasParty: party != null,
+                hideoutEmpty: quest._questHideout.Parties.Count == 0);
+
+            switch (outcome)
             {
-                quest.AddLog(quest.HideoutClearedBySomeoneElseLogText);
-                quest.CompleteQuestWithFail();
-                return;
+                case CapturedByBountyHuntersBattleEnd.OwnerLost:
+                    quest.AddLog(quest.PlayerLostTheFightLogText);
+                    quest.FailConsequences(isTimedOut: false);
+                    break;
+                case CapturedByBountyHuntersBattleEnd.ClearedByOthers:
+                    quest.AddLog(quest.HideoutClearedBySomeoneElseLogText);
+                    quest.CompleteQuestWithFail();
+                    break;
+                case CapturedByBountyHuntersBattleEnd.RunVanilla:
+                    quest.OnMapEventEnded(mapEvent);
+                    break;
             }
-
-            if (party != null) quest.OnMapEventEnded(mapEvent);
         });
     }
 
