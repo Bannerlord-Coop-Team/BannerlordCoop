@@ -885,8 +885,12 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
 
             playerParty.LeaderHero.Clan = defenderClan;
             playerParty.MobileParty.ActualClan = defenderClan;
-            siegeLeaderParty.LeaderHero.Clan = attackerClan;
-            siegeLeaderParty.MobileParty.ActualClan = attackerClan;
+            // CanPartyJoinSide checks the war stance of every besieger.
+            foreach (var besieger in settlement.SiegeEvent.BesiegerCamp.GetInvolvedPartiesForEventType())
+            {
+                besieger.LeaderHero.Clan = attackerClan;
+                besieger.MobileParty.ActualClan = attackerClan;
+            }
             SetupFief(settlement, town, playerParty);
             VillageHostileFactionStanceHelper.ApplyWarStance(
                 siegeLeaderParty.MapFaction,
