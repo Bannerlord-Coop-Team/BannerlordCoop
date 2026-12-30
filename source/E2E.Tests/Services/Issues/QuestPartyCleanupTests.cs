@@ -1,29 +1,30 @@
 ﻿using Autofac;
 using Common.Network.Messages;
-using Common.Util;
 using Coop.Api.Messaging;
-using GameInterface.Services.Issues.Framework.Finalization;
-using GameInterface.Services.MobileParties.Messages.Lifetime;
-using GameInterface.Services.Players;
-using HarmonyLib;
-using Extortion = TaleWorlds.CampaignSystem.Issues.ExtortionByDesertersIssueBehavior;
-using Revolt = TaleWorlds.CampaignSystem.Issues.LesserNobleRevoltIssueBehavior;
-using Smuggling = TaleWorlds.CampaignSystem.Issues.SmugglersIssueBehavior;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface;
 using GameInterface.Services.Issues.Framework.Dismissal;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MobileParties.Messages.Lifetime;
+using GameInterface.Services.Players;
+using HarmonyLib;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using Xunit.Abstractions;
+using Extortion = TaleWorlds.CampaignSystem.Issues.ExtortionByDesertersIssueBehavior;
 using Issue = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommonsIssueBehavior.LandlordNeedsAccessToVillageCommonsIssue;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommonsIssueBehavior.LandlordNeedsAccessToVillageCommonsIssueQuest;
+using Revolt = TaleWorlds.CampaignSystem.Issues.LesserNobleRevoltIssueBehavior;
+using Smuggling = TaleWorlds.CampaignSystem.Issues.SmugglersIssueBehavior;
 
 namespace E2E.Tests.Services.Issues;
 
@@ -38,17 +39,14 @@ public class QuestPartyCleanupTests : MapEventTestBase
     [InlineData(typeof(Revolt.LesserNobleRevoltIssueQuest))]
     public void DisconnectingTheOwnerLeavesAnotherPlayersBattleIntactUntilItEnds(Type questType)
     {
-        var scenario = new QuestScenario(TestEnvironment, (instance, giver) =>
+        var scenario = new QuestScenario(TestEnvironment, giver =>
         {
             if (questType == typeof(Extortion.ExtortionByDesertersIssueQuest))
                 return new Extortion.ExtortionByDesertersIssue(giver);
             if (questType == typeof(Smuggling.SmugglersIssueQuest))
                 return new Smuggling.SmugglersIssue(giver, default);
-            // Only the server has the culture names the constructor needs.
-            if (instance == Server) return new Revolt.LesserNobleRevoltIssue(giver);
-            var issue = ObjectHelper.SkipConstructor<Revolt.LesserNobleRevoltIssue>();
-            issue.IssueOwner = giver;
-            return issue;
+            giver.Culture._maleNameList = new MBList<TextObject> { new TextObject("Chaghan") };
+            return new Revolt.LesserNobleRevoltIssue(giver);
         });
         var battle = CreateServerMapEvent();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
@@ -62,20 +60,16 @@ public class QuestPartyCleanupTests : MapEventTestBase
             return mirror;
         });
 
-        using var releases = new MethodCallRecorder(Priority.Last, true,
-            AccessTools.Method(typeof(Extortion.ExtortionByDesertersIssueQuest), nameof(Extortion.ExtortionByDesertersIssueQuest.ReleaseDeserterParty)));
         MobileParty attacker = null!;
         MobileParty defender = null!;
         Server.Call(() =>
         {
             attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
             defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
-            var fight = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
-            var other = Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId);
-            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
             var giver = Server.GetRegisteredObject<Hero>(scenario.NotableId);
             giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
-            Assert.True(Server.Resolve<IIssueOwnershipRegistry>().TrySetOwner(scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
+            Assert.True(Server.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
+                scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
             attacker.SetPartyUsedByQuest(true);
             switch (quest)
             {
@@ -94,8 +88,16 @@ public class QuestPartyCleanupTests : MapEventTestBase
 
             Server.Resolve<IPlayerManager>().ClearPeer(scenario.ClientA.NetPeer);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(scenario.ClientA.NetPeer, default));
+        // The mirror has the battle parties but no journal entries or settlements for its title.
+        }, new[] { AccessTools.Method(typeof(IssueJournalCloser), nameof(IssueJournalCloser.CancelOwnerJournal)) });
 
-            Assert.Null(giver.Issue);
+        Server.PumpGameThread();
+        Server.Call(() =>
+        {
+            var fight = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var other = Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId);
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            Assert.Null(Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue);
             Assert.False(fight.IsFinalized);
             Assert.Same(fight, other.MapEvent);
             Assert.Same(fight, attacker.MapEvent);
@@ -103,7 +105,8 @@ public class QuestPartyCleanupTests : MapEventTestBase
             Assert.True(attacker.IsActive && defender.IsActive);
             Assert.Equal(5, attacker.MemberRoster.GetTroopCount(troop));
             Assert.Equal(7, defender.MemberRoster.GetTroopCount(troop));
-            Assert.Equal(0, releases.CountFor(Server));
+            Assert.True(attacker.IsCurrentlyUsedByAQuest);
+            Assert.True(fight.ContainsPlayerParty());
 
             fight.FinalizeEvent();
             Assert.True(fight.IsFinalized);
@@ -111,14 +114,13 @@ public class QuestPartyCleanupTests : MapEventTestBase
 
         Server.PumpGameThread();
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        var removed = quest is Extortion.ExtortionByDesertersIssueQuest ? defender : attacker;
-        Assert.Single(Server.InternalMessages.GetMessages<DestroyPartyApplied>(), message => message.DefeatedParty == removed);
-        Assert.False(removed.IsActive);
+        var removals = Server.InternalMessages.GetMessages<DestroyPartyApplied>();
+        Assert.Single(removals, message => message.DefeatedParty == attacker);
+        Assert.False(attacker.IsActive);
         if (quest is Extortion.ExtortionByDesertersIssueQuest)
         {
-            Assert.Equal(1, releases.CountFor(Server));
-            Assert.True(attacker.IsActive);
-            Assert.False(attacker.IsCurrentlyUsedByAQuest);
+            Assert.Single(removals, message => message.DefeatedParty == defender);
+            Assert.False(defender.IsActive);
         }
     }
 

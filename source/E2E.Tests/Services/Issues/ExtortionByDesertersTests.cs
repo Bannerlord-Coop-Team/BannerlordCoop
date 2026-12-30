@@ -1173,6 +1173,7 @@ public class ExtortionByDesertersTests : IDisposable
         {
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var notable));
             Assert.Null(notable.Issue);
+            Assert.True(deserters.IsActive);
             Assert.False(deserters.IsCurrentlyUsedByAQuest);
             Assert.Null(quest._defenderMobileParty);
         });
