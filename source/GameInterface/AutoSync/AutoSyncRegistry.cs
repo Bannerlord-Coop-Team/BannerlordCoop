@@ -125,16 +125,6 @@ public class AutoSyncRegistry : IAutoSyncRegistry
 
     bool IAutoSyncRegistry.AddTargetMethod(Type type, MethodInfo method) => AddTargetMethod(type, method);
 
-    /// <summary>Detour a synced field's writer before Harmony compiles any of its callers.</summary>
-    internal void AddInlinableWriter(Type type, MethodInfo writer)
-    {
-        if (writer == null) throw new ArgumentNullException(nameof(writer));
-
-        var writers = GetOrAddItem(type).InlinableWriters;
-        if (writers.Add(writer))
-            undoAdds?.Push(() => writers.Remove(writer));
-    }
-
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)
     {
         if (methodInfo == null) throw new ArgumentNullException(nameof(methodInfo));

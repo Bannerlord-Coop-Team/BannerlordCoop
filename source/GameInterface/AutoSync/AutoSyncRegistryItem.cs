@@ -9,7 +9,6 @@ public class AutoSyncRegistryItem
     public HashSet<Debuggable<FieldInfo>> Fields = new();
     public HashSet<Debuggable<PropertyInfo>> Properties = new();
 
-    public HashSet<MethodInfo> InlinableWriters = new();
     public List<MethodInfo> TargetMethods = new();
     public Dictionary<string, List<MethodInfo>> CategorizedTargetMethods = new();
 

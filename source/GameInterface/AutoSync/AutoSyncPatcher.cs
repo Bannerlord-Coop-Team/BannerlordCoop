@@ -18,9 +18,9 @@ namespace GameInterface.AutoSync;
 public interface IAutoSyncPatcher
 {
     /// <summary>
-    /// Detours synced property setters and small field writers before patched callers can inline them.
+    /// Detours every synced property setter, so that no method patched afterwards has one inlined into it.
     /// </summary>
-    void DetourSyncedWriters();
+    void DetourSetters();
 
     /// <summary>Builds the generated assembly once, patches it in and binds its handlers.</summary>
     void PatchAll();
@@ -80,7 +80,7 @@ public class AutoSyncPatcher : IAutoSyncPatcher
     }
 
     /// <inheritdoc/>
-    public void DetourSyncedWriters()
+    public void DetourSetters()
     {
         if (!AutoSyncConfiguration.Enabled) return;
 
@@ -88,11 +88,6 @@ public class AutoSyncPatcher : IAutoSyncPatcher
         {
             // Harmony only stops the JIT from inlining a method once it detours it, and a detour doesn't need a patch.
             harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
-        }
-
-        foreach (var writer in autoSyncRegistry.Registrations.Values.SelectMany(item => item.InlinableWriters))
-        {
-            harmony.Patch(writer);
         }
     }
 
