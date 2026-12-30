@@ -93,8 +93,6 @@ internal class ArmyDialogPatches
 
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
-
-        mainParty.Army = null;
         armyLeaver.Leave(mainParty);
 
         PlayerEncounter.Finish(true);
