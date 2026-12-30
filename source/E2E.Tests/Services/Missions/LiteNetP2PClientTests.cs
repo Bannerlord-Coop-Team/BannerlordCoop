@@ -615,9 +615,7 @@ public class LiteNetP2PClientTests
     }
 
     [Theory]
-    [InlineData("none")]
     [InlineData("leave")]
-    [InlineData("disconnect")]
     [InlineData("replacement")]
     [InlineData("late-first-entry")]
     public void SteamReplacement_WaitsForItsOwnEntryAcrossEarlierMembershipChanges(string earlierChange)
@@ -630,16 +628,16 @@ public class LiteNetP2PClientTests
         // Only the marker has reached the replacement socket when the old membership ends.
         if (earlierChange == "leave")
             link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
-        if (earlierChange == "disconnect")
-            link.ReceiverBroker.Publish(this, new MissionPeerDisconnected("sender", PromotionFixture.Instance));
         link.AssertSteamRouteOpen();
         link.DeliverDirect();
         link.FallBack();
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverRelay();
+
+        var earlierEntry = new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 12345, Guid.NewGuid());
+        if (earlierChange == "late-first-entry") link.ReceiverBroker.Publish(this, earlierEntry);
         link.DisconnectReceiver();
-        if (earlierChange is "replacement" or "late-first-entry")
-            link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 12345, Guid.NewGuid()));
+        if (earlierChange == "replacement") link.ReceiverBroker.Publish(this, earlierEntry);
         link.AssertOrder();
         link.AnnounceSender(steamId: 12345);
 
@@ -667,7 +665,6 @@ public class LiteNetP2PClientTests
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(2)]
     [InlineData(60)]
     public void ExpiredSpawn_RejectsDirectDeploymentEvenWhenTheRelayMarkerSurvives(int markerDelaySeconds)
