@@ -124,6 +124,8 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
     [InlineData(MapEvent.BattleTypes.FieldBattle)]
     [InlineData(MapEvent.BattleTypes.Siege)]
     [InlineData(MapEvent.BattleTypes.SiegeOutside)]
+    [InlineData(MapEvent.BattleTypes.SallyOut)]
+    [InlineData(MapEvent.BattleTypes.Raid)]
     public void GetOwnedReserves_PlayerThenCompanionsComeBeforeRegularTroops(MapEvent.BattleTypes battleType)
     {
         var (mapEventId, _) = SetupCoopBattle("attacker", "defender");

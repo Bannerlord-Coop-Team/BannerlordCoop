@@ -10,6 +10,7 @@ using System.Linq;
 using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Hideouts;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -411,15 +412,19 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var supplyOrders = party.Party?.Side == BattleSideEnum.Defender
                     ? defenderSupplyOrders
                     : null;
-                bool heroesFirst = TryGetPlayerCharacterId(party, out var playerCharacterId) &&
-                    !mapEvent.IsNavalMapEvent && (mapEvent.IsFieldBattle || mapEvent.IsSiegeAssault || mapEvent.IsSiegeOutside);
-                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, heroesFirst);
+                bool prioritizePlayer = TryGetPlayerCharacterId(party, out var playerCharacterId) && supplyOrders == null;
+                // Naval captains are assigned to ships. Hideouts and keeps use the chosen squad order.
+                HashSet<int> heroSeeds = null;
+                if (prioritizePlayer && !mapEvent.IsNavalMapEvent && !mapEvent.IsHideoutBattle && !mapEvent.IsSiegeKeepStage())
+                    heroSeeds = new HashSet<int>();
+
+                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, heroSeeds);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
                 // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
                 keepRoster.FilterReserve(mapEvent, party, entries);
-                if (supplyOrders == null && playerCharacterId != null)
-                    PlacePlayerHeroFirstInReserve(playerCharacterId, entries);
+                if (prioritizePlayer)
+                    PlaceHeroesFirstInReserve(entries, playerCharacterId, heroSeeds);
                 RestoreHealth(mapEventId, party.Party, entries);
                 ledger.SetReserve(mapEventId, partyId, entries);
                 builtParties.Add(partyId);
@@ -458,10 +463,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
         ref int nextSupplyOrder,
-        bool heroesFirst)
+        HashSet<int> heroSeeds)
     {
         var entries = new List<TroopReserveEntry>();
-        int heroCount = 0;
 
         if (party._roster == null)
             party.Update();
@@ -507,16 +511,13 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 supplyOrders[element.Descriptor.UniqueSeed] = supplyOrder;
             }
 
-            var entry = new TroopReserveEntry(
+            entries.Add(new TroopReserveEntry(
                 element.Descriptor.UniqueSeed,
                 characterId,
                 (int)character.GetFormationClass(),
-                supplyOrder);
-            // Only heroes in the first wave can be picked as captains during deployment.
-            if (heroesFirst && character.IsHero)
-                entries.Insert(heroCount++, entry);
-            else
-                entries.Add(entry);
+                supplyOrder));
+            if (heroSeeds != null && character.IsHero)
+                heroSeeds.Add(element.Descriptor.UniqueSeed);
         }
 
         if (supplyOrders != null)
@@ -648,14 +649,24 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         return false;
     }
 
-    private static void PlacePlayerHeroFirstInReserve(string characterId, List<TroopReserveEntry> entries)
+    // Only heroes in the first wave can be picked as captains during deployment.
+    internal static void PlaceHeroesFirstInReserve(List<TroopReserveEntry> entries, string playerCharacterId,
+        HashSet<int> heroSeeds)
     {
-        int heroIndex = entries.FindIndex(entry => entry.CharacterId == characterId);
-        if (heroIndex <= 0) return;
+        int heroCount = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            bool isPlayer = entry.CharacterId == playerCharacterId;
+            if (!isPlayer && heroSeeds?.Contains(entry.Seed) != true) continue;
 
-        var hero = entries[heroIndex];
-        entries.RemoveAt(heroIndex);
-        entries.Insert(0, hero);
+            int position = isPlayer ? 0 : heroCount;
+            heroCount++;
+            if (position == i) continue;
+
+            entries.RemoveAt(i);
+            entries.Insert(position, entry);
+        }
     }
 
     /// <summary>
