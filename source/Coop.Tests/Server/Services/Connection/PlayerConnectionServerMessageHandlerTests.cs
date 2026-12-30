@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Connection.Handlers;

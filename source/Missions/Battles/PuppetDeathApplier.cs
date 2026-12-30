@@ -1,11 +1,12 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.MapEvents;
 using Missions.Agents;
 using Missions.Messages;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.Core;
@@ -24,6 +25,15 @@ public interface IPuppetDeathApplier : IDisposable
     /// [Game thread] Retry deaths awaiting puppet registration or acceptance by the native agent.
     /// </summary>
     void DrainPendingDeaths();
+
+    /// <summary>
+    /// [Game thread] Report whether an unregistered agent is already dead, completing its pending death if there is one.
+    /// </summary>
+    /// <returns>True when the agent's death was pending and is now completed, or was already applied, so its spawn record must be dropped.</returns>
+    bool TryConsumeUnregisteredDeath(Guid agentId);
+
+    /// <summary>[Game thread] Whether a death has arrived, even if its spawn is still buffered.</summary>
+    bool HasDeath(Guid agentId);
 }
 
 /// <inheritdoc cref="IPuppetDeathApplier"/>
@@ -62,14 +72,17 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private void Handle_NetworkBattleAgentDied(MessagePayload<NetworkBattleAgentDied> payload)
     {
-        Logger.Information(
-            "[BattleDeath] Received death broadcast: agentId={AgentId} wounded={Wounded} " +
-            "affectorAgentId={AffectorAgentId} damage={Damage} deathAction={DeathAction}",
-            payload.What.AgentId,
-            payload.What.Wounded,
-            payload.What.AffectorAgentId,
-            payload.What.InflictedDamage,
-            payload.What.DeathAction);
+        if (Logger.IsEnabled(LogEventLevel.Debug))
+        {
+            Logger.Debug(
+                "[BattleDeath] Received death broadcast: agentId={AgentId} wounded={Wounded} " +
+                "affectorAgentId={AffectorAgentId} damage={Damage} hasKillFeedContext={HasKillFeedContext}",
+                payload.What.AgentId,
+                payload.What.Wounded,
+                payload.What.AffectorAgentId,
+                payload.What.InflictedDamage,
+                payload.What.HasKillFeedContext);
+        }
 
         GameThread.RunSafe(() =>
         {
@@ -100,6 +113,18 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             if (TryApplyDeath(death))
                 pendingDeaths.Remove(death.AgentId);
         }
+    }
+
+    public bool HasDeath(Guid agentId) => pendingDeaths.ContainsKey(agentId) || completedDeaths.Contains(agentId);
+
+    public bool TryConsumeUnregisteredDeath(Guid agentId)
+    {
+        if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+        if (completedDeaths.Contains(agentId)) return true;
+        if (!pendingDeaths.Remove(agentId)) return false;
+
+        CompleteDeath(agentId);
+        return true;
     }
 
     private bool TryApplyDeath(NetworkBattleAgentDied death)
@@ -158,8 +183,9 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             }
 
             var blow = CreateReplicatedBlow(death, affectorAgent?.Index ?? -1);
-            var killingBlow = death.DeathAction >= 0
-                ? CreateReplicatedKillingBlow(blow, death.DeathAction)
+            // The kill-feed blow keeps the original damage and carries no animation. The replay below drives death.
+            var killingBlow = death.HasKillFeedContext
+                ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0)
                 : default;
             // HandleBlow ignores zero-damage blows even when an active agent already has zero health.
             blow.InflictedDamage = Math.Max(1, Math.Max(blow.InflictedDamage, (int)Math.Ceiling(agent.Health)));
@@ -214,42 +240,48 @@ public class PuppetDeathApplier : IPuppetDeathApplier
         }
         else if (appliedDeath)
         {
-            Logger.Information(
-                "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
-                "agentIndex={AgentIndex} wounded={Wounded} affectorAgentId={AffectorAgentId} " +
-                "damage={Damage} deathAction={DeathAction} healthBefore={HealthBefore:0.0} " +
-                "healthAfter={HealthAfter:0.0} activeBefore={ActiveBefore} activeAfter={ActiveAfter} " +
-                "mortalityBefore={MortalityBefore} mortalityAfter={MortalityAfter} " +
-                "disableDying={DisableDying} missionMode={MissionMode} deregistered={Deregistered}",
-                death.AgentId,
-                info.CurrentAuthority,
-                agentIndex,
-                death.Wounded,
-                death.AffectorAgentId,
-                appliedDamage,
-                death.DeathAction,
-                healthBefore,
-                healthAfter,
-                activeBefore,
-                activeAfter,
-                mortalityBefore,
-                mortalityAfter,
-                disableDying,
-                missionMode,
-                deregistered);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+            {
+                Logger.Debug(
+                    "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
+                    "agentIndex={AgentIndex} wounded={Wounded} affectorAgentId={AffectorAgentId} " +
+                    "damage={Damage} hasKillFeedContext={HasKillFeedContext} healthBefore={HealthBefore:0.0} " +
+                    "healthAfter={HealthAfter:0.0} activeBefore={ActiveBefore} activeAfter={ActiveAfter} " +
+                    "mortalityBefore={MortalityBefore} mortalityAfter={MortalityAfter} " +
+                    "disableDying={DisableDying} missionMode={MissionMode} deregistered={Deregistered}",
+                    death.AgentId,
+                    info.CurrentAuthority,
+                    agentIndex,
+                    death.Wounded,
+                    death.AffectorAgentId,
+                    appliedDamage,
+                    death.HasKillFeedContext,
+                    healthBefore,
+                    healthAfter,
+                    activeBefore,
+                    activeAfter,
+                    mortalityBefore,
+                    mortalityAfter,
+                    disableDying,
+                    missionMode,
+                    deregistered);
+            }
         }
         else
         {
-            Logger.Information(
-                "[BattleDeath] Puppet was already nonliving when its death arrived: agentId={AgentId} " +
-                "authority={Authority} agentIndex={AgentIndex} health={Health:0.0} active={Active} " +
-                "deregistered={Deregistered}",
-                death.AgentId,
-                info.CurrentAuthority,
-                agentIndex,
-                healthBefore,
-                activeBefore,
-                deregistered);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+            {
+                Logger.Debug(
+                    "[BattleDeath] Puppet was already nonliving when its death arrived: agentId={AgentId} " +
+                    "authority={Authority} agentIndex={AgentIndex} health={Health:0.0} active={Active} " +
+                    "deregistered={Deregistered}",
+                    death.AgentId,
+                    info.CurrentAuthority,
+                    agentIndex,
+                    healthBefore,
+                    activeBefore,
+                    deregistered);
+            }
         }
 
         if (!deregistered)
@@ -260,13 +292,19 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 death.AgentId,
                 info.CurrentAuthority);
         }
-        casualties.Forget(death.AgentId);
-        completedDeaths.Add(death.AgentId);
+        CompleteDeath(death.AgentId);
         return true;
+    }
+
+    private void CompleteDeath(Guid agentId)
+    {
+        casualties.RecordRemoval(agentId);
+        completedDeaths.Add(agentId);
     }
 
     private static void LogMountState(string phase, Agent rider, Agent mount)
     {
+        if (!Logger.IsEnabled(LogEventLevel.Debug)) return;
         if (mount == null) return;
 
         CommonAIComponent commonAi = mount.CommonAIComponent;
@@ -275,7 +313,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             ? Mission.Current.FindAgentWithIndex(reservedRiderIndex)
             : null;
 
-        Logger.Information(
+        Logger.Debug(
             "[DeathDiag] Mounted puppet death {Phase}: riderIndex={RiderIndex}, mountIndex={MountIndex}, " +
             "mountRiderIndex={MountRiderIndex}, mountActive={MountActive}, hasCommonAi={HasCommonAi}, " +
             "reservedRiderIndex={ReservedRiderIndex}, reservedRiderPresent={ReservedRiderPresent}, " +
@@ -301,10 +339,5 @@ public class PuppetDeathApplier : IPuppetDeathApplier
         // Death broadcasts carry no weapon. Slot zero makes vanilla dereference a mount's missing equipment.
         blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
         return blow;
-    }
-
-    private static KillingBlow CreateReplicatedKillingBlow(Blow blow, int deathAction)
-    {
-        return new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction, 0);
     }
 }

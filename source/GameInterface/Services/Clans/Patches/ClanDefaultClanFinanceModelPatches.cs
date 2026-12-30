@@ -91,13 +91,16 @@ internal class DefaultClanFinanceModelPatches
 
     [HarmonyPatch(nameof(DefaultClanFinanceModel.CalculateClanGoldChange))]
     [HarmonyPrefix]
-    public static bool CalculateClanGoldChangePrefix(Clan clan)
+    public static bool CalculateClanGoldChangePrefix(Clan clan, bool includeDescriptions, ref ExplainedNumber __result)
     {
         if (clan.Leader?.Clan != clan) return false;
 
         if (!ContainerProvider.TryResolve<IClanFinance>(out var finance)) return true;
 
-        return finance.CanChangeGold(clan.Leader);
+        if (finance.CanChangeGold(clan.Leader)) return true;
+
+        __result = finance.CalculateStoppedGoldChange(clan.Leader, includeDescriptions);
+        return false;
     }
 
     [HarmonyPatch(nameof(DefaultClanFinanceModel.AddIncomeFromParty))]

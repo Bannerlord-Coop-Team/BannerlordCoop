@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 
@@ -15,6 +16,26 @@ public static class LiveTestProtocol
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = false,
     };
+
+    public static string ReadArgument(string[] arguments, string name)
+    {
+        int index = Array.FindIndex(arguments, argument =>
+            argument.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        return index >= 0 && index + 1 < arguments.Length
+            ? arguments[index + 1]
+            : null;
+    }
+
+    public static string GetRunToken(string[] arguments)
+    {
+        var token = ReadArgument(arguments, "/cooptestrun");
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 64) return null;
+
+        if (!token.All(character => char.IsLetterOrDigit(character) || character == '-' || character == '_')) return null;
+
+        return token;
+    }
 
     public static string GetPipeName(int processId)
     {

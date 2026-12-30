@@ -135,11 +135,53 @@ public class SmugglersTests : IDisposable
     }
 
     [Fact]
-    public void Persuasion_IsRunOnTheServerForTheOwner()
+    public void PersuasionFinalizesOnTheServerOnceAndReplaysOnTheOwner()
     {
-        ClientA.Call(() => QuestOf(ClientA).SucceedQuest(null));
+        succeedQuest.Dispose();
+        using var vanillaSuccess = new MethodCallRecorder(Priority.Last, runOriginal: true, AccessTools.Method(typeof(Quest), nameof(Quest.SucceedQuest)));
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        Quest serverQuest = null!;
+        Quest ownerQuest = null!;
 
-        Assert.Equal(1, succeedQuest.CountFor(Server));
+        foreach (var instance in new[] { Server, ClientA })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+                Assert.True(instance.ObjectManager.TryGetObject<Town>(townId, out var town));
+                var issue = IssueOf(instance);
+                using (new AllowedThread())
+                {
+                    settlement.SetSettlementComponent(town);
+                    issue.IssueOwner.StayingInSettlement = settlement;
+                    var quest = new Quest("smugglers_completion", issue.IssueOwner, settlement, settlement, 1f, CampaignTime.Never, RewardGold);
+                    issue.IssueQuest = quest;
+                    if (instance == ClientA)
+                    {
+                        quest.StartQuest();
+                        ownerQuest = quest;
+                    }
+                    else
+                    {
+                        serverQuest = quest;
+                    }
+                }
+            });
+        }
+
+        ClientA.Call(() => ownerQuest.SucceedQuest(null));
+
+        var request = Assert.Single(ClientA.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestSuccess, finalized.Outcome);
+        Server.Call(() => Assert.True(serverQuest.IsFinalized));
+        ClientA.Call(() => Assert.True(ownerQuest.IsFinalized));
+
+        Server.SimulateMessage(ClientA.NetPeer, request);
+
+        Assert.Single(vanillaSuccess.CallsFor(Server));
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
@@ -24,6 +24,7 @@ namespace E2E.Tests.Services.Missions;
 public class HitWeaponHeroOnlyTests : MissionTestEnvironment
 {
     private const int ScoreHitXp = 40;
+    private const float HitDamage = 30f;
 
     private const string HeroCharacter = "hit_weapon_hero";
     private const string TroopCharacter = "hit_weapon_troop";
@@ -117,27 +118,7 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
     [InlineData(false)]
     public void HitReward_OnServer_PassesTheReceivedWeaponToSkillLeveling(bool attackerIsHero)
     {
-        var battle = SetupBattle();
-        var reporter = Clients.First();
-        var skills = new Mock<ISkillLevelingManager>();
-        ISkillLevelingManager original = null!;
-
-        Server.Call(() =>
-        {
-            original = Campaign.Current.SkillLevelingManager;
-            Campaign.Current.SkillLevelingManager = skills.Object;
-        });
-
-        try
-        {
-            reporter.Call(() => PublishHitReward(reporter, battle, attackerIsHero, WeaponClass.Dagger));
-        }
-        finally
-        {
-            Server.Call(() => Campaign.Current.SkillLevelingManager = original);
-        }
-
-        var call = Assert.Single(skills.Invocations, invocation => invocation.Method.Name == nameof(ISkillLevelingManager.OnCombatHit));
+        var call = SendHitReward(SetupBattle(), attackerIsHero);
         var affector = (CharacterObject)call.Arguments[0];
         var weapon = (WeaponComponentData?)call.Arguments[6];
 
@@ -147,6 +128,19 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
             Assert.Equal(WeaponClass.Dagger, Assert.IsAssignableFrom<WeaponComponentData>(weapon).WeaponClass);
         else
             Assert.Null(weapon);
+    }
+
+    [Fact]
+    public void HitReward_WithoutMapEvent_StillReachesSkillLevelingForAHeroAttacker()
+    {
+        SetupBattle();
+
+        var call = SendHitReward(battle: null, attackerIsHero: true);
+        var affector = (CharacterObject)call.Arguments[0];
+        var damageAmount = (float)call.Arguments[12];
+
+        Server.Call(() => Assert.Same(Server.GetRegisteredObject<CharacterObject>(HeroCharacter), affector));
+        Assert.Equal(HitDamage, damageAmount);
     }
 
     [Fact]
@@ -273,10 +267,41 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
             captain: null));
     }
 
-    private void PublishHitReward(EnvironmentInstance client, Battle battle, bool attackerIsHero, WeaponClass weaponClass)
+    /// <summary>Sends one hit reward from a client and returns the server's only skill leveling call for it.</summary>
+    private IInvocation SendHitReward(Battle? battle, bool attackerIsHero)
     {
-        Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
-        var party = client.GetRegisteredObject<MobileParty>(battle.MobilePartyId);
+        var reporter = Clients.First();
+        var skills = new Mock<ISkillLevelingManager>();
+        ISkillLevelingManager original = null!;
+
+        Server.Call(() =>
+        {
+            original = Campaign.Current.SkillLevelingManager;
+            Campaign.Current.SkillLevelingManager = skills.Object;
+        });
+
+        try
+        {
+            reporter.Call(() => PublishHitReward(reporter, battle, attackerIsHero, WeaponClass.Dagger));
+        }
+        finally
+        {
+            Server.Call(() => Campaign.Current.SkillLevelingManager = original);
+        }
+
+        return Assert.Single(skills.Invocations, invocation => invocation.Method.Name == nameof(ISkillLevelingManager.OnCombatHit));
+    }
+
+    /// <summary>A null battle publishes the hit the way a fight inside a settlement does.</summary>
+    private void PublishHitReward(EnvironmentInstance client, Battle? battle, bool attackerIsHero, WeaponClass weaponClass)
+    {
+        MapEvent? mapEvent = null;
+        PartyBase? party = null;
+        if (battle != null)
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out mapEvent));
+            party = client.GetRegisteredObject<MobileParty>(battle.MobilePartyId).Party;
+        }
 
         client.Resolve<IMessageBroker>().Publish(this, new BattleHitReward(
             mapEvent,
@@ -293,8 +318,8 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
             new WeaponComponentData(null, weaponClass, default),
             AgentAttackType.Standard,
             hitpointRatio: 0.5f,
-            damageAmount: 30f,
-            party.Party,
+            damageAmount: HitDamage,
+            party,
             isSneakAttack: false,
             affectedAgentHealth: 0f,
             isAffectorUnderCommand: false));

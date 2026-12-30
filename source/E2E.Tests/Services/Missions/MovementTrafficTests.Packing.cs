@@ -6,6 +6,7 @@ using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using ProtoBuf.Meta;
+using System.Reflection;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -33,7 +34,7 @@ public partial class MovementTrafficTests
             byte[] wire = sender.Serialize(movement);
 
             var restored = Assert.IsType<MovementPacket>(RestorePackedMovement(serializer, receiver, wire));
-            Assert.Equal(serializer.Serialize(movement), serializer.Serialize(restored));
+            Assert.Equal(serializer.Serialize(Quantized(movement)), serializer.Serialize(restored));
         });
     }
 
@@ -56,7 +57,7 @@ public partial class MovementTrafficTests
 
             byte[] wire = compressor.Serialize(movement);
             var restored = Assert.IsType<MovementPacket>(RestorePackedMovement(serializer, compressor, wire));
-            Assert.Equal(serializer.Serialize(movement), serializer.Serialize(restored));
+            Assert.Equal(serializer.Serialize(Quantized(movement)), serializer.Serialize(restored));
         });
     }
 
@@ -74,11 +75,11 @@ public partial class MovementTrafficTests
             var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             MountMovementPacket packet = CreatePackedMountPacket(mock, count: 18, scoped);
             Assert.Contains(packet.Mounts, mount => mount.MountAction0TurnDirection == AgentMountData.TurnLeft);
-            byte[] original = serializer.Serialize(packet);
+            byte[] expected = serializer.Serialize(Quantized(packet));
             byte[] wire = compressor.Serialize(packet);
 
             var restored = Assert.IsType<MountMovementPacket>(RestorePackedMovement(serializer, compressor, wire));
-            Assert.Equal(original, serializer.Serialize(restored));
+            Assert.Equal(expected, serializer.Serialize(restored));
         });
     }
 
@@ -273,6 +274,46 @@ public partial class MovementTrafficTests
         Assert.True(compressor.TryRestore(envelope, out IPacket restored));
         return restored;
     }
+
+    // The packed path stores motion on the codec's grid, so compare against the original snapped to it.
+    private static MovementPacket Quantized(MovementPacket packet) =>
+        packet.WithRestoredSnapshots(packet.Agents.Select(SnapRider).ToArray());
+
+    private static MountMovementPacket Quantized(MountMovementPacket packet) =>
+        packet.WithRestoredSnapshots(packet.Mounts.Select(SnapMount).ToArray());
+
+    private static AgentData SnapRider(AgentData rider)
+    {
+        // Boxing gives reflection's SetValue one struct copy to change, which is unboxed below.
+        object boxed = rider;
+        Set(boxed, nameof(AgentData.Motion), RoundTripMotion(rider.Motion));
+        if (rider.MountData != null)
+            Set(boxed, nameof(AgentData.MountData), SnapMount(rider.MountData));
+        return (AgentData)boxed;
+    }
+
+    private static AgentMountData SnapMount(AgentMountData mount)
+    {
+        // Snapping a clone keeps the caller's packet unsnapped.
+        var copy = (AgentMountData)typeof(object)
+            .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(mount, null)!;
+        Set(copy, nameof(AgentMountData.Motion), RoundTripMotion(mount.Motion));
+        return copy;
+    }
+
+    // Snaps one motion block by sending it through a one-row column.
+    private static MotionSnapshot RoundTripMotion(MotionSnapshot motion)
+    {
+        var columns = new MovementSnapshotColumns(new byte[MotionSnapshot.Bytes], 1);
+        motion.Write(ref columns);
+        columns.BeginSnapshot(0);
+        return MotionSnapshot.Read(ref columns);
+    }
+
+    private static void Set(object target, string property, object value) =>
+        target.GetType().GetProperty(property, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(target, value);
 
     private static void PopulatePackedMovementState(MirrorAgent mirror, int seed)
     {

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -964,7 +964,7 @@ internal class BattleSimulationRunHandler : IHandler
             party.MapEvent != mapEvent)
             return;
 
-        if (party.Party.MapEventSide?.LeaderParty == party.Party)
+        if (party.Party.LeadsItsMapEventSide())
             messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         else
             messageBroker.Publish(requester, new PlayerLeaveBattleAttempted(party.Party));

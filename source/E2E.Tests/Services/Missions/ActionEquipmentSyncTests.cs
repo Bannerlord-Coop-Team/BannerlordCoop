@@ -1,14 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using Common;
 using HarmonyLib;
-using Common.Messaging;
-using Common.Util;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
-using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
@@ -23,9 +19,10 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
-public partial class ActionEquipmentSyncTests : MissionTestEnvironment
+/// <summary>Checks equipment snapshots, action ordering and authority changes.</summary>
+public class ActionEquipmentSyncTests : AgentActionTestBase
 {
-    public ActionEquipmentSyncTests(ITestOutputHelper output) : base(output, 3) { }
+    public ActionEquipmentSyncTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
     public void PreviouslyPatchedEquipmentApply_UsesCurrentMissionWieldBoundary()
@@ -76,12 +73,47 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
 
             AgentActionData data = Assert.Single(Assert.Single(
                 context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(1001, data.Action0Index);
+            Assert.Equal(1001, data.GetActionSnapshot(0)?.Index);
             Assert.Equal((int)EquipmentIndex.Weapon1, data.Equipment.Value.MainHandIndex);
             Assert.Equal("new_weapon", data.Equipment.Value.MainHandItemId);
-            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+        });
+    }
+
+    [Fact]
+    public void OrderGesture_DoesNotSendAnActionUpdateOrRideAlongWithAWeaponChange()
+    {
+        RunScenario(context =>
+        {
+            Agent owner = context.Spawn("peer", out var mirror, out _);
+            mirror.Controller = AgentControllerType.Player;
+            context.Mission.MainAgent = owner;
+            mirror.Equipment[EquipmentIndex.Weapon0] = Weapon("sword");
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            context.Network.NetworkSentPackets.Packets.Clear();
+
+            mirror.Action1Index = ActionIndexCache.act_command_unarmed.Index;
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+
+            mirror.PrimaryWieldedItemIndex = EquipmentIndex.Weapon0;
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            var packet = Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+            var serializer = context.Instance.Resolve<ICommonSerializer>();
+            var roundTrip = Assert.IsType<AgentActionPacket>(
+                serializer.Deserialize<IPacket>(serializer.Serialize(packet)));
+            var data = Assert.Single(roundTrip.Actions);
+            Assert.Equal((int)EquipmentIndex.Weapon0, data.Equipment.Value.MainHandIndex);
+            Assert.False(data.UsesNativeGuardPose);
+            Assert.True(data.HasActionSnapshot(0));
+            Assert.Null(data.GetActionSnapshot(1));
+
+            // This snapshot can arrive while the puppet is preparing the gesture.
+            Agent puppet = context.Spawn("remote", out var puppetMirror, out _);
+            puppetMirror.Action1Index = 1003;
+            data.ApplyActionChannels(puppet, new MockAgentVisualActionAccessor());
+            Assert.Equal(1003, puppetMirror.Action1Index);
         });
     }
 
@@ -131,7 +163,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void Receive_AppliesWeaponBeforeAttackAndIgnoresLegacyEquipmentAfterward()
+    public void Receive_AppliesWeaponBeforeAttack()
     {
         RunScenario(context =>
         {
@@ -149,13 +181,6 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal(1001, puppetMirror.Action0Index);
             Assert.True(puppetMirror.ActionAndGuardCallOrder.IndexOf("wield")
                 < puppetMirror.ActionAndGuardCallOrder.IndexOf("set-action"));
-            context.Instance.Resolve<IAgentEquipmentApplier>().HandlePacket(null,
-                new AgentEquipmentPacket(new[] { id }, new[]
-                {
-                    new AgentEquipmentData(EquipmentIndex.None, EquipmentIndex.None, 0)
-                }));
-            Drain();
-            Assert.Equal(EquipmentIndex.Weapon1, puppet.GetPrimaryWieldedItemIndex());
         });
     }
 
@@ -213,6 +238,38 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             context.Component.AgentActionHandler.ApplyRemoteGuardStates();
             Assert.Equal(1002, puppetMirror.Action0Index);
             Assert.Equal(EquipmentIndex.None, puppetMirror.PrimaryWieldedItemIndex);
+        });
+    }
+
+    [Fact]
+    public void StandWhileEquipmentIsPending_CancelsDeferredCrouch()
+    {
+        RunScenario(context =>
+        {
+            Agent owner = context.Spawn("owner", out MirrorAgent ownerMirror, out _);
+            Agent puppet = context.Spawn("owner", out MirrorAgent puppetMirror, out Guid id);
+            context.Mission.SpawnMount(puppet);
+
+            ownerMirror.CrouchMode = true;
+            context.Receive(Packet(owner, id, 1));
+            context.Component.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+            Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
+
+            ownerMirror.CrouchMode = false;
+            ownerMirror.Equipment[EquipmentIndex.Weapon1] = Weapon("picked_up_sword");
+            ownerMirror.PrimaryWieldedItemIndex = EquipmentIndex.Weapon1;
+            context.Receive(Packet(owner, id, 2));
+
+            puppet.MountAgent = null;
+            context.Component.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+            Assert.False(puppetMirror.ScriptedFlags.HasFlag(Agent.AIScriptedFrameFlags.Crouch));
+            context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+            Assert.Equal(EquipmentIndex.None, puppetMirror.PrimaryWieldedItemIndex);
+            Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
+
+            puppetMirror.Equipment[EquipmentIndex.Weapon1] = ownerMirror.Equipment[EquipmentIndex.Weapon1];
+            context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+            Assert.Equal(EquipmentIndex.Weapon1, puppetMirror.PrimaryWieldedItemIndex);
         });
     }
 
@@ -383,7 +440,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void CatchUpUnarmedAgent_SendsBaselineForLaterReferences()
+    public void CatchUpUnarmedAgent_SendsHeldCrouchAndEquipmentBaseline()
     {
         RunScenario(context =>
         {
@@ -392,11 +449,13 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             mirror.Action0CodeType = Agent.ActionCodeType.ReleaseMelee;
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             context.Network.NetworkSentPackets.Packets.Clear();
+            mirror.CrouchMode = true;
             context.Component.AgentActionHandler.CatchUpJoiner("joiner");
             Drain();
             AgentActionData baseline = Assert.Single(Assert.IsType<AgentActionPacket>(
                 Assert.Single(context.Network.DirectPacketSends).Packet).Actions);
             Assert.NotNull(baseline.Equipment);
+            Assert.True(baseline.CrouchMode);
             context.Network.NetworkSentPackets.Packets.Clear();
             mirror.Action0Index = 1002;
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
@@ -423,15 +482,6 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal(1L, roundTrip.Actions[0].EquipmentRevision);
             Assert.Equal(3, wire.Length - serializer.Serialize(legacy).Length);
         });
-    }
-
-    private static AgentActionPacket RevisionPacket(Agent owner, Guid id, long sequence,
-        long revision, bool includeEquipment, string controller = "owner", int epoch = 0, long authorityRevision = 0)
-    {
-        var data = new AgentActionData(owner);
-        return new AgentActionPacket(controller, new[] { id },
-            new[] { data.WithEquipment(revision, includeEquipment ? data.Equipment : null, authorityRevision) },
-            new[] { sequence }, epoch);
     }
 
     // Pairwise subset; every flag still runs both ways.
@@ -670,69 +720,26 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
         });
     }
 
-    private static MissionWeapon Weapon(string itemId, int usages = 1)
+    [Fact]
+    public void RemovedOrClearedAgent_DropsItsLocalActionState()
     {
-        using var allowed = new AllowedThread();
-        var item = new ItemObject { StringId = itemId };
-        Assert.Equal(itemId, item.StringId);
-        var weapon = new MissionWeapon(item, null, null);
-        var weapons = new List<WeaponComponentData>();
-        for (int i = 0; i < usages; i++)
-            weapons.Add(new WeaponComponentData(null, WeaponClass.OneHandedSword, default));
-        object boxed = weapon;
-        typeof(MissionWeapon).GetField("_weapons", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
-            .SetValue(boxed, weapons);
-        return (MissionWeapon)boxed;
-    }
-
-    private static AgentActionPacket Packet(Agent owner, Guid id, long sequence)
-    {
-        return new AgentActionPacket("owner", new[] { id },
-            new[] { new AgentActionData(owner).WithEquipment(sequence, new AgentEquipmentData(owner)) }, new[] { sequence });
-    }
-
-    private static void Drain() => GameThread.Run(() => { }, blocking: true);
-
-    private void RunScenario(Action<Context> scenario)
-    {
-        using var fixture = new MissionEngineFixture();
-        EnvironmentInstance instance = Clients.First();
-        SetControllerId(instance, "peer");
-        instance.Call(() => scenario(new Context(fixture, instance)));
-    }
-
-    private sealed class Context
-    {
-        public EnvironmentInstance Instance { get; }
-        public MockMission Mission { get; }
-        public ICoopMissionComponent Component { get; }
-        public INetworkAgentRegistry Registry { get; }
-        public MockBattleNetwork Network { get; }
-
-        public Context(MissionEngineFixture fixture, EnvironmentInstance instance, ICoopMissionComponent component = null)
+        RunScenario(context =>
         {
-            Instance = instance;
-            Mission = fixture.CreateMission(instance);
-            Component = component ?? instance.Resolve<ICoopMissionComponent>();
-            Registry = Component.AgentRegistry;
-            Network = instance.Resolve<MockBattleNetwork>();
-        }
+            var handler = Assert.IsType<AgentActionHandler>(context.Component.AgentActionHandler);
+            context.Spawn("peer", out _, out Guid removedId);
+            context.Spawn("peer", out _, out Guid clearedId);
+            handler.PollActionsAfterNativeTick();
+            Assert.True(handler.HasLocalActionState(removedId));
 
-        public Agent Spawn(string owner, out MirrorAgent mirror, out Guid id)
-        {
-            Agent agent = Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
-                .Controller(owner == "peer" ? AgentControllerType.AI : AgentControllerType.None));
-            Assert.True(AgentMirror.TryGet(agent, out mirror));
-            id = Guid.NewGuid();
-            Assert.True(Registry.TryRegisterAgent(owner, id, agent));
-            return agent;
-        }
-
-        public void Receive(AgentActionPacket packet)
-        {
-            Component.AgentActionHandler.HandlePacket(null, packet);
+            Assert.True(context.Registry.RemoveAgent(removedId));
             Drain();
-            Component.AgentActionHandler.ApplyRemoteGuardStates();
-        }
+            Assert.False(handler.HasLocalActionState(removedId));
+            Assert.True(handler.HasLocalActionState(clearedId));
+
+            // Clear raises only AgentsCleared, never a per-agent AgentRemoved.
+            context.Registry.Clear();
+            Drain();
+            Assert.False(handler.HasLocalActionState(clearedId));
+        });
     }
 }

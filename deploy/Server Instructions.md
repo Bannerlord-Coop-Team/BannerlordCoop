@@ -34,12 +34,9 @@ Get-ChildItem "C:\Path\To\Your\Folder" -Recurse | Unblock-File
 
 ### 2. Turn Off or Match the Optional Official Modules
 
-Co-op refuses anyone who has any of these modules turned on. If they are installed, the host and every player need to turn them off in the launcher’s mod list before hosting or joining:
+Co-op refuses anyone who has **Fast Mode** (FastMode) turned on. If it is installed, the host and every player need to turn it off in the launcher’s mod list before hosting or joining. Join errors use the name in parentheses.
 
-- **Birth and Aging Options** (BirthAndDeath)
-- **Fast Mode** (FastMode)
-
-Join errors use the name in parentheses.
+**Birth and Aging Options** (BirthAndDeath) can be on or off for the host and each player. The server’s `birthAndDeath` setting in its mod config decides whether births, aging and natural deaths happen.
 
 War Sails (NavalDLC) works when the host and every player all have it on, or all have it off.
 

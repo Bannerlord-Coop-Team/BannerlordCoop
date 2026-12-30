@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Utils.Commands;

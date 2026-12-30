@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsGrain.Patches;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.Settlements;

@@ -259,6 +259,7 @@ public class ArtOfTradeTests : IDisposable
         Accept();
         Commission();
         var quest = QuestOf(Owner);
+        scenario.ExpireQuest(Owner);
         WithPlayer(Owner, () => quest.CompleteQuestWithTimeOut());
         AssertFinished(IssueOutcome.QuestTimeOut);
         Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith(TimedOutLog) == true);

@@ -1,8 +1,8 @@
 ﻿using Common.Logging;
+using Coop.Naval.PartyVisuals.Interfaces;
+using GameInterface;
 using HarmonyLib;
-using NavalDLC.View.Map.Managers;
 using NavalDLC.View.Map.Visuals;
-using SandBox.View;
 using Serilog;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -24,7 +24,8 @@ internal class NavalRaftExitVisualPatches
     private static void IsInRaftStateSetterPostfix(MobileParty __instance)
     {
         if (__instance.IsInRaftState) return;
-        if (!TryGetNavalVisual(__instance, out var visual)) return;
+        if (!ContainerProvider.TryResolve<INavalMobilePartyVisualInterface>(out var navalMobilePartyVisualInterface)) return;
+        if (!navalMobilePartyVisualInterface.TryGetNavalVisual(__instance, out var visual)) return;
         if (!ShouldDropRaftVisual(__instance, visual)) return;
 
         // ResetPartyIcon plus a dirty mark, so the next refresh runs AddShipVisual (or nothing while the fleet is gone)
@@ -36,18 +37,5 @@ internal class NavalRaftExitVisualPatches
     internal static bool ShouldDropRaftVisual(MobileParty party, NavalMobilePartyVisual visual)
     {
         return !party.IsInRaftState && visual._isVisualInRaftState;
-    }
-
-    // The naval visual of the party, when a campaign map view exists (none on a headless instance or before the map loads).
-    private static bool TryGetNavalVisual(MobileParty party, out NavalMobilePartyVisual visual)
-    {
-        visual = null;
-        var visualManager = SandBoxViewSubModule._instance?._sandBoxViewVisualManager;
-        if (visualManager == null || party.Party == null) return false;
-
-        var navalVisualManager = visualManager.GetEntityComponent<NavalMobilePartyVisualManager>();
-        if (navalVisualManager == null) return false;
-
-        return navalVisualManager._partiesAndVisuals.TryGetValue(party.Party, out visual);
     }
 }

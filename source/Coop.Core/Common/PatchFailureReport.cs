@@ -1,9 +1,11 @@
-﻿using System;
+﻿using GameInterface.Localization;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Common;
 
@@ -13,9 +15,9 @@ namespace Coop.Core.Common;
 public interface IPatchFailureReport
 {
     /// <summary>
-    /// Short popup text, naming the assembly, version and file when a load failed
+    /// Short popup text, naming the assembly, version and file when a load failed. Unrendered, so the popup renders it on the game thread
     /// </summary>
-    string Describe(Exception exception);
+    TextObject Describe(Exception exception);
 
     /// <summary>
     /// Every loaded copy of the assembly that failed to load, for the log. Empty for other failures
@@ -26,9 +28,11 @@ public interface IPatchFailureReport
 /// <inheritdoc cref="IPatchFailureReport"/>
 public class PatchFailureReport : IPatchFailureReport
 {
-    internal const int MaxPopupLength = 300;
-    internal const string Headline = "Coop could not apply its patches.";
-    internal const string Fallback = Headline + " See the coop log for details.";
+    // Caps the parts that come from outside, the exception message and the file path, so the popup stays short.
+    internal const int MaxDetailLength = 200;
+    private static TextObject Headline => new TextObject("{=str_coop_connection_patch_failed}Coop could not apply its patches.");
+    private static TextObject SeeLogText => new TextObject("{=str_coop_connection_patch_see_log}See the coop log for details.");
+    internal static TextObject Fallback => WithHeadline(SeeLogText);
 
     // Load messages are localized, but the assembly display name inside them is not.
     private static readonly Regex DisplayName = new Regex(@"(?<name>[\w.\-]+), Version=(?<version>\d+(?:\.\d+){1,3})");
@@ -44,20 +48,21 @@ public class PatchFailureReport : IPatchFailureReport
         this.loadedAssemblies = loadedAssemblies;
     }
 
-    public string Describe(Exception exception)
+    public TextObject Describe(Exception exception)
     {
         // Callers run this inside their own catch, so it must never throw.
         try
         {
             Exception cause = Unwrap(exception);
-            string detail = TryGetFailedAssembly(cause, out string name, out Version version)
-                ? DescribeLoadFailure(cause, name, version)
-                : FirstLine(cause?.Message);
+            if (TryGetFailedAssembly(cause, out string name, out Version version))
+            {
+                return WithHeadline(DescribeLoadFailure(cause, name, version));
+            }
 
-            if (string.IsNullOrEmpty(detail)) return Fallback;
+            string firstLine = FirstLine(cause?.Message);
+            if (string.IsNullOrEmpty(firstLine)) return Fallback;
 
-            string text = $"{Headline} {detail}";
-            return text.Length <= MaxPopupLength ? text : text.Substring(0, MaxPopupLength - 3) + "...";
+            return WithHeadline(LiteralText.From(Cap(firstLine)));
         }
         catch (Exception)
         {
@@ -87,15 +92,28 @@ public class PatchFailureReport : IPatchFailureReport
         }
     }
 
-    private string DescribeLoadFailure(Exception cause, string name, Version version)
-    {
-        string failure = cause is TypeLoadException
-            ? $"Could not load a type from {name} {version}"
-            : $"Could not load {name} {version}";
+    private static TextObject WithHeadline(TextObject detail) => SharedTexts.HeadlineWithDetail(Headline, detail);
 
+    private TextObject DescribeLoadFailure(Exception cause, string name, Version version)
+    {
         string location = FindLoadedCopies(name).FirstOrDefault(copy => copy.Version == version).Location;
 
-        return string.IsNullOrEmpty(location) ? $"{failure}." : $"{failure} at {location}.";
+        bool hasLocation = !string.IsNullOrEmpty(location);
+        bool isTypeLoad = cause is TypeLoadException;
+        TextObject text = (hasLocation, isTypeLoad) switch
+        {
+            (false, true) => new TextObject("{=str_coop_connection_patch_type_load_failed}Could not load a type from {NAME} {VERSION}."),
+            (false, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed}Could not load {NAME} {VERSION}."),
+            (true, true) => new TextObject("{=str_coop_connection_patch_type_load_failed_at}Could not load a type from {NAME} {VERSION} at {LOCATION}."),
+            (true, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed_at}Could not load {NAME} {VERSION} at {LOCATION}."),
+        };
+
+        text.SetTextVariable("NAME", LiteralText.From(name));
+        text.SetTextVariable("VERSION", version.ToString());
+        if (hasLocation)
+            text.SetTextVariable("LOCATION", LiteralText.From(Cap(location)));
+
+        return text;
     }
 
     private List<(Version Version, string Location)> FindLoadedCopies(string name)
@@ -153,6 +171,9 @@ public class PatchFailureReport : IPatchFailureReport
             exception = inner;
         }
     }
+
+    private static string Cap(string text) =>
+        text.Length <= MaxDetailLength ? text : text.Substring(0, MaxDetailLength - 3) + "...";
 
     private static string FirstLine(string message)
     {

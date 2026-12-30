@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using Coop.Core.Common;
 using Coop.Core.Common.Services.Connection.Messages;
@@ -9,6 +9,7 @@ using Moq;
 using System;
 using System.Linq;
 using System.Threading;
+using TaleWorlds.Localization;
 using Xunit;
 
 namespace Coop.Tests.Client;
@@ -24,10 +25,10 @@ public class CoopFinalizerTests
         var loadingInterface = new Mock<ILoadingInterface>();
         var finalizer = new CoopFinalizer(messageBroker, loadingInterface.Object);
 
-        finalizer.Finalize("Client has been stopped");
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
         loadingInterface.Verify(value => value.HideLoadingScreen(), Times.Once);
-        Assert.Equal("Client has been stopped", Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal("Client has been stopped", Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -37,10 +38,10 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.SetCloseText(RestartingMessage);
-        finalizer.Finalize("Client has been stopped");
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -50,11 +51,11 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.SetCloseText(RestartingMessage);
-        finalizer.Finalize("Client has been stopped");
-        finalizer.Finalize("Client has been stopped");
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Equal(2, messageBroker.GetMessagesFromType<EndCoopMode>().Count());
     }
 
@@ -64,12 +65,12 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.Finalize("You have been Disconnected");
-        finalizer.Finalize("Client has been stopped");
+        finalizer.Finalize(new TextObject("You have been Disconnected"));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
         Assert.Equal(
             new[] { "You have been Disconnected", "Client has been stopped" },
-            messageBroker.GetMessagesFromType<SendPopupMessage>().Select(popup => popup.Text));
+            messageBroker.GetMessagesFromType<SendPopupMessage>().Select(popup => popup.Text.ToString()));
     }
 
     [Fact]
@@ -78,7 +79,7 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.Finalize(closeText: null);
+        finalizer.Finalize(null!);
 
         Assert.Empty(messageBroker.GetMessagesFromType<SendPopupMessage>());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());
@@ -90,11 +91,11 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.SetCloseText(RestartingMessage);
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
         finalizer.ShowCloseText();
         finalizer.ShowCloseText();
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -115,11 +116,11 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.SetCloseText(RestartingMessage);
-        finalizer.Finalize("Client has been stopped");
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
         finalizer.ShowCloseText();
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     [Fact]
@@ -131,10 +132,10 @@ public class CoopFinalizerTests
         Action<MessagePayload<EndCoopMode>> teardown = _ => finalizer.ShowCloseText();
         messageBroker.Subscribe(teardown);
 
-        finalizer.SetCloseText(RestartingMessage);
-        finalizer.Finalize("Client has been stopped");
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         GC.KeepAlive(teardown);
     }
 
@@ -146,15 +147,15 @@ public class CoopFinalizerTests
         using var session = new CancellationTokenSource();
         session.Cancel();
 
-        finalizer.SetCloseText(RestartingMessage);
+        finalizer.SetCloseText(new TextObject(RestartingMessage));
         // A finalize from the poller throws before its popup once the session has ended.
         using (GameThread.ActivateCancellation(session.Token))
         {
-            Assert.Throws<OperationCanceledException>(() => finalizer.Finalize("Client has been stopped"));
+            Assert.Throws<OperationCanceledException>(() => finalizer.Finalize(new TextObject("Client has been stopped")));
         }
         finalizer.ShowCloseText();
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 }

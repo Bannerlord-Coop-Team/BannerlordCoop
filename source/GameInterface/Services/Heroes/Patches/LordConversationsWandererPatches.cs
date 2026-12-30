@@ -90,6 +90,22 @@ internal class LordConversationsWandererPatches
         return false;
     }
 
+    /// <summary>
+    /// Extend vanilla conversations_automeet_close_relatives to also handle cases where the player is talking to an imprisoned wanderer.
+    /// This isn't needed in vanilla because a wanderer is not active in the world without the player talking to them first.
+    /// </summary>
+    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversations_automeet_close_relatives))]
+    [HarmonyPostfix]
+    public static void ConversationsAutomeetCloseRelativesPostfix()
+    {
+        Hero conversationHero = Hero.OneToOneConversationHero;
+
+        if (conversationHero.IsWanderer && conversationHero.IsPrisoner)
+        {
+            conversationHero.SetHasMet();
+        }  
+    }
+
     private static void EnterWandererIntroductionCondition()
     {
         wandererIntroductionConditionDepth++;

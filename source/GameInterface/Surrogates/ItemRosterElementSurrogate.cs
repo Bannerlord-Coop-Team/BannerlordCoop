@@ -1,4 +1,6 @@
-﻿using ProtoBuf;
+﻿using Common.Logging;
+using ProtoBuf;
+using Serilog;
 using TaleWorlds.Core;
 using TaleWorlds.ObjectSystem;
 
@@ -7,6 +9,8 @@ namespace GameInterface.Surrogates;
 [ProtoContract]
 internal struct ItemRosterElementSurrogate
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<ItemRosterElementSurrogate>();
+
     [ProtoMember(1)]
     public string ItemObjectId { get; set; }
 
@@ -30,9 +34,14 @@ internal struct ItemRosterElementSurrogate
 
     public static implicit operator ItemRosterElement(ItemRosterElementSurrogate surrogate)
     {
-        var item = string.IsNullOrEmpty(surrogate.ItemObjectId)
-            ? null
-            : MBObjectManager.Instance.GetObject<ItemObject>(surrogate.ItemObjectId);
+        ItemObject item = null;
+        if (!string.IsNullOrEmpty(surrogate.ItemObjectId))
+        {
+            item = MBObjectManager.Instance.GetObject<ItemObject>(surrogate.ItemObjectId);
+            if (item == null)
+                Logger.Warning("Could not resolve roster item {ItemId}", surrogate.ItemObjectId);
+        }
+
         var modifier = string.IsNullOrEmpty(surrogate.ItemModifierId)
             ? null
             : MBObjectManager.Instance.GetObject<ItemModifier>(surrogate.ItemModifierId);

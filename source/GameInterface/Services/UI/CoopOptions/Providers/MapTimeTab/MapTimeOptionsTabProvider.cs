@@ -1,7 +1,8 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 
@@ -11,7 +12,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 public class MapTimeOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "MapTimeTab";
-    public const string TabName = "Map Time";
+    public static TextObject TabName => MapTimeSection.Title;
     
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -21,7 +22,7 @@ public class MapTimeOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new MapTimeSection(GetShowMapTimeInMissionsOrDefault(options))

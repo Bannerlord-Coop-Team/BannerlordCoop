@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common;
 using Common.Network;
 using GameInterface.Services.MobileParties.Handlers;

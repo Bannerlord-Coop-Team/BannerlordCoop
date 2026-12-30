@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -41,7 +41,6 @@ public interface IOwnedAgentReplicator : IDisposable
     /// <summary>[Owner, game thread] Send newly captured agents, at their current positions, as bounded batches once per
     /// mission tick.</summary>
     void FlushPendingSpawns();
-    void FlushPendingFormations();
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -69,12 +68,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
+    private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
     // Captured spawns waiting for the next tick's batch, each with the agent it was captured from.
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
-    private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
 
     // The horse each of our riders SPAWNED with (rider id → mount id), so a record built while the rider is
     // momentarily dismounted still carries the horse's identity — a joiner's puppet spawns a horse from the
@@ -95,8 +94,10 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
         IMissionWeaponDataMapper missionWeaponDataMapper,
+        IBattlePlayerPartyResolver playerParties,
         IBattleAuthorityMigrator authorityMigrator = null)
     {
+        this.playerParties = playerParties;
         this.authorityMigrator = authorityMigrator;
         this.network = network;
         this.messageBroker = messageBroker;
@@ -111,48 +112,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             session.OwnControllerId + ":" + Guid.NewGuid().ToString("N");
 
         messageBroker.Subscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
-        messageBroker.Subscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
-        messageBroker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
         pendingSpawns.Clear();
-        pendingFormations.Clear();
-    }
-
-    private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
-    {
-        var agent = payload.What.Agent;
-        if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            && info.CurrentAuthority == session.OwnControllerId)
-            pendingFormations.Add(agent);
-    }
-
-    public void FlushPendingFormations()
-    {
-        if (pendingFormations.Count == 0) return;
-
-        var updates = new List<BattleAgentFormationData>();
-        foreach (var agent in pendingFormations)
-        {
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-                || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
-                || agent.IsMount || !(agent.Character is CharacterObject character)
-                || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) continue;
-
-            updates.Add(new BattleAgentFormationData(info.AgentId,
-                agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent)));
-            if (updates.Count == NetworkBattleAgentFormations.MaxUpdates)
-            {
-                network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
-                updates.Clear();
-            }
-        }
-        pendingFormations.Clear();
-        if (updates.Count > 0)
-            network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
     }
 
     // Reading agent transforms must run on the game thread. SendJoinInfo supplies the blocking barrier when an
@@ -256,7 +221,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             if (retainedPlayerHeroesOnly && !character.IsHero) continue;
 
-            bool isOwnParty = IsOwnPartyAgent(agent, character);
+            bool isOwnParty = playerParties.IsLocalPartyAgent(agent);
             if (ownPartyOnly && !isOwnParty) continue;
             // Consistent with the per-spawn withhold: don't replay own-party while our deployment is uncommitted,
             // or a joiner catch-up spawns them at their pre-arrangement formation and dedupes the commit broadcast
@@ -299,18 +264,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                 siegeEquipmentGrant: agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty
                     ? Guid.Empty : info.SiegeEquipmentGrant,
                 siegeEquipmentGrantRevision: info.SiegeEquipmentGrantRevision,
-                shipId: GetCrewShipId(agent)));
+                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty));
         }
         return records;
-    }
-
-    // The hull whose formation the agent serves on, so peers seat its puppet on their copy of that hull.
-    private Guid GetCrewShipId(Agent agent)
-    {
-        return coopMissionComponent.ShipRegistry != null &&
-               coopMissionComponent.ShipRegistry.TryGetByFormation(agent.Formation, out var ship)
-            ? ship.ShipId
-            : Guid.Empty;
     }
 
     // The registry id of the agent's current mount, or Guid.Empty when on foot / the horse isn't registered
@@ -346,15 +302,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out var info)
             ? info
             : null;
-    }
-
-    // Whether an agent belongs to the LOCAL player's own party — the troops withheld until deployment commit
-    // (requirement #4). The player's hero and the troops the local supplier spawned for MainParty are own-party;
-    // the host's enemy/allied AI (a different origin party) is not, so it shows up frozen during deployment (#1).
-    internal static bool IsOwnPartyAgent(Agent agent, CharacterObject character)
-    {
-        if (character.IsHero && character.HeroObject == Hero.MainHero) return true;
-        return agent.Origin is CoopAgentOrigin origin && origin.Party == PartyBase.MainParty;
     }
 
     // [Owner] An agent WE spawned into the battle was captured (BattleAgentSpawnedPatch). Each client spawns
@@ -456,7 +403,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             mountOriginalOwnerControllerId: owner,
             mountMovementScopeId: movementScopeId,
             isRunningAway: agent.IsRunningAway,
-            shipId: GetCrewShipId(agent));
+            shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty);
 
         // Populate MapEvent's UpgradeTroopTracker with spawned agent to handle on the server during battle.
         if (!isDebugReplicationFixture)
@@ -467,9 +414,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // see them mid-deployment. They are broadcast at their deployed positions when we commit (see
         // BroadcastOwnDeployedTroops). NPC/AI agents WE own (the host's enemy side) are not withheld —
         // they must show up frozen on every client during deployment (requirement #1).
-        if (deployment.ShouldWithhold(IsOwnPartyAgent(agent, character)))
+        if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent)))
         {
-            Logger.Information("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
+            Logger.Debug("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;
         }
 

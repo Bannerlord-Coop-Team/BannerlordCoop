@@ -4,6 +4,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -40,6 +41,13 @@ public static class MapEventExtensions
     public static bool IsRunningSiegeAssault(this MapEvent mapEvent)
         => mapEvent.IsSiegeAssault && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
 
+    /// <summary>Whether this assault is on the siege's settlement and the given siege side has no healthy troops.</summary>
+    public static bool HasEmptySiegeSide(this MapEvent mapEvent, SiegeEvent siege, BattleSideEnum side)
+        => mapEvent.IsSiegeAssault && siege != null &&
+            mapEvent.MapEventSettlement == siege.BesiegedSettlement &&
+            !siege.GetSiegeEventSide(side)
+                .GetInvolvedPartiesForEventType().Any(party => party.NumberOfHealthyMembers > 0);
+
     /// <summary>Whether a siege assault is still fought at its walls.</summary>
     public static bool IsSiegeWallsStage(this MapEvent mapEvent)
         => mapEvent.IsSiegeAssault && mapEvent.MapEventSettlement?.CurrentSiegeState == Settlement.SiegeState.OnTheWalls;
@@ -73,6 +81,10 @@ public static class MapEventExtensions
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
+
+    /// <summary>Whether the party leads its map event side.</summary>
+    public static bool LeadsItsMapEventSide(this PartyBase party)
+        => party.MapEventSide?.LeaderParty == party;
 
     /// <summary>
     /// Finds a party's MapEventParty on either side of the event, without going through PartiesOnSide(side) —

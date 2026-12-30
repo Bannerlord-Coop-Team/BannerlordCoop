@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.Issues.Framework.Interface;
+﻿using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem.Issues;
@@ -32,9 +33,14 @@ internal class CompleteIssueWithAlternativeSolutionDispatchPatch
         dispatcher.AfterAlternativeSolutionCompletion(__instance, __state);
     }
 
+    // A throw skips the postfix, so the issue would stay attached and pay again on the next tick
     [HarmonyFinalizer]
-    private static void Finalizer(IDisposable __state)
+    private static Exception Finalizer(IssueBase __instance, IDisposable __state, Exception __exception)
     {
+        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            return endings.EndAfterThrow(__instance, IssueOutcome.AlternativeSolution, __state, __exception);
+
         __state?.Dispose();
+        return __exception;
     }
 }

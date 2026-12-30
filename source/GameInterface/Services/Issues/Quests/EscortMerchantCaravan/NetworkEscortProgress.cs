@@ -1,4 +1,5 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
+using GameInterface.Services.Issues.Framework.Finalization;
 using ProtoBuf;
 
 namespace GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
@@ -15,7 +16,7 @@ public readonly struct NetworkEscortProgress : ICommand
     [ProtoMember(7)] public readonly string[] VisitedIds;
     [ProtoMember(8)] public readonly int Days;
     [ProtoMember(9)] public readonly bool Warned;
-    [ProtoMember(10)] public readonly byte[] Journal;
+    [ProtoMember(10)] public readonly IssueJournalEntry[] Journal;
     [ProtoMember(11)] public readonly string[] TrackedParties;
     [ProtoMember(12)] public readonly string[] TrackedSettlements;
     [ProtoMember(14)] public readonly byte[] Notice;
@@ -32,7 +33,7 @@ public readonly struct NetworkEscortProgress : ICommand
         string[] visitedIds = null,
         int days = 0,
         bool warned = false,
-        byte[] journal = null,
+        IssueJournalEntry[] journal = null,
         string[] trackedParties = null,
         string[] trackedSettlements = null,
         byte[] notice = null,

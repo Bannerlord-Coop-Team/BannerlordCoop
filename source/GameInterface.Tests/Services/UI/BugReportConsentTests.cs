@@ -14,22 +14,25 @@ public class BugReportConsentTests
     [Fact]
     public void PromptText_ExplainsScopeAndSensitiveLogData()
     {
-        Assert.Contains("sent to the dedicated server", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("IP addresses", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("current campaign save and paired co-op session data", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("campaign save and paired co-op session data are still included", BugReportConsentCoordinator.PromptText);
+        string coordinatorPrompt = BugReportConsentCoordinator.PromptText.ToString();
+        string submissionPrompt = BugReportSubmissionConsent.PromptText.ToString();
+
+        Assert.Contains("sent to the dedicated server", coordinatorPrompt);
+        Assert.Contains("IP addresses", coordinatorPrompt);
+        Assert.Contains("current campaign save and paired co-op session data", coordinatorPrompt);
+        Assert.Contains("campaign save and paired co-op session data are still included", coordinatorPrompt);
         Assert.Contains("Client saves, configuration files, and memory dumps are not included",
-            BugReportConsentCoordinator.PromptText);
-        Assert.Contains("cancel this bug report", BugReportSubmissionConsent.PromptText);
-        Assert.Contains("public GitHub issue", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("publicly accessible links", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("remote deletion or expiry is not guaranteed", BugReportConsentCoordinator.PromptText);
-        Assert.Contains("public GitHub issue", BugReportSubmissionConsent.PromptText);
-        Assert.Contains("publicly accessible links", BugReportSubmissionConsent.PromptText);
-        Assert.Contains("remote deletion or expiry is not guaranteed", BugReportSubmissionConsent.PromptText);
-        Assert.Contains("current campaign save and paired co-op", BugReportSubmissionConsent.PromptText);
+            coordinatorPrompt);
+        Assert.Contains("cancel this bug report", submissionPrompt);
+        Assert.Contains("public GitHub issue", coordinatorPrompt);
+        Assert.Contains("publicly accessible links", coordinatorPrompt);
+        Assert.Contains("remote deletion or expiry is not guaranteed", coordinatorPrompt);
+        Assert.Contains("public GitHub issue", submissionPrompt);
+        Assert.Contains("publicly accessible links", submissionPrompt);
+        Assert.Contains("remote deletion or expiry is not guaranteed", submissionPrompt);
+        Assert.Contains("current campaign save and paired co-op", submissionPrompt);
         Assert.Contains("Client saves, configuration files, and memory dumps are not included",
-            BugReportSubmissionConsent.PromptText);
+            submissionPrompt);
     }
 
     [Theory]

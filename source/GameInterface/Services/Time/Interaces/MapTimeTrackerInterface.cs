@@ -20,6 +20,11 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
     bool TryGetCurrentTicks(out long ticks);
 
     /// <summary>
+    /// Whether the loaded campaign's clock has moved since it was created, which it only does once someone resumes it.
+    /// </summary>
+    bool HasCampaignStarted();
+
+    /// <summary>
     /// Corrects the client campaign simulation toward <paramref name="serverTicks"/>.
     /// </summary>
     /// <param name="serverTicks">The authoritative server tick value to converge toward.</param>
@@ -135,6 +140,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         ticks = Volatile.Read(ref tracker._numTicks);
         return true;
     }
+
+    public bool HasCampaignStarted() =>
+        CampaignTime.Now > Campaign.Current.Models.CampaignTimeModel.CampaignStartTime;
 
     public void SyncCampaignTime(long serverTicks, float oneWayLatencySeconds)
     {

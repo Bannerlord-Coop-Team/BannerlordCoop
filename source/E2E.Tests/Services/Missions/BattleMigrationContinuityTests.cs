@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -153,11 +153,11 @@ public class BattleMigrationContinuityTests : MissionTestEnvironment
         supplier.SetReserve(new[] { new PartyReserve("P", 4, Entries(10)) },
             sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000); // server pointer = 4
 
-        Assert.Equal(4, supplier.GetSuppliedByParty().Single().supplied); // resumes at the server's pointer
+        Assert.Equal(4, supplier.GetCommittedSupplyByParty().Single().committed); // resumes at the server's pointer
         Assert.Equal(6, supplier.NumTroopsNotSupplied);
 
         supplier.SupplyTroops(2); // supplies entries 4 and 5 (the tail) — never re-emitting 0..3
-        Assert.Equal(6, supplier.GetSuppliedByParty().Single().supplied);
+        Assert.Equal(6, supplier.GetCommittedSupplyByParty().Single().committed);
         Assert.Equal(4, supplier.NumTroopsNotSupplied);
     }
 

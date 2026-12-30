@@ -1,7 +1,9 @@
-﻿using TaleWorlds.Engine.GauntletUI;
+﻿using GameInterface.Localization;
+using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI.Data;
 using TaleWorlds.Library;
 using TaleWorlds.ScreenSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.Conversations;
 
@@ -50,9 +52,12 @@ internal sealed class LocationPlayerInteractionWaitingOverlayVM : ViewModel
 {
     public LocationPlayerInteractionWaitingOverlayVM(string otherPlayerName)
     {
-        var name = string.IsNullOrEmpty(otherPlayerName) ? "Another player" : otherPlayerName;
-        WaitingText = $"Awaiting proposal from {name}...";
+        TextObject name = PlayerInteractionTexts.PlayerNameOrFallback(otherPlayerName);
+        WaitingText = PlayerInteractionTexts.AwaitingProposalFrom(name).ToString();
     }
+
+    [DataSourceProperty]
+    public string TitleText { get; } = PlayerInteractionTexts.Title.ToString().ToUpper();
 
     [DataSourceProperty]
     public string WaitingText { get; }

@@ -217,6 +217,8 @@ public class ProtoBufSerializerEquivalenceTests
         var voice = (VoiceContextChanged)CreatePayloads()["small message"];
 
         var restoredRelay = Current.Deserialize<RelayPacket>(Current.Serialize(relay));
+        var restoredBarrier = Current.Deserialize<RelayPacket>(
+            Current.Serialize(RelayPacket.EntryBarrier("MapEvent_Created_0000", 3)));
         var restoredVoice = Current.Deserialize<VoiceContextChanged>(Current.Serialize(voice));
         var restoredPlayers = Current.Deserialize<NetworkConnectedPlayersChanged>(
             Current.Serialize(new NetworkConnectedPlayersChanged(12)));
@@ -225,6 +227,9 @@ public class ProtoBufSerializerEquivalenceTests
         Assert.Equal(relay.InstanceId, restoredRelay.InstanceId);
         Assert.Equal(relay.ControllerId, restoredRelay.ControllerId);
         Assert.Equal(relay.Payload, restoredRelay.Payload);
+        Assert.True(restoredBarrier.IsEntryBarrier);
+        Assert.Equal("MapEvent_Created_0000", restoredBarrier.InstanceId);
+        Assert.Equal(3, restoredBarrier.Generation);
         Assert.Equal(voice.SentAt, restoredVoice.SentAt);
         Assert.Equal(voice.Position.Context, restoredVoice.Position.Context);
         Assert.Equal(voice.Position.X, restoredVoice.Position.X);

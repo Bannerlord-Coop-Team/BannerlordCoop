@@ -1,10 +1,11 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Barters;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -14,6 +15,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Patches;
 using GameInterface.Services.Villages.Messages;
@@ -21,6 +23,7 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -33,6 +36,16 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
+/// <summary>[Server] Finalizes a map event right away and says whether it worked.</summary>
+public interface IServerMapEventFinalizer
+{
+    /// <summary>
+    /// Finalizes <paramref name="mapEvent"/> on the game thread and closes every involved player's encounter, as a
+    /// server-local finalize request does. Returns whether the map event is finalized afterwards.
+    /// </summary>
+    bool TryFinalize(MapEvent mapEvent);
+}
+
 /// <summary>
 /// Owns finalizing a map event and tearing its encounter down (split out of <see cref="BattleHandler"/>). The
 /// server finalizes on an explicit leave (<see cref="NetworkMapEventFinalizeAttempted"/>) and automatically on a
@@ -40,7 +53,7 @@ namespace GameInterface.Services.MapEvents.Handlers;
 /// tells every involved player to close its encounter (<see cref="NetworkClosePvpEncounter"/>). The requester-only
 /// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback.
 /// </summary>
-internal class BattleFinalizeHandler : IHandler
+internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleFinalizeHandler>();
 
@@ -65,6 +78,7 @@ internal class BattleFinalizeHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
+    private readonly IStalledMapEventResolver stalledMapEventResolver;
 
     public BattleFinalizeHandler(
         IMessageBroker messageBroker,
@@ -77,7 +91,8 @@ internal class BattleFinalizeHandler : IHandler
         IBattleHostRegistry hostRegistry,
         IPlayerManager playerManager,
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
-        IBattleHostRetentionPolicy retentionPolicy)
+        IBattleHostRetentionPolicy retentionPolicy,
+        IStalledMapEventResolver stalledMapEventResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -90,6 +105,7 @@ internal class BattleFinalizeHandler : IHandler
         this.playerManager = playerManager;
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.retentionPolicy = retentionPolicy;
+        this.stalledMapEventResolver = stalledMapEventResolver;
 
         messageBroker.Subscribe<MapEventFinalizeAttempted>(Handle_MapEventFinalizeAttempted);
         messageBroker.Subscribe<NetworkMapEventFinalizeAttempted>(Handle_NetworkMapEventFinalizeAttempted);
@@ -127,41 +143,25 @@ internal class BattleFinalizeHandler : IHandler
 
     private void Handle_NetworkMapEventFinalizeAttempted(MessagePayload<NetworkMapEventFinalizeAttempted> payload)
     {
+        // Stamped on arrival, so a refusal queued past a replacement mission's start is not that mission's Leave.
+        var arrivedAt = Stopwatch.GetTimestamp();
         // A leaving side leader closes its menu right after sending this and never asks again, so the whole
         // finalize runs on the game thread and an expired one is queued again.
-        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload), context: nameof(Handle_NetworkMapEventFinalizeAttempted));
+        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload, arrivedAt),
+            context: nameof(Handle_NetworkMapEventFinalizeAttempted));
     }
 
-    private void FinalizeAttemptedOnGameThread(MessagePayload<NetworkMapEventFinalizeAttempted> payload)
+    private void FinalizeAttemptedOnGameThread(
+        MessagePayload<NetworkMapEventFinalizeAttempted> payload,
+        long arrivedAt)
     {
         var requester = payload.Who as NetPeer;
 
         if (TryLeaveSharedHideout(requester, payload.What.MapEventId))
             return;
 
-        // Only the elected battle host may finalize a live shared battle: a client whose local mission
-        // concluded early still runs vanilla's FinalizeEvent back on the map, and applying that here
-        // would tear the battle down under everyone else (forced encounter close mid-mission). No reply
-        // on a refusal — the finalized reply would pull the refused client off the menu vanilla parked
-        // it on. Server-local publishes (requester null) and battles with no elected host pass.
-        if (requester != null && hostRegistry.TryGet(payload.What.MapEventId, out var hostAssignment))
-        {
-            var isHost = playerManager.TryGetPlayer(requester, out var requestingPlayer)
-                && requestingPlayer.ControllerId == hostAssignment.HostControllerId;
-            if (!isHost)
-            {
-                Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
-                    payload.What.MapEventId, requester.Id);
-                return;
-            }
-
-            if (retentionPolicy.DefersHostFinalize(payload.What.MapEventId))
-            {
-                Logger.Information("Refused finalize of {MapEventId} from host {ControllerId}: its naval result waits for the server's conclusion",
-                    payload.What.MapEventId, requestingPlayer.ControllerId);
-                return;
-            }
-        }
+        if (TryRefuseFinalize(requester, payload.What.MapEventId, arrivedAt))
+            return;
 
         if (!objectManager.TryGetObjectWithLogging(payload.What.MapEventId, out MapEvent mapEvent))
         {
@@ -171,22 +171,83 @@ internal class BattleFinalizeHandler : IHandler
             return;
         }
 
+        if (FinalizeAndCloseEncounters(mapEvent, payload.What.MapEventId))
+            return;
+
+        if (requester != null)
+            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
+    }
+
+    // A refusal gets no reply because NetworkMapEventFinalized would close the client's encounter and exit its menu.
+    // Server-local requests have no requester and always pass these checks.
+    private bool TryRefuseFinalize(NetPeer requester, string mapEventId, long arrivedAt)
+    {
+        if (requester == null)
+            return false;
+
+        playerManager.TryGetPlayer(requester, out var requestingPlayer);
+
+        // Finalize and MissionLeft travel different paths, so even the host's finalize can arrive before its leave.
+        // Only a side leader's request is kept. ServerBattleCompletionHandler applies it if the mission empties
+        // without a result.
+        if (objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) &&
+            stalledMapEventResolver.HasOccupiedBattleMission(mapEvent))
+        {
+            Logger.Information("Refused finalize of {MapEventId} from peer {PeerId}: mission is still occupied",
+                mapEventId, requester.Id);
+            KeepSideLeaderRefusal(requestingPlayer, mapEventId, arrivedAt);
+            return true;
+        }
+
+        // If the mission is unoccupied but the battle still has an elected host, only that host may finalize it.
+        if (!hostRegistry.TryGet(mapEventId, out var hostAssignment))
+            return false;
+
+        var isHost = requestingPlayer != null &&
+            requestingPlayer.ControllerId == hostAssignment.HostControllerId;
+        if (!isHost)
+        {
+            Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
+                mapEventId, requester.Id);
+            KeepSideLeaderRefusal(requestingPlayer, mapEventId, arrivedAt);
+            return true;
+        }
+
+        if (!retentionPolicy.DefersHostFinalize(mapEventId))
+            return false;
+
+        Logger.Information("Refused finalize of {MapEventId} from host peer {PeerId}: its naval result waits for the server's conclusion",
+            mapEventId, requester.Id);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public bool TryFinalize(MapEvent mapEvent)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetIdWithLogging(mapEvent, out string mapEventId))
+                FinalizeAndCloseEncounters(mapEvent, mapEventId);
+        }, blocking: true, context: nameof(TryFinalize));
+        return mapEvent.IsFinalized;
+    }
+
+    // Returns whether any involved player party was told to close its encounter.
+    private bool FinalizeAndCloseEncounters(MapEvent mapEvent, string mapEventId)
+    {
         if (MapEventConfig.Debug)
-            mapEventLogger.DebugMapEvent(mapEvent, "Handling network map event finalize attempted. Finalizing map event.");
+            mapEventLogger.DebugMapEvent(mapEvent, "Finalizing map event.");
 
         var playerPartyIds = FinalizeAndCollectPlayers(mapEvent);
 
         // Tell every involved player party to close its encounter menu through the same path. The legacy
         // requester-only finalized reply tears down a different local path and can leave a stale encounter menu
         // in live p2p hostile battles when player-party collection races teardown.
-        if (playerPartyIds.Length > 0)
-        {
-            PvpEncounterCloseSender.Send(network, playerPartyIds, mapEventId: payload.What.MapEventId);
-            return;
-        }
+        if (playerPartyIds.Length == 0)
+            return false;
 
-        if (requester != null)
-            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
+        PvpEncounterCloseSender.Send(network, playerPartyIds, mapEventId: mapEventId);
+        return true;
     }
 
     private bool TryLeaveSharedHideout(NetPeer requester, string mapEventId)
@@ -224,6 +285,26 @@ internal class BattleFinalizeHandler : IHandler
         }
 
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+    }
+
+    // Keeps a side leader's refused finalize (BR-017). Coop's Leave sends a finalize only for a side leader (joiners
+    // use PlayerLeaveBattleAttempted); vanilla's FinalizeEvent can also send one from a non-leader, which is not kept.
+    private void KeepSideLeaderRefusal(Player player, string mapEventId, long arrivedAt)
+    {
+        if (player == null)
+            return;
+
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
+            return;
+
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Not keeping the refused finalize of {MapEventId}: the map event is gone", mapEventId);
+            return;
+        }
+
+        if (party.MapEvent == mapEvent && party.Party.LeadsItsMapEventSide())
+            messageBroker.Publish(this, new SideLeaderFinalizeRefused(mapEventId, arrivedAt));
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

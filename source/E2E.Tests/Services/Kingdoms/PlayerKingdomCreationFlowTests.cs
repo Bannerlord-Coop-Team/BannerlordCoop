@@ -2,8 +2,9 @@
 using GameInterface.Configuration;
 using GameInterface.CoopSessionData;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Logging;
 using Common.Util;
 using GameInterface.Services.Kingdoms.Handlers;
@@ -52,6 +53,7 @@ using GameInterface.Tests.Services.Kingdoms;
 using GameInterface.Utils.Commands;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
+using SandBox.View.Map;
 using SandBox.ViewModelCollection.Map.Tracker;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -83,6 +85,7 @@ using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ScreenSystem;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using static E2E.Tests.Util.KingdomTestSetup;
@@ -1080,6 +1083,13 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         return false;
     }
     
+    private sealed class TickCountingMapView : MapView
+    {
+        public int Ticks { get; set; }
+
+        protected override void OnFrameTick(float dt) => Ticks++;
+    }
+
     private sealed class StubCampaignMission : ICampaignMission
     {
         public StubCampaignMission(Location location) => Location = location;
@@ -2420,10 +2430,14 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             decisionsVm.RefreshWith(decision);
 
             Assert.NotNull(decisionsVm.CurrentDecision);
+            // Vanilla only asks the ruler to resolve an overdue decision.
+            decision.TriggerTime = CampaignTime.HoursFromNow(-1);
+            Assert.True(decision.NeedsPlayerResolution);
             GetVoteManager(client).ApplyResolved(kingdomId, 0, 0, true);
 
             Assert.Null(decisionsVm.CurrentDecision);
             Assert.True(GetVoteManager(client).ShouldSuppressLocalDecision(decision));
+            Assert.False(decision.NeedsPlayerResolution);
 
             InquiryData reopenedInquiry = null;
             Action<InquiryData, bool, bool> onShowInquiry = (data, _, _) => reopenedInquiry = data;
@@ -2447,6 +2461,98 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             client.SimulateMessage(this, new NetworkRemoveDecision(kingdomId, 0));
 
             Assert.Empty(kingdom.UnresolvedDecisions);
+        });
+    }
+
+    [Fact]
+    public void QueuedDecisions_DoNotForceKingdomScreenUntilMissionEnds()
+    {
+        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomQueuedMission", decisionCount: 2);
+
+        client.Call(() =>
+        {
+            var decisions = Clan.PlayerClan.Kingdom.UnresolvedDecisions.ToArray();
+            Assert.Equal(2, decisions.Length);
+
+            using (var missionFixture = new MissionEngineFixture())
+            {
+                missionFixture.CreateMission(client);
+                Assert.All(decisions, decision => Assert.False(decision.NeedsPlayerResolution));
+            }
+
+            Assert.All(decisions, decision => Assert.True(decision.NeedsPlayerResolution));
+        });
+    }
+
+    [Fact]
+    public void CriticalKingdomDecision_WaitsForMissionAndMapInquiry_AndOffMapVoteStaysMandatory()
+    {
+        var (client, _, _, formerRuler, kingdomId) = SetUpPlayerDeclareWarVotes("Succession", decisionCount: 0);
+        Server.Call(() =>
+        {
+            var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+            var proposer = Server.GetRegisteredObject<Clan>(formerRuler.ClanId);
+            kingdom.AddDecision(new KingSelectionKingdomDecision(proposer, proposer) { IsEnforced = true }, true);
+        });
+
+        client.Call(() =>
+        {
+            var decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+            var map = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
+            map._mapViewsContainer = new MapViewsContainer();
+            var mapView = new TickCountingMapView();
+            map._mapViewsContainer.Add(mapView);
+            map._isKingdomDecisionsDirty = true;
+
+            void AssertDeferred()
+            {
+                mapView.Ticks = 0;
+                Assert.Empty(CaptureInquiries(() => ((IMapStateHandler)map).Tick(0f)));
+                Assert.Equal(1, mapView.Ticks);
+                Assert.True(map._isKingdomDecisionsDirty);
+                Assert.True(decision._notifyPlayer);
+            }
+
+            using (var missionFixture = new MissionEngineFixture())
+            {
+                missionFixture.CreateMission(client);
+                AssertDeferred();
+            }
+
+            var previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
+            InformationManager.IsAnyInquiryActiveInternal = () => true;
+            try
+            {
+                var previousScreen = ScreenManager.TopScreen;
+                ScreenManager.TopScreen = map;
+                try
+                {
+                    AssertDeferred();
+                    Assert.False(decision.NeedsPlayerResolution);
+                }
+                finally
+                {
+                    ScreenManager.TopScreen = previousScreen;
+                }
+
+                // With the map off the top, an open inquiry must not hide the ruler's mandatory vote or add Cancel.
+                var decisions = new KingdomDecisionsVM(() => { });
+                var prompt = Assert.Single(CaptureInquiries(decisions.OnFrameTick));
+                Assert.False(prompt.IsNegativeOptionShown);
+            }
+            finally
+            {
+                InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
+            }
+
+            mapView.Ticks = 0;
+            var inquiry = Assert.Single(CaptureInquiries(() => ((IMapStateHandler)map).Tick(0f)));
+            // Vanilla shows the popup instead of ticking the map views that frame.
+            Assert.Equal(0, mapView.Ticks);
+            Assert.Equal(decision.GetChooseTitle().ToString(), inquiry.Text);
+            Assert.False(map._isKingdomDecisionsDirty);
+            // NotifyPlayer still returns true for enforced decisions after vanilla clears the stored flag.
+            Assert.False(decision._notifyPlayer);
         });
     }
 
@@ -3437,28 +3543,12 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     [Fact]
     public void NpcPeaceOffer_TargetingPlayerKingdom_ExpiresAsDeclined()
     {
-        var player = CreateSyncedPlayerContext(ControllerId, Clients.First());
-        var playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var enemyClanId = CreateSyncedNpcClan();
-
-        ConfigureClanInKingdom(player.ClanId, playerKingdomId);
-        ConfigureClanInKingdom(enemyClanId, enemyKingdomId);
-        EnsureKingdomRegisteredEverywhere(playerKingdomId);
-        EnsureKingdomRegisteredEverywhere(enemyKingdomId);
-        ConfigureWarEverywhere(playerKingdomId, enemyKingdomId);
+        var (playerKingdomId, enemyKingdomId, _) = RedirectNpcPeaceOfferToPlayerKingdom();
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(enemyClanId, out var enemyClan));
-
-            var npcDecision = new MakePeaceKingdomDecision(enemyClan, playerKingdom);
-            var peaceOutcome = npcDecision.DetermineInitialCandidates()
-                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
-                .Single(outcome => outcome.ShouldPeaceBeDeclared);
-            Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(npcDecision, peaceOutcome));
 
             var playerDecision = Assert.IsType<MakePeaceKingdomDecision>(
                 Assert.Single(playerKingdom.UnresolvedDecisions));
@@ -3471,6 +3561,78 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         });
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NpcPeaceOffer_UnvotedAtRoundDeadline_PlayerRuledKingdomStaysAtWar(bool playerTookThroneDuringRound)
+    {
+        var (playerKingdomId, enemyKingdomId, playerClanId) = RedirectNpcPeaceOfferToPlayerKingdom(
+            aiRulesKingdom: playerTookThroneDuringRound);
+
+        Server.Call(() =>
+        {
+            if (playerTookThroneDuringRound)
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+                Assert.True(Server.ObjectManager.TryGetObject<Clan>(playerClanId, out var playerClan));
+                using (new AllowedThread())
+                {
+                    playerKingdom._rulingClan = playerClan;
+                }
+            }
+
+            GetConcreteVoteManager(Server).ProcessVotingRounds(
+                DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
+        });
+
+        Assert.Single(
+            Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
+            message => message.KingdomId == playerKingdomId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
+                Assert.Empty(playerKingdom.UnresolvedDecisions);
+                Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
+            });
+        }
+    }
+
+    // Puts a player kingdom at war with an NPC kingdom whose white peace offer is redirected into a player vote.
+    private (string PlayerKingdomId, string EnemyKingdomId, string PlayerClanId) RedirectNpcPeaceOfferToPlayerKingdom(
+        bool aiRulesKingdom = false)
+    {
+        var player = CreateSyncedPlayerContext(ControllerId, Clients.First());
+        var playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var enemyClanId = CreateSyncedNpcClan();
+
+        // The first clan placed in a kingdom becomes its ruler.
+        if (aiRulesKingdom) ConfigureClanInKingdom(CreateSyncedNpcClan("NpcPlayerKingdomRuler"), playerKingdomId);
+        ConfigureClanInKingdom(player.ClanId, playerKingdomId);
+        ConfigureClanInKingdom(enemyClanId, enemyKingdomId);
+        EnsureKingdomRegisteredEverywhere(playerKingdomId);
+        EnsureKingdomRegisteredEverywhere(enemyKingdomId);
+        ConfigureWarEverywhere(playerKingdomId, enemyKingdomId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(enemyClanId, out var enemyClan));
+
+            var npcDecision = new MakePeaceKingdomDecision(enemyClan, playerKingdom);
+            var peaceOutcome = npcDecision.DetermineInitialCandidates()
+                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
+                .Single(outcome => outcome.ShouldPeaceBeDeclared);
+            Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(npcDecision, peaceOutcome));
+        });
+
+        return (playerKingdomId, enemyKingdomId, player.ClanId);
     }
 
     [Fact]
@@ -6025,9 +6187,8 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         return CreateSyncedPlayerContext(ControllerId, Clients.First());
     }
 
-    private string CreateSyncedNpcClan()
+    private string CreateSyncedNpcClan(string npcControllerId = "NpcPeaceOfferEnemy")
     {
-        const string npcControllerId = "NpcPeaceOfferEnemy";
         var npc = CreateSyncedPlayerContext(npcControllerId, _ => false);
 
         RemovePlayerRegistration(Server, npcControllerId);

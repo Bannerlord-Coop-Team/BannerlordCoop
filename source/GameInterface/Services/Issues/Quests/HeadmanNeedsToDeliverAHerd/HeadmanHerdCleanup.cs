@@ -21,7 +21,6 @@ internal interface IHeadmanHerdCleanup : IGameAbstraction
     void RollbackGrant(IssueBase issue, Quest quest);
     void Forget(IssueBase issue);
     bool HasRememberedParty(IssueBase issue);
-    bool ReturnAlternativeTroops(IssueBase issue);
     void RemoveRemaining(Quest quest);
     void Finalize(IssueBase issue);
     void SyncData(IDataStore dataStore);
@@ -82,23 +81,6 @@ internal class HeadmanHerdCleanup : IHeadmanHerdCleanup
             parties.Remove(issue.StringId);
             grantSnapshots.Remove(issue.StringId);
         }
-    }
-
-    public bool ReturnAlternativeTroops(IssueBase issue)
-    {
-        // Completion and cancellation establish the current owner's scope, including after heir replacement.
-        var party = MobileParty.MainParty;
-        if (party == null) return true;
-
-        foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
-        {
-            if (element.Character.IsHero)
-                element.Character.HeroObject.ChangeState(Hero.CharacterStates.Active);
-        }
-
-        party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
-        issue.AlternativeSolutionSentTroops.Clear();
-        return true;
     }
 
     public void Finalize(IssueBase issue)

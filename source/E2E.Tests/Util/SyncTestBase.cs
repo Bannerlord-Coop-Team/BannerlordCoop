@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Autofac;
+using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Entity;
@@ -19,9 +20,9 @@ namespace E2E.Tests.Util
 
         internal IEnumerable<EnvironmentInstance> Clients => TestEnvironment.Clients;
 
-        public SyncTestBase(ITestOutputHelper output)
+        public SyncTestBase(ITestOutputHelper output, Action<ContainerBuilder>? configureDependencies = null)
         {
-            TestEnvironment = new E2ETestEnvironment(output);
+            TestEnvironment = new E2ETestEnvironment(output, configureDependencies: configureDependencies);
         }
 
         /// <summary>

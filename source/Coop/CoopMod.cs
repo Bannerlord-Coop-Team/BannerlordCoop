@@ -1,6 +1,10 @@
 ﻿using Autofac;
 using Common;
 using Common.Logging;
+#if DEBUG
+using Common.LiveTesting;
+#endif
+using Coop.Core.Common;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -12,7 +16,9 @@ using Coop.Lib.NoHarmony;
 using Coop.LiveTesting;
 #endif
 using Coop.UI.LoadGameUI;
+using GameInterface.Localization;
 using GameInterface;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
@@ -57,6 +63,8 @@ namespace Coop
     {
         public static UpdateableList Updateables => UpdateablesHolder.List;
 
+        private static TextObject HostSandboxText => new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox");
+
         // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
         private static class UpdateablesHolder
         {
@@ -76,7 +84,7 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
-        private IContainer mainMenuNoticesContainer;
+        private IContainer mainMenuContainer;
         private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
@@ -85,8 +93,10 @@ namespace Coop
 
 #if DEBUG
         private LiveTestControlServer liveTestControlServer;
-        private bool isDeferredClientJoin;
         private bool isLiveTestRun;
+        private bool isDeferredClientJoin;
+#else
+        private const bool isLiveTestRun = false;
 #endif
 
         public CoopMod()
@@ -172,10 +182,9 @@ namespace Coop
             Updateables.Add(new FpsLogger());
 
 #if DEBUG
-            isDeferredClientJoin = args.Any(a =>
-                                       a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase)) &&
-                                   LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
-            isLiveTestRun = LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
+            isLiveTestRun = LiveTestProtocol.GetRunToken(args) != null;
+            isDeferredClientJoin = isLiveTestRun && args.Any(a =>
+                a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase));
 #endif
 
             // Creates the handler during launch
@@ -268,6 +277,7 @@ namespace Coop
             const long maxLogFileSizeBytes = 30L * 1024 * 1024;
             const long preservedLogBeginningBytes = 1L * 1024 * 1024;
             const long compactedLogFileSizeBytes = 28L * 1024 * 1024;
+            // Repeat folding compares the entire event, so keep timestamps at whole seconds.
             var outputTemplate = "[({ProcessId}) {Timestamp:HH:mm:ss} {Level:u3} {SourceContext}] {Message:lj}{NewLine}{Exception}";
 
             var filePostfix = isServer ? "server" : "client";
@@ -293,15 +303,15 @@ namespace Coop
                 // Best effort delete
             }
 
+            LogManager.AddFileSink(new SizeLimitedFileSink(
+                filePath,
+                outputTemplate,
+                maxLogFileSizeBytes,
+                preservedLogBeginningBytes,
+                compactedLogFileSizeBytes));
             LogManager.Configuration
                 .Enrich.WithProcessId()
                 //.WriteTo.Debug(outputTemplate: outputTemplate) // Disabled: floods VS Output window causing frame hitching when debugger is attached
-                .WriteTo.Sink(new SizeLimitedFileSink(
-                    filePath,
-                    outputTemplate,
-                    maxLogFileSizeBytes,
-                    preservedLogBeginningBytes,
-                    compactedLogFileSizeBytes))
 #if DEBUG
                 .MinimumLevel.Debug();
 #else
@@ -529,7 +539,7 @@ namespace Coop
             Updateables.Add(GameThread.Instance);
 
 #if DEBUG
-            if (isAutoConnect && LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs()))
+            if (isAutoConnect && isLiveTestRun)
             {
                 liveTestControlServer = new LiveTestControlServer(
                     isServer,
@@ -552,7 +562,9 @@ namespace Coop
 #if DEBUG
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject(isServer ? "Host Co-op Sandbox" : "Join Co-op Sandbox"),
+                    isServer
+                        ? HostSandboxText
+                        : CoopMenuTexts.JoinSandbox,
                     9990,
                     () =>
                     {
@@ -564,8 +576,7 @@ namespace Coop
                         }
                         else if (!Coop.StartAsClient())
                         {
-                            InformationManager.DisplayMessage(new InformationMessage(
-                                CoopartiveMultiplayerExperience.StartRefusedNotice));
+                            InformationText.Show(ConnectionTexts.StartRefused);
                         }
                     },
                     () => { return (false, new TextObject("")); }
@@ -573,7 +584,7 @@ namespace Coop
 #else
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject("Host Co-op Sandbox"),
+                    HostSandboxText,
                     9990,
                     () =>
                     {
@@ -591,7 +602,7 @@ namespace Coop
             JoinCoopGame =
                 new InitialStateOption(
                   "Join Coop Game",
-                  new TextObject("Join Co-op Sandbox"),
+                  CoopMenuTexts.JoinSandbox,
                   9991,
                   JoinWindow,
               () => { return (false, new TextObject("")); }
@@ -608,6 +619,13 @@ namespace Coop
 
             if (ContainerProvider.TryResolve<IGameInterface>(out var gameInterface))
                 gameInterface.PatchGameStarted();
+
+            // Names the mods whose coop addons run, so a crash report points at the right author.
+            if (ContainerProvider.TryResolve<ILoadedCoopAddons>(out var loadedAddons) &&
+                loadedAddons.Names.Count > 0)
+            {
+                CrashDiagnostics.SetAddons(string.Join(", ", loadedAddons.Names));
+            }
 
             if (ModInformation.IsClient && ContainerProvider.TryResolve<IChatService>(out var chatService))
                 chatService.Initialize();
@@ -635,24 +653,30 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
-            StartMainMenuNotices();
+            StartMainMenuServices();
         }
 
-        private void StartMainMenuNotices()
+        private void StartMainMenuServices()
         {
-            if (isServer || mainMenuNoticesContainer != null) return;
+            if (mainMenuContainer != null) return;
 
             try
             {
                 var builder = new ContainerBuilder();
-                builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
-                mainMenuNoticesContainer = builder.Build();
-                mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
+                builder.RegisterModule(new LinkOpenerModule(isLiveTestRun));
+                if (!isServer)
+                {
+                    builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
+                }
+
+                mainMenuContainer = builder.Build();
+                ContainerProvider.SetMenuLinkOpener(mainMenuContainer.Resolve<ILinkOpener>());
+                mainMenuNoticesOverlay = mainMenuContainer.ResolveOptional<IMainMenuNoticesOverlay>();
             }
             catch (Exception exception)
             {
-                // The notices are optional, so a failure here must not stop the main menu from opening.
-                Logger.Error(exception, "Main menu notices could not be started");
+                // A menu service failure must not stop the main menu from opening.
+                Logger.Error(exception, "Co-op main menu services could not be started");
             }
         }
 
@@ -671,12 +695,14 @@ namespace Coop
         {
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
-            mainMenuNoticesContainer?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
 #endif
+            ContainerProvider.SetMenuLinkOpener(null);
+            mainMenuContainer?.Dispose();
             base.OnSubModuleUnloaded();
+            LogManager.CloseAndFlush();
         }
 
         private bool m_IsFirstTick = true;
@@ -866,7 +892,7 @@ namespace Coop
 
             Logger.Fatal(ex, "Unhandled exception");
             Logger.Fatal(ex.StackTrace);
-            Serilog.Log.CloseAndFlush();
+            if (e.IsTerminating) LogManager.CloseAndFlush();
         }
 
         internal static void JoinWindow()

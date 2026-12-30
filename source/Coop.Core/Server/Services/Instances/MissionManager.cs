@@ -31,8 +31,11 @@ public interface IMissionManager
     /// <summary>Authorize one NAT punch on the requesting campaign session.</summary>
     bool TryAuthorizeIntroduction(NetPeer peer, string controllerId, string instanceId, Guid requestId, out string token);
 
-    /// <summary>Resolve a relay target only when source and target are current members of the named instance.</summary>
-    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer);
+    /// <summary>
+    /// Resolve a relay target only when source and target are current members of the named instance, naming the
+    /// source's controller so the receiver can gate the forwarded payload on its own view of membership.
+    /// </summary>
+    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId);
 
     /// <summary>Immediately fence relay traffic tied to a peer before its queued leave or disconnect.</summary>
     void RevokeRelay(NetPeer peer);
@@ -378,9 +381,10 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
         }
     }
 
-    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer)
+    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId)
     {
         peer = null;
+        sourceControllerId = null;
 
         if (sourcePeer == null || string.IsNullOrEmpty(instanceId))
             return false;
@@ -405,6 +409,7 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
             }
 
             peer = targetMembership.Peer;
+            sourceControllerId = sourceMembership.ControllerId;
             return true;
         }
     }

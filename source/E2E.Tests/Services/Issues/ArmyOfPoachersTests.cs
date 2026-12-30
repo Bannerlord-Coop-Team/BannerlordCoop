@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -247,6 +247,7 @@ public class ArmyOfPoachersTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
+        scenario.ExpireQuest(Owner);
         Owner.Call(() => quest.CompleteQuestWithTimeOut());
 
         AssertOutcome(false, -5f, -30f);
@@ -271,6 +272,7 @@ public class ArmyOfPoachersTests : IDisposable
             MakePrisoner(owner, Get<MobileParty>(Server, captorId).Party);
         });
 
+        scenario.ExpireQuest(Owner);
         WithRecordedReleases(() =>
         {
             Owner.Call(() => QuestOf(Owner).CompleteQuestWithTimeOut());
@@ -424,6 +426,35 @@ public class ArmyOfPoachersTests : IDisposable
             Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         else
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
+    public void AnotherPartyDefeatingThePoachersCancelsTheQuestWhenTheCaptiveOwnersPartyIsMissing()
+    {
+        Accept();
+        AttachParty();
+        Hero owner = null!;
+        Server.Call(() =>
+        {
+            owner = Get<Hero>(Server, playerA.HeroId);
+            var other = Get<MobileParty>(Server, playerB.MobilePartyId);
+            var poachers = Get<MobileParty>(Server, poachersId);
+            var battle = MapEventBattleFactory.CreateMapEvent(other.Party, poachers.Party, default);
+            Assert.NotNull(battle);
+            battle.BattleState = BattleState.AttackerVictory;
+
+            QuestScenario.CaptureOwner(Server, owner, other, partyRegistered: false);
+            using (new MainHeroSubstitutionScope(Get<Hero>(Server, playerB.HeroId), other))
+                battle.FinalizeEvent();
+        }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+
+        WithRecordedReleases(() =>
+        {
+            Server.PumpGameThread();
+            var release = Assert.Single(releases);
+            Assert.Same(owner, release.Prisoner);
+        });
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     // v1.5.7 StartQuestBattle opens the village center with the "land_raid" scene level (v1.4.8 passed none).

@@ -1,5 +1,5 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;

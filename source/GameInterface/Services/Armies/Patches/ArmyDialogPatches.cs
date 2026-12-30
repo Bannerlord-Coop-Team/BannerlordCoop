@@ -86,7 +86,7 @@ internal class ArmyDialogPatches
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_encounter_abandon_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixgame_menu_encounter_abandon_on_consequence(EncounterGameMenuBehavior __instance)
+    private static bool Prefixgame_menu_encounter_abandon_on_consequence()
     {
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         var mainParty = MobileParty.MainParty;
@@ -94,7 +94,7 @@ internal class ArmyDialogPatches
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
 
-        MobileParty.MainParty.Army = null;
+        mainParty.Army = null;
         armyLeaver.Leave(mainParty);
 
         PlayerEncounter.Finish(true);
@@ -109,7 +109,7 @@ internal class ArmyDialogPatches
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.leave_army_after_attack_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixleave_army_after_attack_on_consequence(EncounterGameMenuBehavior __instance)
+    private static bool Prefixleave_army_after_attack_on_consequence()
     {
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         var mainParty = MobileParty.MainParty;
@@ -126,9 +126,7 @@ internal class ArmyDialogPatches
             MessageBroker.Instance.Publish(mainParty, new EndSettlementEncounterAttempted(mainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-
         armyLeaver.Leave(mainParty);
-
         return false;
     }
 

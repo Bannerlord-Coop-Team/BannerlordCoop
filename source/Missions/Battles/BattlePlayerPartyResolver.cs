@@ -15,7 +15,13 @@ public interface IBattlePlayerPartyResolver
     /// <summary>The player party and hero behind a controller id, from the session-scoped player registry.</summary>
     bool TryGetPlayerParty(string controllerId, out PartyBase party, out Hero hero);
 
-    /// <summary>Whether an agent is the player's hero or a troop whose origin party is the player's party.</summary>
+    /// <summary>Whether an agent is the local player's hero or a troop whose origin party is the local player's party.</summary>
+    bool IsLocalPartyAgent(Agent agent);
+
+    /// <summary>
+    /// Whether an agent is the player's hero or a troop from the player's party.
+    /// Safe for deleted agents because it only reads the agent's managed Character and Origin.
+    /// </summary>
     bool IsOwnPartyAgent(Agent agent, PartyBase playerParty, Hero playerHero);
 }
 
@@ -47,8 +53,9 @@ public class BattlePlayerPartyResolver : IBattlePlayerPartyResolver
         return party != null;
     }
 
-    // The remote counterpart of OwnedAgentReplicator.IsOwnPartyAgent, which compares against PartyBase.MainParty. The hero
-    // check covers a hero agent whose origin party did not resolve at spawn.
+    public bool IsLocalPartyAgent(Agent agent) => IsOwnPartyAgent(agent, PartyBase.MainParty, Hero.MainHero);
+
+    // The hero check covers a hero agent whose origin party did not resolve at spawn.
     public bool IsOwnPartyAgent(Agent agent, PartyBase playerParty, Hero playerHero)
     {
         if (playerHero != null && agent.Character is CharacterObject character && character.IsHero && character.HeroObject == playerHero)

@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.ObjectManager;
@@ -263,7 +264,7 @@ public class BattleShipCaptureReplicatorTests
     [Fact]
     public void DescribeReason_NamesAnUnavailableSwap()
     {
-        Assert.Contains("can't change hands", BattleShipCaptureReplicator.DescribeReason(ShipCaptureRefusal.SwapUnavailable));
+        Assert.Contains("can't change hands", BattleShipCaptureReplicator.DescribeReason(ShipCaptureRefusal.SwapUnavailable).ToString());
     }
 
     // The crew still holds the hull, so the authority refuses and tells the captor why.
@@ -921,7 +922,7 @@ public class BattleShipCaptureReplicatorTests
             Session.SetupGet(s => s.IsNaval).Returns(true);
             Session.SetupGet(s => s.HasInstance).Returns(true);
 
-            Engine.SetupGet(e => e.Hulls).Returns(() => LiveHulls);
+            Engine.Setup(e => e.ContainsHull(It.IsAny<MissionObject>())).Returns((MissionObject hull) => LiveHulls.Contains(hull));
             Engine.Setup(e => e.AgentsOnDeck(It.IsAny<MissionObject>())).Returns(Array.Empty<Agent>());
             Engine.Setup(e => e.ParkHullAgents(It.IsAny<MissionObject>())).Returns(Array.Empty<HullSwapAgent>());
             Engine.Setup(e => e.SideOf(It.IsAny<MissionObject>())).Returns((MissionObject hull) =>
@@ -947,11 +948,11 @@ public class BattleShipCaptureReplicatorTests
                 HullAuthority, Arrivals, Ledger);
             Exchange = new BattleShipCaptureReplicator(Network.Object, Broker, context, Engine.Object, CaptureEngine.Object,
                 HullAuthority, Applier, Arrivals);
-            Broker.Subscribe<SendInformationMessage>(Handle_Told);
+            Broker.Subscribe<ShowLocalizedInformation>(Handle_Told);
         }
 
         // Keeps the told lines; an instance method, so the broker's weak delegate stays alive with the harness.
-        private void Handle_Told(MessagePayload<SendInformationMessage> payload) => Told.Add(payload.What.Text);
+        private void Handle_Told(MessagePayload<ShowLocalizedInformation> payload) => Told.Add(payload.What.Text.ToString());
 
         // A hull on a side, registered under its authority with a formation of its own.
         public NetworkShipInfo Register(string authority, BattleSideEnum side, bool npc = false, Guid? shipId = null)

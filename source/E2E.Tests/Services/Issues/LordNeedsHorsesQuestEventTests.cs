@@ -24,7 +24,6 @@ public class LordNeedsHorsesQuestEventTests : IDisposable
 {
     private const string ControllerA = "player-A";
     private const string IssueId = "horse_events";
-    private const int Mounts = 6;
     private const int Requested = 4;
 
     private static readonly MethodBase[] LogTexts =
@@ -74,41 +73,7 @@ public class LordNeedsHorsesQuestEventTests : IDisposable
     }
 
     [Fact]
-    public void TheMountsLeaveTheOwnerOnlyOnTheServer()
-    {
-        var mount = DefaultItems.Grain;
-
-        foreach (var instance in new[] { Server, ClientA })
-        {
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var ownerParty));
-                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(captorPartyId, out var giverParty));
-                Assert.True(instance.ObjectManager.TryGetObject<Hero>(player.HeroId, out var owner));
-                Assert.True(instance.ObjectManager.TryGetObject<Hero>(giverId, out var giver));
-
-                using (new AllowedThread())
-                {
-                    owner._partyBelongedTo = ownerParty;
-                    giver._partyBelongedTo = giverParty;
-                    ownerParty.ItemRoster.Clear();
-                    giverParty.ItemRoster.Clear();
-                    ownerParty.ItemRoster.AddToCounts(mount, Mounts);
-                }
-
-                var quest = (Quest)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Quest));
-                quest.GiveMounts(owner, giver, ownerParty.ItemRoster.GetElementCopyAtIndex(0), Requested);
-
-                var expectedOwner = instance == Server ? Mounts - Requested : Mounts;
-                var expectedGiver = instance == Server ? Requested : 0;
-                Assert.Equal(expectedOwner, ownerParty.ItemRoster.GetItemNumber(mount));
-                Assert.Equal(expectedGiver, giverParty.ItemRoster.GetItemNumber(mount));
-            });
-        }
-    }
-
-    [Fact]
-    public void AHandInMovesTheMountsOnTheServerAndTheOwnersReplayDoesNotMoveThemAgain()
+    public void AHandInMovesTheMountsAndAwardsRenownOnlyOnce()
     {
         var mount = DefaultItems.Grain;
         SetUpHandIn(mount, carried: 2 * Requested);
@@ -120,6 +85,10 @@ public class LordNeedsHorsesQuestEventTests : IDisposable
         Assert.Equal(Requested, MountsOf(Server, captorPartyId, mount));
         // The client's replay leaves the roster to the server's sync, which these test rosters are not registered for
         Assert.Equal(2 * Requested, MountsOf(ClientA, player.MobilePartyId, mount));
+        foreach (var instance in Instances)
+        {
+            instance.Call(() => Assert.Equal(1f, instance.GetRegisteredObject<Hero>(player.HeroId).Clan.Renown));
+        }
 
         ClientA.Call(() =>
         {

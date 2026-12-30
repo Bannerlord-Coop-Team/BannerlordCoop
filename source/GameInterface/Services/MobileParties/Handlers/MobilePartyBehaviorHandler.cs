@@ -1,8 +1,9 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Interfaces;
@@ -39,6 +40,10 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot;
     private readonly IPartyNavigationRepair partyNavigationRepair;
+    private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly IPartyPositionAuthority positionAuthority;
+    private readonly IPredictedPathReconciler predictedPathReconciler;
+    private uint lastPointOrderSequence;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -46,7 +51,10 @@ internal class MobilePartyBehaviorHandler : IHandler
         IMobilePartyInterface mobilePartyInterface,
         IObjectManager objectManager,
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
-        IPartyNavigationRepair partyNavigationRepair)
+        IPartyNavigationRepair partyNavigationRepair,
+        IMenuOptionsRefresher menuOptionsRefresher,
+        IPartyPositionAuthority positionAuthority,
+        IPredictedPathReconciler predictedPathReconciler)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -54,6 +62,9 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.mobilePartyInterface = mobilePartyInterface;
         this.objectManager = objectManager;
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
+        this.menuOptionsRefresher = menuOptionsRefresher;
+        this.positionAuthority = positionAuthority;
+        this.predictedPathReconciler = predictedPathReconciler;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -86,6 +97,10 @@ internal class MobilePartyBehaviorHandler : IHandler
         if (ModInformation.IsClient)
         {
             data.OriginControllerId = controllerIdProvider.ControllerId;
+            if (!ModInformation.IsNavalEnabled && data.PartyMoveMode == MoveModeType.Point &&
+                !data.ForcePosition && !data.ResetMovementToHold)
+                data.PointOrderSequence = ++lastPointOrderSequence;
+
             latestPredictions[data.MobilePartyId] = data;
             messageBroker.Publish(this, new ControlledPartyBehaviorUpdated(data));
             return;
@@ -96,7 +111,8 @@ internal class MobilePartyBehaviorHandler : IHandler
 
     public void Handle_UpdatePartyBehavior(MessagePayload<UpdatePartyBehavior> obj)
     {
-        var data = obj.What.BehaviorUpdateData;
+        var serverUpdate = obj.What.BehaviorUpdateData;
+        var data = serverUpdate;
 
         Action apply = () =>
         {
@@ -169,20 +185,34 @@ internal class MobilePartyBehaviorHandler : IHandler
 
                 if (ModInformation.IsClient)
                 {
+                    // Two clicks on the same destination can have different starts.
+                    bool isReplyToLatestPointOrder = isSelfEcho && data.PointOrderSequence != 0 &&
+                        data.PointOrderSequence == serverUpdate.PointOrderSequence;
+                    if (isReplyToLatestPointOrder)
+                        predictedPathReconciler.Reconcile(party, serverUpdate);
+
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
-                    if (!data.ForcePosition && ShouldApplyAuthoritativePosition(
-                            isSelfEcho,
-                            data.ForcePosition,
+                    if (!data.ForcePosition && !isSelfEcho && positionAuthority.TakesServerPosition(
                             party.PartyMoveMode == MoveModeType.Hold,
                             party.Position,
                             data.PartyPosition))
                         party.Position = data.PartyPosition;
                 }
+
+                // Menu options read the sea state and the anchor, so refresh after every forced position, not only a sea state flip
+                if (ModInformation.IsClient && data.ForcePosition && party == MobileParty.MainParty)
+                    menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
             }
 
             if (ModInformation.IsServer)
             {
-                PublishAuthoritativeBehavior(party, data.OriginControllerId, data.ForcePosition, data.ResetMovementToHold);
+                // Vanilla checks the target on the next movement tick, missing a detour ordered and cancelled between ticks.
+                if (party._pathMode && party._pathLastPosition != party.MoveTargetPoint)
+                    party.ResetPath();
+
+                // On a repeat the cached route already started elsewhere.
+                PublishAuthoritativeBehavior(party, data.OriginControllerId, data.ForcePosition, data.ResetMovementToHold,
+                    party._pathMode ? 0u : data.PointOrderSequence);
 
                 // A player order is the moment a frozen server copy shows: free it before it is ticked.
                 partyNavigationRepair.TryRepairForOrder(party);
@@ -201,7 +231,8 @@ internal class MobilePartyBehaviorHandler : IHandler
             GameThread.RunSafe(apply, context: nameof(MobilePartyBehaviorHandler));
     }
 
-    private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition, bool resetMovementToHold)
+    private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition,
+        bool resetMovementToHold, uint pointOrderSequence = 0)
     {
         if (!mobilePartyBehaviorSnapshot.TryCreate(
                 party,
@@ -212,6 +243,7 @@ internal class MobilePartyBehaviorHandler : IHandler
         }
 
         authoritativeData.OriginControllerId = originControllerId;
+        authoritativeData.PointOrderSequence = pointOrderSequence;
         authoritativeData.ForcePosition = forcePosition;
         authoritativeData.ResetMovementToHold = resetMovementToHold;
         messageBroker.Publish(this, new PartyBehaviorUpdated(ref authoritativeData));
@@ -235,16 +267,5 @@ internal class MobilePartyBehaviorHandler : IHandler
 
         var partyId = Compact(data.MobilePartyId, typeof(MobileParty));
         return latestPredictions.TryGetValue(partyId, out data);
-    }
-
-    internal static bool ShouldApplyAuthoritativePosition(
-        bool isSelfEcho,
-        bool forcePosition,
-        bool isHolding,
-        CampaignVec2 currentPosition,
-        CampaignVec2 authoritativePosition)
-    {
-        return !isSelfEcho &&
-            (forcePosition || isHolding || currentPosition.IsOnLand != authoritativePosition.IsOnLand);
     }
 }

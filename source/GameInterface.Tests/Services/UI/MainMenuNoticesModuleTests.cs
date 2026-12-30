@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using GameInterface.Services.UI;
 using GameInterface.Services.UI.MainMenuNotices;
 using System;
 using TaleWorlds.Library;
@@ -35,6 +36,7 @@ public class MainMenuNoticesModuleTests
     public void Container_ResolvesTheOverlayBeforeTheEngineFileHelperIsAvailable()
     {
         var builder = new ContainerBuilder();
+        builder.RegisterModule(new LinkOpenerModule(isLiveTestRun: false));
         builder.RegisterModule(new MainMenuNoticesModule(
             new[] { "/coopnoticesurl", "http://127.0.0.1:8123/notices/notices.json" }, allowManifestOverride: true));
         using var container = builder.Build();

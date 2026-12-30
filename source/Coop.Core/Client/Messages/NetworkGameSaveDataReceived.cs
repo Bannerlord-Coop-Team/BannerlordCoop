@@ -1,6 +1,6 @@
 ﻿// Ignore Spelling: Guids
 
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Alleys;
 using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;

@@ -47,7 +47,7 @@ internal class PostBattleScreensPatches
 
     // Both gates run for every AI decision, so the default (off) skips the container lookup.
     private static bool IsProtectedFromAi(MobileParty target, MobileParty attacker) =>
-        ModConfigProvider.ModOptions.PostBattleAiAmnestySeconds > 0 &&
+        ModConfigProvider.ModOptions.PostBattleAiAmnestySeconds > ModOptionsData.DisabledPostBattleAiAmnestySeconds &&
         ModInformation.IsServer &&
         ContainerProvider.TryResolve<PostBattleScreens>(out var screens) &&
         screens.IsProtectedFrom(target, attacker);

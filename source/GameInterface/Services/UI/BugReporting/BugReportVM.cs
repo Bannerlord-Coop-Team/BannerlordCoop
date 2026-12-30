@@ -1,12 +1,16 @@
-﻿using GameInterface.Services.BugReporting.Messages;
+﻿using GameInterface.Localization;
+using GameInterface.Services.BugReporting.Messages;
 using System;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.BugReporting;
 
 /// <summary>Backs the in-game bug-report button and submission form.</summary>
 internal sealed class BugReportVM : ViewModel
 {
+    private static TextObject SendFailedText => new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.");
+
     private readonly Func<string, string, bool> submit;
     private string summary = string.Empty;
     private string description = string.Empty;
@@ -25,27 +29,27 @@ internal sealed class BugReportVM : ViewModel
     public event Action Submitted;
 
     [DataSourceProperty]
-    public string ButtonText => "Report Coop Bug";
+    public string ButtonText => CoopMenuTexts.ReportBug.ToString();
 
     [DataSourceProperty]
-    public string TitleText => "Report Coop Bug";
+    public string TitleText => CoopMenuTexts.ReportBug.ToString();
 
     [DataSourceProperty]
-    public string DisclosureText =>
-        "Your network ID, summary, and description will be published in a public GitHub issue. " +
-        "Included logs are available through public links, with no guaranteed remote expiry.";
+    public string DisclosureText => new TextObject(
+        "{=str_coop_bugreport_disclosure}" +
+        "Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry.").ToString();
 
     [DataSourceProperty]
-    public string SummaryLabel => "Summary";
+    public string SummaryLabel => new TextObject("{=str_coop_bugreport_summary}Summary").ToString();
 
     [DataSourceProperty]
-    public string DescriptionLabel => "Description";
+    public string DescriptionLabel => new TextObject("{=str_coop_bugreport_description}Description").ToString();
 
     [DataSourceProperty]
-    public string SubmitButtonText => "Submit";
+    public string SubmitButtonText => SharedTexts.Submit.ToString();
 
     [DataSourceProperty]
-    public string CancelButtonText => "Cancel";
+    public string CancelButtonText => SharedTexts.Cancel.ToString();
 
     [DataSourceProperty]
     public int MaximumSummaryLength => NetworkRequestBugReport.MaximumSummaryLength;
@@ -144,12 +148,12 @@ internal sealed class BugReportVM : ViewModel
         var normalizedDescription = (Description ?? string.Empty).Trim();
         if (normalizedSummary.Length == 0)
         {
-            ValidationMessage = "Enter a summary.";
+            ValidationMessage = new TextObject("{=str_coop_bugreport_enter_summary}Enter a summary.").ToString();
             return;
         }
         if (normalizedDescription.Length == 0)
         {
-            ValidationMessage = "Enter a description.";
+            ValidationMessage = new TextObject("{=str_coop_bugreport_enter_description}Enter a description.").ToString();
             return;
         }
 
@@ -164,7 +168,7 @@ internal sealed class BugReportVM : ViewModel
         }
         catch (Exception)
         {
-            ValidationMessage = "The bug report could not be sent.";
+            SetSubmissionFailed();
             return;
         }
 
@@ -190,6 +194,11 @@ internal sealed class BugReportVM : ViewModel
     internal void SetSubmissionError(string message)
     {
         ValidationMessage = message;
+    }
+
+    internal void SetSubmissionFailed()
+    {
+        ValidationMessage = SendFailedText.ToString();
     }
 
     internal void SetPresentationVisible(bool visible)

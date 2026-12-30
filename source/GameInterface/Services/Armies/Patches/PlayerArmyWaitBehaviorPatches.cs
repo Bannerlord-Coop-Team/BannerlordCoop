@@ -178,7 +178,7 @@ internal class PlayerArmyWaitBehaviorPatches
 
     [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_leave_on_consequence))]
     [HarmonyPrefix]
-    private static bool WaitMenuLeavePrefix(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
+    private static bool WaitMenuLeavePrefix()
     {
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
@@ -194,14 +194,13 @@ internal class PlayerArmyWaitBehaviorPatches
             MessageBroker.Instance.Publish(MobileParty.MainParty, new EndSettlementEncounterAttempted(MobileParty.MainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-
         armyLeaver.Leave(MobileParty.MainParty);
         return false;
     }
 
     [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixwait_menu_army_abandon_on_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
+    private static bool WaitMenuAbandonPrefix(PlayerArmyWaitBehavior __instance)
     {
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
@@ -212,20 +211,8 @@ internal class PlayerArmyWaitBehaviorPatches
         {
             GameMenu.ExitToLast();
         }
-
         armyLeaver.Abandon(MobileParty.MainParty);
 
-        return false;
-    }
-
-    [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.player_kicked_out_from_army_consequence))]
-    [HarmonyPrefix]
-    private static bool Prefixplayer_kicked_out_from_army_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
-    {
-        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
-        armyLeaver.Leave(MobileParty.MainParty);
-
-        PlayerArmyWaitBehavior.army_dispersed_continue_on_consequence(args);
         return false;
     }
 }

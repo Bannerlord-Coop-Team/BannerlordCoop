@@ -88,10 +88,10 @@ public class TournamentCanonicalClientFlowTests : SyncTestBase
         Assert.Equal(2, Volatile.Read(ref removalCount));
     }
 
-    private void Broadcast<T>(T message) where T : Common.Messaging.IMessage
+    private void Broadcast<T>(T message) where T : Coop.Api.Messaging.IMessage
         => Server.Call(() => Server.Resolve<INetwork>().SendAll(message));
 
-    private void Send<T>(EnvironmentInstance client, T message) where T : Common.Messaging.IMessage
+    private void Send<T>(EnvironmentInstance client, T message) where T : Coop.Api.Messaging.IMessage
         => Server.Call(() => Server.Resolve<INetwork>().Send(client.NetPeer, message));
 
     private static void SetControllerId(EnvironmentInstance client, string controllerId)

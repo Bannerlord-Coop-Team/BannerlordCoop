@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;

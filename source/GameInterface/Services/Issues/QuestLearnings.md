@@ -1,4 +1,4 @@
-# Quest learnings
+﻿# Quest learnings
 
 Shared notes for anyone working on quests. Add things here that apply to more than one quest. Keep each entry
 short: what goes wrong and what to do instead.
@@ -25,18 +25,38 @@ it once the user agrees:
 ### Who runs what
 
 - **Check how a world event reaches the quest.** The server's mirror quest is never started, so its own vanilla
-  listeners never fire there. Check `QuestWorldEventRelayPatches` for the listener first. If it's missing, ask
-  before adding a framework relay. Hero death and coercion map events are shared relays; only forcing supplies
-  or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as `OnPrisonerTaken`,
-  still needs a per-quest dispatch. (#3810)
+  listeners never fire there. Check `IssueGiverDeathDispatchPatches` for `OnHeroKilled` and
+  `QuestWorldEventRelayPatches` for other listeners. If a relay is missing, ask before adding it. Only forcing
+  supplies or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as
+  `OnPrisonerTaken`, still needs a per-quest dispatch. (#3810, #5194)
+- **Keep the giver's death listener with a blocked cancellation.** A `CampaignEventDispatcher.OnHeroKilled`
+  postfix runs after `IssueManager.OnHeroKilled`, which can already have detached the quest and skipped its
+  branch reward. The shared prefix runs the listener first. If the owner has no party,
+  `IssueCancellationCoordinator` retries that listener as the owner before the
+  generic cancellation, without relaying the death again to the other quests. Catch listener failures on
+  retry so cancellation can still end an attached quest. Dismissing the issue alone leaves it running. (#5194)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **The owner's dialog and quest listeners only run on the owner's client.** State a consequence or listener sets
+  (`_isPayingForGoods`) stays at vanilla's default on the server, so a server check on it always fails, and a payment
+  in it is never charged because `GiveGoldAction` is blocked on clients. Send the choice as a request the server
+  checks and applies as the owner, then reply to the owner, like `GangLeaderDealHandler`. Evidence the client sends
+  right before its own branch request can't tell a stale request from a fresh one. (#4025)
+- **Use the owner's current party to check battle participation.** A substituted `MainParty` can be a registered
+  party the owner has left, or null when none resolves. Compare with
+  `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
+- **Decide who fought a battle with the shared trackers.** A defeated party is gone before the battle completes, and a
+  retreated one stays on its side until the map event is finalized. Record joins from `MapEventInvolvedPartiesAdded`,
+  check `IRetreatedMapEventPartyTracker`, and keep the rule in a static classifier that a unit test can call, like
+  `GangLeaderHideoutBattleService.Classify`. (#4025)
 - **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
-  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
-  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
-  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there. `IOutcomeDispatcher.RunAsOwners` swaps
+  in `IIssueOwnerResolver.TryResolveOwnerParty`, and leaves `MainParty` null when no party resolves. A hand-built
+  `MainHeroSubstitutionScope` needs the same party and `clearPartyIfMissing: true`. In a listener, read
+  `MobileParty.MainParty?.Party`, because
+  `PartyBase.MainParty` throws when the party is null. (#3951, #5190)
 
 ### Server authority
 
@@ -58,6 +78,8 @@ it once the user agrees:
 - **Server checks must run as the owner.** `CanAccept`, fee and difficulty checks that run before
   `MainHeroSubstitutionScope` and `IssueDifficultyOverride` use the server's own `PlayerProgress`, which is per
   machine. Run them in the same scope as the charge. (#3834)
+- **Resolve a request's sender with `IIssueOwnerResolver.TryResolveRequestingOwner`.** It checks the sender owns the
+  issue and returns their hero and party, so a request handler doesn't copy that chain. (#4025)
 - **Check the owner can pay on the server.** `Hero.Gold` clamps at 0, so a fee charged without a server-side check
   lets the companion go out when the owner's gold dropped after the dialog. (#3834)
 - **Don't be stricter than vanilla.** A server check vanilla doesn't have (a 120 skill companion when vanilla only
@@ -111,6 +133,11 @@ it once the user agrees:
   the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
   server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
+- **Test a finalization proof with the real quest type.** `QuestScenario`'s `UnstartedQuest` fails the proof's quest
+  type check, so the checks after it never run. Attach an uninitialized real quest with the fields its constructor
+  sets, like `GangLeaderNeedsToOffloadStolenGoodsTests`. (#4025)
+- **Log missing dialog lines when rewiring consequences.** A game update that changes a text id leaves the
+  original client-side consequence in place. See `GangLeaderDealHandler.RewireDealLines`. (#4025)
 - **World-event replay already suppresses local quest endings.** `IsClientEndingOutsideReplay` drops endings
   when a client applies a world event under `AllowedThread`. To test a quest listener's own gate, check a side
   effect it blocks, such as the crime request that vanilla `OnTimedOut` would send during ending replay. (#3948)

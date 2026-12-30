@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
@@ -341,7 +341,8 @@ internal class CraftingCampaignBehaviorCraftingHandler : IHandler
                 craftingOrder,
                 craftedItem,
                 craftingHero,
-                playerHero));
+                playerHero,
+                weaponModifier));
 
             gainedXp = craftingOrder.GetOrderExperience(craftedItem, weaponModifier) + Campaign.Current.Models.SmithingModel.GetSkillXpForSmithingInCraftingOrderMode(craftedItem);
         }

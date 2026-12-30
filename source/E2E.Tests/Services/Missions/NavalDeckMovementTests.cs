@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Extensions;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
@@ -194,6 +194,22 @@ public sealed class NavalDeckMovementTests : MissionTestEnvironment
             Assert.False(receiver.HasTarget);
             Assert.Equal(0, receiver.Mirror.SetTargetPositionAndDirectionCalls + receiver.Mirror.TeleportToPositionCalls);
             Assert.Equal(1, (long)receiver.Deck["rejected"]!);
+        });
+    }
+
+    [Fact]
+    public void FastDeckPuppet_KeepsItsTargetFrame()
+    {
+        using var fixture = new MissionEngineFixture();
+        WithReceiver(fixture, receiver =>
+        {
+            AgentData data = receiver.Data(false, Vec3.Zero);
+            OnDeck(ref data, receiver.HullId, Local, 5f);
+
+            receiver.Receive(data);
+            receiver.Tick();
+
+            Assert.Equal(AgentMovementLockedState.FrameLocked, receiver.Mirror.MovementLockedState);
         });
     }
 

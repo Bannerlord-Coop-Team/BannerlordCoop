@@ -1,5 +1,6 @@
 ﻿using Common.Extensions;
 using GameInterface.Serialization.Native;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,8 @@ namespace GameInterface.Serialization
     public interface IBinaryPackageFactory
     {
         IObjectManager ObjectManager { get; }
+
+        IGameItemList GameItemList { get; }
 
         T GetBinaryPackage<T>(object obj);
 
@@ -27,9 +30,12 @@ namespace GameInterface.Serialization
 
         public IObjectManager ObjectManager { get; }
 
-        public BinaryPackageFactory(IObjectManager objectManager)
+        public IGameItemList GameItemList { get; }
+
+        public BinaryPackageFactory(IObjectManager objectManager, IGameItemList gameItemList)
         {
             ObjectManager = objectManager;
+            GameItemList = gameItemList;
         }
 
         private readonly Dictionary<ObjectAndType, IBinaryPackage> InstantiatedPackages = new Dictionary<ObjectAndType, IBinaryPackage>();

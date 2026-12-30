@@ -1,12 +1,13 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Session.Messages;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
 using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Core.Common.Session;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
@@ -14,6 +15,7 @@ using GameInterface.Services.UI.JoinCancel;
 using GameInterface.Services.UI.Messages;
 using Moq;
 using System;
+using TaleWorlds.Localization;
 using Xunit;
 using Xunit.Abstractions;
 using IGameInterface = GameInterface.IGameInterface;
@@ -66,7 +68,7 @@ namespace Coop.Tests.Client.States
 
             loadingInterfaceMock.Verify(x => x.ShowLoadingScreen(
                 joinAttempt.Title, joinAttempt.Description), Times.Once);
-            overlayMock.Verify(x => x.Show(joinAttempt.CancelLabel), Times.Once);
+            overlayMock.Verify(x => x.Show(joinAttempt.CancelLabel.ToString()), Times.Once);
         }
 
         [Fact]
@@ -78,7 +80,7 @@ namespace Coop.Tests.Client.States
             DrainGameThread();
 
             loadingInterfaceMock.Verify(x => x.ShowLoadingScreen(
-                It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                It.IsAny<TextObject>(), It.IsAny<TextObject>()), Times.Never);
             overlayMock.Verify(x => x.Show(It.IsAny<string>()), Times.Never);
         }
 
@@ -105,6 +107,17 @@ namespace Coop.Tests.Client.States
 
             overlayMock.Verify(x => x.Hide(), Times.Once);
             loadingInterfaceMock.Verify(x => x.HideLoadingScreen(), Times.Never);
+        }
+
+        [Fact]
+        public void ServerLoadProgress_WhileDialing_ShowsWakingServerOnTheConnectingScreen()
+        {
+            var state = StartDialing();
+
+            state.Handle_ServerLoadProgressReceived(Payload(new ServerLoadProgressReceived(42)));
+
+            loadingInterfaceMock.Verify(x => x.SetLoadingMessage(joinAttempt.Title,
+                It.Is<TextObject>(text => text.ToString() == "Waking Server 42%")), Times.Once);
         }
 
         [Fact]
@@ -203,7 +216,7 @@ namespace Coop.Tests.Client.States
             loadingInterfaceMock.Verify(x => x.HideLoadingScreen(), Times.Once);
             Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<EndCoopMode>());
             var popup = Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<SendPopupMessage>());
-            Assert.Contains("System.Collections.Immutable 1.2.5.0", popup.Text);
+            Assert.Contains("System.Collections.Immutable 1.2.5.0", popup.Text.ToString());
         }
 
         [Fact]
@@ -241,7 +254,7 @@ namespace Coop.Tests.Client.States
 
             Assert.IsType<MainMenuState>(clientLogic.State);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                It.IsAny<string>(), "Validating modules..."), Times.Never);
+                It.IsAny<TextObject>(), TextArg.Rendered("Validating modules...")), Times.Never);
         }
 
         // The load failure from the #3196 logs, thrown by AutoSyncBuilder.Build.
@@ -280,11 +293,11 @@ namespace Coop.Tests.Client.States
             // Assert
             Assert.IsType<ValidateModuleState>(clientLogic.State);
             loadingInterfaceMock.Verify(x => x.ShowLoadingScreen(
-                "Connecting to Coop Server",
-                "Applying patches..."), Times.Once);
+                TextArg.Rendered("Connecting to Coop Server"),
+                TextArg.Rendered("Applying patches...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Connecting to Coop Server",
-                "Validating modules..."), Times.Once);
+                TextArg.Rendered("Connecting to Coop Server"),
+                TextArg.Rendered("Validating modules...")), Times.Once);
         }
 
         [Fact]

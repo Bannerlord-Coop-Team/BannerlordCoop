@@ -3,15 +3,6 @@
 namespace Common.Network.Session;
 
 /// <summary>
-/// Player-facing hints shared by every surface that reports invite availability.
-/// </summary>
-public static class SessionInviteText
-{
-    public const string OverlayUnavailableHint =
-        "Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game";
-}
-
-/// <summary>
 /// Publishes a joinable session to a discovery mechanism (a Steam lobby;
 /// no-op for plain direct-IP hosting) so friends can join without typing an address.
 /// </summary>

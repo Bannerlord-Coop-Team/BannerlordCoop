@@ -1,9 +1,9 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System;
-using TaleWorlds.Core;
+using System.Collections.Generic;
 
 namespace GameInterface.Services.MapEvents.TroopSupply.Handlers;
 
@@ -44,21 +44,30 @@ internal class BattleTroopReserveHandler : IHandler
         if (ModInformation.IsServer) return;
 
         var message = payload.What;
-        var dropped = CoopTroopSupplierRegistry.Feed(
-            message.MapEventId,
-            (BattleSideEnum)message.Side,
-            message.Parties ?? Array.Empty<PartyReserve>(),
-            message.SideTotalTroops,
-            message.PlayerOwnedPartyCount,
-            message.AllocationRevision,
-            message.BattleSize);
+        var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
+        if (supplier == null)
+        {
+            SendFlushAck(message, Array.Empty<(string PartyId, int Committed)>());
+            return;
+        }
 
+        // Keep both election replies on the same queue. The first defender grant can follow an attacker replacement.
+        GameThread.RunSafe(() =>
+        {
+            var dropped = supplier.SetReserve(message.Parties, message.SideTotalTroops,
+                message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision);
+            SendFlushAck(message, dropped);
+        });
+    }
+
+    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<(string PartyId, int Committed)> dropped)
+    {
         if (!message.FlushRequested)
             return; // legacy shrink — REPLACE only, no ack (today's behavior)
 
         var entries = new SupplyProgressEntry[dropped.Count];
         for (int i = 0; i < entries.Length; i++)
-            entries[i] = new SupplyProgressEntry(dropped[i].PartyId, dropped[i].Supplied);
+            entries[i] = new SupplyProgressEntry(dropped[i].PartyId, dropped[i].Committed);
 
         // On a client, SendAll targets the server (its only connected peer).
         network.SendAll(new NetworkBattleSupplyProgress(message.MapEventId, entries, isFlush: true));

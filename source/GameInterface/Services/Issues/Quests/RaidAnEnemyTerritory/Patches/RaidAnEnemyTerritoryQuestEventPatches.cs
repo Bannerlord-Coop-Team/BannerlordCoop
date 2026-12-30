@@ -4,7 +4,6 @@ using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.Issues;
 using Quest = TaleWorlds.CampaignSystem.Issues.RaidAnEnemyTerritoryIssueBehavior.RaidAnEnemyTerritoryQuest;
 
 namespace GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory.Patches;
@@ -13,24 +12,6 @@ namespace GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory.Patches;
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 internal sealed class RaidAnEnemyTerritoryQuestEventPatches
 {
-    [HarmonyPatch(typeof(IssueManager), nameof(IssueManager.OnHeroKilled))]
-    [HarmonyPrefix]
-    [HarmonyPriority(Priority.First)]
-    private static void IssueManagerOnHeroKilledPrefix(
-        Hero victim,
-        Hero killer,
-        KillCharacterAction.KillCharacterActionDetail detail,
-        bool showNotification = true)
-    {
-        if (victim?.Issue?.IssueQuest is not Quest)
-        {
-            return;
-        }
-
-        // Give vanilla's raid-specific ending first chance before IssueManager cancels the giver's issue.
-        RunAsOwners(quest => quest.OnHeroKilled(victim, killer, detail, showNotification));
-    }
-
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMakePeace))]
     [HarmonyPostfix]
     private static void OnMakePeacePostfix(IFaction side1Faction, IFaction side2Faction, MakePeaceAction.MakePeaceDetail detail) =>

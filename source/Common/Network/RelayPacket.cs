@@ -1,19 +1,19 @@
-using Common.PacketHandlers;
+﻿using Common.PacketHandlers;
 using LiteNetLib;
 using ProtoBuf;
+using System;
 
 namespace Common.Network;
 
 /// <summary>
-/// Relay-fallback envelope. When a direct NAT punch between peers fails, a peer sends this to the server,
-/// which forwards <see cref="Payload"/> to the connections of every controller named in
-/// <see cref="ControllerIds"/> within <see cref="InstanceId"/>.
+/// Relay-fallback envelope. When a direct NAT punch between peers fails, a peer sends this to the server naming
+/// the target in <see cref="ControllerId"/>; the server forwards <see cref="Payload"/> to that controller's
+/// connection in the same envelope, with <see cref="ControllerId"/> naming the source instead.
 /// <para>
 /// <see cref="Payload"/> is the <b>already-serialized</b> inner <see cref="IPacket"/> (raw bytes) so the
-/// server relays it verbatim without deserializing — it only needs the instance + recipients to route.
+/// server relays it verbatim without deserializing — it only needs the instance + controller to route.
 /// (The serializer maps concrete top-level types by id and has no <c>[ProtoInclude]</c> for
-/// <see cref="IPacket"/>, so a nested polymorphic packet could not round-trip anyway.) Carrying multiple
-/// recipients per envelope keeps a broadcast to one serialize + one send-list instead of N envelopes.
+/// <see cref="IPacket"/>, so a nested polymorphic packet could not round-trip anyway.)
 /// </para>
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
@@ -32,7 +32,7 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(2)]
     public string InstanceId { get; }
 
-    /// <summary>Controller ids to forward the payload to (multiple for a broadcast).</summary>
+    /// <summary>The target controller on the way to the server, the source controller on the way back.</summary>
     [ProtoMember(3)]
     public string ControllerId { get; }
 
@@ -40,11 +40,42 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(4)]
     public byte[] Payload { get; }
 
+    /// <summary>Entry barrier only: the entrant's mission generation echoed from its entry, so a late barrier is ignored.</summary>
+    [ProtoMember(5)]
+    public int Generation { get; }
+
+    /// <summary>
+    /// Whether this is the server's entry barrier (see <see cref="EntryBarrier"/>), which carries no payload; derived, so
+    /// it never goes on the wire. Null counts too, since an empty payload can arrive either way.
+    /// </summary>
+    public bool IsEntryBarrier => Payload == null || Payload.Length == 0;
+
+    // Builds a payload relay, which carries no generation.
     public RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload)
+        : this(deliveryMethod, instanceId, controllerId, payload, generation: 0)
+    {
+    }
+
+    // Sets every field; only the entry barrier passes a generation.
+    private RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload, int generation)
     {
         DeliveryMethod = deliveryMethod;
         InstanceId = instanceId;
         ControllerId = controllerId;
         Payload = payload;
+        Generation = generation;
     }
+
+    /// <summary>
+    /// The server sends this to a mission entrant on the relay channel ahead of any relayed traffic for that visit, echoing
+    /// the entry's <paramref name="generation"/>, so the client can tell an earlier visit's relays apart from this one's.
+    /// </summary>
+    public static RelayPacket EntryBarrier(string instanceId, int generation) =>
+        new RelayPacket(DeliveryMethod.ReliableOrdered, instanceId, null, Array.Empty<byte>(), generation);
+
+    /// <summary>
+    /// Whether this relay arrives after an earlier <see cref="EntryBarrier"/>: the barrier is ReliableOrdered, and LiteNetLib
+    /// orders packets only within one delivery method. Derived, so it never goes on the wire.
+    /// </summary>
+    public bool QueuesBehindEntryBarrier => DeliveryMethod == DeliveryMethod.ReliableOrdered;
 }

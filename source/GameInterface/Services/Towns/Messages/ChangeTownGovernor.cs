@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 #nullable enable
 namespace GameInterface.Services.Towns.Messages
 {

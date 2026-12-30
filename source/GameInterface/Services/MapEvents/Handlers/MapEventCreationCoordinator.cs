@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -273,6 +273,17 @@ internal class MapEventCreationCoordinator : IHandler
             return false;
         }
 
+        if (IsSallyOutAgainstFormerCampLeader(attacker, defender, request.Flags))
+        {
+            Logger.Warning(
+                "Rejecting sally-out: the besieger camp is no longer led by the defender. RequestId={RequestId}, AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.RequestId,
+                request.AttackerId,
+                request.DefenderId);
+            SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
+            return false;
+        }
+
         if (!TryConsumeApprovedMapEventStart(request, attacker, defender))
         {
             SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
@@ -292,6 +303,15 @@ internal class MapEventCreationCoordinator : IHandler
         var attackerFaction = attacker.MapFaction;
         return settlement?.IsFortification == true && settlement.SiegeEvent != null &&
             attackerFaction != null && !attackerFaction.IsAtWarWith(settlement.MapFaction);
+    }
+
+    // PvP sally-outs are approved only against the camp leader (ConversationRequestHandler.IsSallyOutAgainstCampLeader),
+    // who can break off the siege before this request arrives.
+    private bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    {
+        return MapEventBattleFactory.WillCreateUnforcedSallyOut(attacker, defender, flags) &&
+            playerManager.Contains(attacker.MobileParty) && playerManager.Contains(defender.MobileParty) &&
+            !attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
 
     private void SendCreatedReply(

@@ -10,7 +10,6 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.ViewData;
@@ -81,7 +80,7 @@ public readonly struct GameSaveDataChunkPacket : IPacket
     public readonly AgingPlayerData AgingPlayerData;
 
     [ProtoMember(17)]
-    public readonly AttachmentIdMap AttachmentIdMap;
+    public readonly byte[] CompressedAttachmentIdMap;
 
     [ProtoMember(18)]
     public readonly ServerOptions ServerOptions;
@@ -120,7 +119,7 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         HeroMeetingData heroMeetingData,
         AgingPlayerData agingPlayerData,
         NavalPlayerData navalPlayerData,
-        AttachmentIdMap attachmentIdMap,
+        byte[] compressedAttachmentIdMap,
         ServerOptions serverOptions,
         Dictionary<string, ClanFinanceSettings> clanFinance = null,
         OrderOfBattlePlayerData orderOfBattlePlayerData = null,
@@ -145,7 +144,7 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         HeroMeetingData = heroMeetingData;
         AgingPlayerData = agingPlayerData;
         NavalPlayerData = navalPlayerData;
-        AttachmentIdMap = attachmentIdMap;
+        CompressedAttachmentIdMap = compressedAttachmentIdMap;
         ServerOptions = serverOptions;
         ClanFinance = clanFinance;
         OrderOfBattlePlayerData = orderOfBattlePlayerData;

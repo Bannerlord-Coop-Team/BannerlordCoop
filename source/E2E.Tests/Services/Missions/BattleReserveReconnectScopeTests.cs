@@ -1,5 +1,5 @@
 ﻿using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
@@ -417,8 +417,8 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
             // The host fields part of the adopted reserve, then reports progress exactly as
             // SupplyProgressReporter does — the server's ledger pointer advances monotonically.
             hostDefenderSupplier.SupplyTroops(suppliedWhileAway);
-            var progress = hostDefenderSupplier.GetSuppliedByParty()
-                .Select(party => new SupplyProgressEntry(party.partyId, party.supplied))
+            var progress = hostDefenderSupplier.GetCommittedSupplyByParty()
+                .Select(party => new SupplyProgressEntry(party.partyId, party.committed))
                 .ToArray();
             host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleSupplyProgress(mapEventId, progress)));
 
@@ -636,8 +636,8 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         // The host fields part of the adopted reserve and REPORTS it, exactly as SupplyProgressReporter
         // does — the server's ledger pointer advances to reportedToLedger...
         hostDefenderSupplier.SupplyTroops(reportedToLedger);
-        var progress = hostDefenderSupplier.GetSuppliedByParty()
-            .Select(party => new SupplyProgressEntry(party.partyId, party.supplied))
+        var progress = hostDefenderSupplier.GetCommittedSupplyByParty()
+            .Select(party => new SupplyProgressEntry(party.partyId, party.committed))
             .ToArray();
         host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleSupplyProgress(mapEventId, progress)));
 

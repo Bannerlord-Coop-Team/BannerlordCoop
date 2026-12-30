@@ -1,10 +1,10 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Agents.Messages;
 
 /// <summary>
-/// Offers a local order voice to the mission handler before vanilla chooses a recording.
+/// Offers a local formation callout to the mission handler before vanilla chooses a recording.
 /// </summary>
 public sealed class AgentVoicePlayed : IEvent
 {

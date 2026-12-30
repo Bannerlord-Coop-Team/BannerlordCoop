@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using TaleWorlds.CampaignSystem;
@@ -25,7 +25,7 @@ public interface IArmyLeaver
 }
 
 /// <summary>
-/// Takes a party out of its army, as a client's own leave or as a server-side removal replicated to clients.
+/// Removes a party from its army on the server and replicates the removal to clients.
 /// </summary>
 internal sealed class ArmyLeaver : IArmyLeaver
 {

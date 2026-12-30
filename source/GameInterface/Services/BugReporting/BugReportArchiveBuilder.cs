@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Save.Data;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -435,7 +436,7 @@ public class BugReportArchiveBuilder : IBugReportArchiveBuilder
         if (save.SidecarFileName == null && save.SidecarData == null) return;
         if (!IsValidFileName(save.SidecarFileName) ||
             !string.Equals(
-                Path.ChangeExtension(save.FileName, ".json"),
+                Path.ChangeExtension(save.FileName, SaveFileNames.SidecarExtension),
                 save.SidecarFileName,
                 StringComparison.OrdinalIgnoreCase) ||
             save.SidecarData == null || save.SidecarData.Length == 0)

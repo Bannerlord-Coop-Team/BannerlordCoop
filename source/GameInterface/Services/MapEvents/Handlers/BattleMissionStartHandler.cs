@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Barters;
@@ -74,6 +74,9 @@ internal class BattleMissionStartHandler : IHandler
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
 
+    // Server-side: the initiator of the first attack start sent to participants, cleared on a new claim or event finalization.
+    private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
+
     public BattleMissionStartHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
@@ -118,6 +121,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             mapEventMissionInitializers.TryRemove(mapEventId, out _);
             siegeMissionSnapshots.TryRemove(mapEventId, out _);
+            missionInitiators.TryRemove(mapEventId, out _);
         }
     }
 
@@ -151,7 +155,12 @@ internal class BattleMissionStartHandler : IHandler
             try
             {
                 if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: the battle is no longer registered",
+                        payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
+                }
 
                 operation = "validate requesting participant";
                 if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))
@@ -257,6 +266,14 @@ internal class BattleMissionStartHandler : IHandler
                 // vanilla EncounterAttackConsequence that neither the client nor the server runs.
                 operation = "apply attack hostile-action consequences";
                 ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
+                if (mapEvent.IsFinalized)
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: declaring war ended the battle",
+                        payload.What.MapEventId);
+                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
 
                 // Wounded players were never seated in the keep, and they stay in the siege to see its result.
                 if (isNewMissionClaim && !isLordsHall)
@@ -283,13 +300,23 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
+                if (isNewMissionClaim)
+                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
+
+                string initiatingPartyId;
+                if (hideoutRaid != null)
+                    initiatingPartyId = hideoutRaid.InitiatingPartyId;
+                else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
+                    initiatingPartyId = payload.What.AttackerPartyId;
+
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        hideoutRaid.InitiatingPartyId, isHideout: true, hideoutRaid.IsDirectAssault);
+                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
+                        isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
                 // joiner gets the mission kind the battle opened with instead of re-reading the live type.
@@ -312,10 +339,10 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.WallHitPointRatios,
                         snapshot.AttackerEngines,
                         snapshot.DefenderEngines,
-                        payload.What.AttackerPartyId,
                         snapshot.SettlementId,
-                        snapshot.IsSallyOut,
-                        isLordsHall);
+                        woundedEntryPartyId: payload.What.AttackerPartyId,
+                        isSallyOut: snapshot.IsSallyOut,
+                        isLordsHall: isLordsHall);
                 }
                 else
                 {
@@ -328,7 +355,7 @@ internal class BattleMissionStartHandler : IHandler
                             GetAtmosphereOnCampaign(mapEvent)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        payload.What.AttackerPartyId);
+                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
                 }
 
                 operation = "snapshot mission participants";
@@ -343,6 +370,10 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
+                // An empty start must leave the initiator unset for the first start that reaches a participant.
+                bool startsAttackMission = missionStartMessage is NetworkStartAttackMission;
+                if (participants.Count > 0 && startsAttackMission)
+                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -619,7 +650,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
             OpenAttackMission(message.MapEventId, message.MissionInitializer,
-                message.InitiatingPartyId, sequence, message.IsHideout, message.IsDirectAssault);
+                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
 
             if (MissionState.Current == null)
                 LoadingWindow.DisableGlobalLoadingWindow();
@@ -643,7 +674,7 @@ internal class BattleMissionStartHandler : IHandler
 
         return new NetworkStartSiegeMission(mapEventId, wallLevel,
             settlement.SettlementWallSectionHitPointsRatioList.ToArray(), attackerEngines, defenderEngines,
-            initiatingPartyId: null, settlementId: settlementId, isSallyOut: mapEvent.IsSiegeAmbush);
+            settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush);
     }
 
     private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
@@ -664,9 +695,9 @@ internal class BattleMissionStartHandler : IHandler
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
             if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId,
-                    payload.InitiatingPartyId))
+                    payload.WoundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the local player is wounded and another player started the battle", nameof(NetworkStartSiegeMission));
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartSiegeMission));
                 return;
             }
 
@@ -851,7 +882,7 @@ internal class BattleMissionStartHandler : IHandler
     }
 
     private void OpenAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
+        string woundedEntryPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
     {
         bool spawnGateEngaged = false;
         try
@@ -871,10 +902,10 @@ internal class BattleMissionStartHandler : IHandler
             }
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
-            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, initiatingPartyId))
+            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the local player is wounded and another player started the battle", nameof(NetworkStartAttackMission));
-                LogAttackMissionLifecycle("rejected wounded non-initiator", sequence, mapEventId);
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartAttackMission));
+                LogAttackMissionLifecycle("rejected wounded non-requester", sequence, mapEventId);
                 return;
             }
 
@@ -1009,9 +1040,9 @@ internal class BattleMissionStartHandler : IHandler
         return !isNavalMapEvent || navalEnabled;
     }
 
-    internal static bool ShouldOpenBattleMission(bool isPlayerWounded, string localPartyId, string initiatingPartyId)
+    internal static bool ShouldOpenBattleMission(bool isPlayerWounded, string localPartyId, string woundedEntryPartyId)
     {
         return !isPlayerWounded ||
-               (localPartyId != null && string.Equals(localPartyId, initiatingPartyId, StringComparison.Ordinal));
+               (localPartyId != null && string.Equals(localPartyId, woundedEntryPartyId, StringComparison.Ordinal));
     }
 }

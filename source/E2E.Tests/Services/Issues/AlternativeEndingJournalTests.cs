@@ -1,6 +1,5 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
-using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -27,32 +26,14 @@ public class AlternativeEndingJournalTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
-    private readonly Dictionary<string, TextObject> textVariables;
 
     public AlternativeEndingJournalTests(ITestOutputHelper output)
     {
-        lock (GameInstance.@lock)
-            textVariables = new Dictionary<string, TextObject>(MBTextManager.TextContext._variables);
         environment = new E2ETestEnvironment(output);
         scenario = new QuestScenario(environment);
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            environment.Dispose();
-        }
-        finally
-        {
-            lock (GameInstance.@lock)
-            {
-                MBTextManager.TextContext._variables.Clear();
-                foreach (var variable in textVariables)
-                    MBTextManager.TextContext._variables.Add(variable.Key, variable.Value);
-            }
-        }
-    }
+    public void Dispose() => environment.Dispose();
 
     [Fact]
     public void NamedCompanionFailureSurvivesGlobalChangesAndNativeSaveLoadOnlyForItsOwner()

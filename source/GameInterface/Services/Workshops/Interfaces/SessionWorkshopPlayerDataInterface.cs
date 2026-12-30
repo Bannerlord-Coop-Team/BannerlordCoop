@@ -49,30 +49,22 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
     {
         if (!IsPlayerHeroIdValid(ownerId)) return;
 
-        bool existingData = false;
-        foreach (var settlementWarehouseRoster in WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId])
+        AddPlayerKeys(ownerId);
+
+        GameThread.RunSafe(() =>
         {
-            if (settlementWarehouseRoster.Key == settlementId)
+            var slots = WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId];
+            if (slots.Any(slot => slot.Key == settlementId)) return;
+
+            for (int i = 0; i < slots.Length; i++)
             {
-                existingData = true;
-                break;
-            }
-        }
-        if (!existingData)
-        {
-            GameThread.RunSafe(() =>
-            {
-                for (int j = 0; j < WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId].Length; j++)
+                if (slots[i].Value == null)
                 {
-                    var settlementWarehouseRoster = WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId][j];
-                    if (settlementWarehouseRoster.Value == null)
-                    {
-                        WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId][j] = new KeyValuePair<string, List<ItemRosterElementData>>(settlementId, new List<ItemRosterElementData>());
-                        return;
-                    }
+                    slots[i] = new KeyValuePair<string, List<ItemRosterElementData>>(settlementId, new List<ItemRosterElementData>());
+                    return;
                 }
-            });
-        }
+            }
+        });
     }
 
     public void RemoveWarehouseData(string ownerId, string settlementId)
@@ -238,8 +230,6 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
 
             var warehouses = WorkshopPlayerData.PlayerWarehouseRosterPerSettlement;
             if (!warehouses.TryGetValue(oldOwnerId, out var oldSlots)) return;
-
-            AddPlayerKeys(newOwnerId);
 
             foreach (var source in oldSlots)
             {

@@ -25,6 +25,30 @@ namespace GameInterface.Extentions
             return parties;
         }
 
+        /// <summary>
+        /// Returns the nearest active player party that has <paramref name="position"/> within its seeing range,
+        /// scaled by <paramref name="seeingRangeMultiplier"/> and widened by <paramref name="extraRange"/>, or null.
+        /// </summary>
+        public static MobileParty GetNearestPlayerPartyInSeeingRange(this CampaignObjectManager campaignObjectManager,
+            CampaignVec2 position, float seeingRangeMultiplier = 1f, float extraRange = 0f)
+        {
+            MobileParty nearest = null;
+            var nearestDistanceSquared = float.MaxValue;
+            foreach (var party in campaignObjectManager.GetPlayerMobileParties())
+            {
+                if (!party.IsActive) continue;
+
+                var distanceSquared = party.Position.DistanceSquared(position);
+                var range = (party.SeeingRange * seeingRangeMultiplier) + extraRange;
+                if (distanceSquared > range * range) continue;
+                if (distanceSquared >= nearestDistanceSquared) continue;
+
+                nearestDistanceSquared = distanceSquared;
+                nearest = party;
+            }
+            return nearest;
+        }
+
         public static List<Clan> GetPlayerClans(this CampaignObjectManager campaignObjectManager)
         {
             var clans = new List<Clan>();

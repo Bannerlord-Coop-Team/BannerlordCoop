@@ -373,7 +373,6 @@ public class SiegeLeaveMenuTests : IDisposable
             AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
         leavingClient.Call(() =>
         {
-            Assert.True(leavingClient.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             PlayerEncounter.Current._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
             InvokePatchedArmyEncounterAbandon();

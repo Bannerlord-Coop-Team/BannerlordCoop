@@ -100,6 +100,9 @@ internal class PlayerPartyTradeSender : IPlayerPartyTradeSender
         if (HasUnsentOffer) return true;
         if (trade.LocalAccepted) return true;
 
+        // The last-ship-at-sea rule is checked on accept, not when a ship is offered, or neither player could start a swap of their last ships.
+        if (!trade.CanAccept()) return true;
+
         trade.SetLocalAccepted();
         network.SendAll(new NetworkPlayerPartyTradeAcceptChanged(trade.SessionId, accepted: true));
         return true;

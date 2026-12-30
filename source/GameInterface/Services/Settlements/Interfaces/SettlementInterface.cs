@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.Settlements.Interfaces;
 
@@ -35,6 +36,9 @@ public interface ISettlementInterface : IGameAbstraction
     /// Starts the local player's encounter with a settlement.
     /// </summary>
     void StartSettlementEncounter(MobileParty party, Settlement settlement);
+
+    /// <summary>Corrects both sides after replicated settlement entry made the visitor a defender.</summary>
+    void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide);
 
     /// <summary>
     /// Ends the local player's settlement encounter, leaving the way <paramref name="leaveType"/> describes.
@@ -96,7 +100,7 @@ internal class SettlementInterface : ISettlementInterface
         bool wasAtSea = party.IsCurrentlyAtSea;
         EnterSettlementAction.ApplyForParty(party, settlement);
 
-        // Sailing into a town puts the party ashore, which the entering player's client doesn't run itself
+        // Publish the forced position after EnterSettlementAction, so it reaches clients after the docked anchor
         if (ModInformation.IsServer && party.IsCurrentlyAtSea != wasAtSea)
         {
             messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: party.IsCurrentlyAtSea));
@@ -126,7 +130,19 @@ internal class SettlementInterface : ISettlementInterface
         if (PlayerEncounter.Current != null) return;
 
         PlayerEncounter.Start();
-        PlayerEncounter.Current.Init(party.Party, settlementParty, settlement);
+        var encounter = PlayerEncounter.Current;
+        encounter.Init(party.Party, settlementParty, settlement);
+
+        // Replicated entry makes SetupFields treat visitors as defenders. Only the retreat needs a correction on entry.
+        // GetDefaultFaceIdle reads the encountered party's Owner only for defenders, and the retreat has no owning clan.
+        if (settlement.SettlementComponent is RetirementSettlementComponent)
+            SetEncounterSides(encounter, BattleSideEnum.Attacker);
+    }
+
+    public void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide)
+    {
+        encounter.PlayerSide = playerSide;
+        encounter.OpponentSide = playerSide.GetOppositeSide();
     }
 
     public void PartySetSail(MobileParty party, Settlement settlement)

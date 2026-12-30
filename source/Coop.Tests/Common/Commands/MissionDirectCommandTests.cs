@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Serilog;
 using System;
 using System.Collections;
@@ -33,7 +34,7 @@ public class MissionDirectCommandTests
     {
         Type[] commandTypes = GetCommandTypes();
 #if DEBUG
-        Assert.Equal(38, commandTypes.Length);
+        Assert.Equal(43, commandTypes.Length);
 #else
         Assert.Equal(15, commandTypes.Length);
 #endif

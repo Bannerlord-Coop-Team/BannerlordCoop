@@ -1,7 +1,12 @@
-﻿using GameInterface.Services.Kingdoms.Data;
+﻿using GameInterface.Localization;
+using GameInterface.Services.Kingdoms.Data;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Election;
+using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.ItemTypes;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Kingdoms
 {
@@ -19,8 +24,8 @@ namespace GameInterface.Services.Kingdoms
 
     public interface IKingdomDecisionRoundPresentation
     {
+        string GetBallotTitle(DecisionItemBaseVM decisionItem);
         string FormatTitle(string baseTitle, int? remainingSeconds);
-        string GetBaseTitle(string currentTitle);
         KingdomDecisionWaitingFeedback FormatWaitingFeedback(
             bool hasSubmitted,
             IReadOnlyList<KingdomDecisionRoundClanStatusData> waitingClans);
@@ -29,56 +34,45 @@ namespace GameInterface.Services.Kingdoms
     internal class KingdomDecisionRoundPresentation : IKingdomDecisionRoundPresentation
     {
         internal const int ColumnCount = 4;
-        private const string CountdownPrefix = " (Voting ends in ";
-        private const string CountdownSuffix = "s)";
+
+        public string GetBallotTitle(DecisionItemBaseVM decisionItem)
+        {
+            KingdomElection election = decisionItem.KingdomDecisionMaker;
+            KingdomDecision decision = election?._decision;
+            if (decision == null) return decisionItem.TitleText;
+
+            string baseTitle = election._chooser == Clan.PlayerClan
+                ? decision.GetChooseTitle()?.ToString()
+                : decision.GetSupportTitle()?.ToString();
+            return baseTitle ?? string.Empty;
+        }
 
         public string FormatTitle(string baseTitle, int? remainingSeconds)
         {
-            string title = GetBaseTitle(baseTitle);
+            string title = baseTitle ?? string.Empty;
             if (!remainingSeconds.HasValue) return title;
             if (string.IsNullOrWhiteSpace(title))
             {
-                return $"Voting ends in {remainingSeconds.Value}s";
+                return new TextObject("{=str_coop_kingdom_voting_ends_in}Voting ends in {SECONDS}s")
+                    .SetTextVariable("SECONDS", remainingSeconds.Value)
+                    .ToString();
             }
 
-            if (!title.EndsWith("."))
-            {
-                title += ".";
-            }
-
-            return title + CountdownPrefix + remainingSeconds.Value + CountdownSuffix;
-        }
-
-        public string GetBaseTitle(string currentTitle)
-        {
-            if (string.IsNullOrEmpty(currentTitle)) return string.Empty;
-
-            int suffixIndex = currentTitle.LastIndexOf(CountdownPrefix, StringComparison.Ordinal);
-            if (suffixIndex < 0) return currentTitle;
-
-            string suffix = currentTitle.Substring(suffixIndex);
-            if (!suffix.EndsWith(CountdownSuffix, StringComparison.Ordinal)) return currentTitle;
-
-            string remaining = suffix.Substring(
-                CountdownPrefix.Length,
-                suffix.Length - CountdownPrefix.Length - CountdownSuffix.Length);
-            for (int i = 0; i < remaining.Length; i++)
-            {
-                if (remaining[i] < '0' || remaining[i] > '9') return currentTitle;
-            }
-
-            return currentTitle.Substring(0, suffixIndex);
+            return new TextObject("{=str_coop_kingdom_voting_title}{TITLE}. (Voting ends in {SECONDS}s)")
+                .SetTextVariable("TITLE", title.TrimEnd('.'))
+                .SetTextVariable("SECONDS", remainingSeconds.Value)
+                .ToString();
         }
 
         public KingdomDecisionWaitingFeedback FormatWaitingFeedback(
             bool hasSubmitted,
             IReadOnlyList<KingdomDecisionRoundClanStatusData> waitingClans)
         {
-            string prefix = hasSubmitted ? "Vote submitted. " : string.Empty;
             if (waitingClans == null || waitingClans.Count == 0)
             {
+                var allVotesReceived = new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. Resolving...");
                 return new KingdomDecisionWaitingFeedback(
-                    prefix + "All votes received. Resolving...",
+                    FormatHeader(hasSubmitted, allVotesReceived),
                     CreateEmptyColumns());
             }
 
@@ -89,22 +83,44 @@ namespace GameInterface.Services.Kingdoms
                 names.Add(FormatWaitingClan(clan));
             }
 
+            var waitingForPlayers = new TextObject("{=str_coop_kingdom_waiting_for_remaining_players}Waiting for remaining players:");
             return new KingdomDecisionWaitingFeedback(
-                prefix + "Waiting for remaining players:",
+                FormatHeader(hasSubmitted, waitingForPlayers),
                 SplitIntoColumns(names));
+        }
+
+        private static string FormatHeader(bool hasSubmitted, TextObject status)
+        {
+            if (!hasSubmitted) return status.ToString();
+
+            return new TextObject("{=str_coop_kingdom_vote_submitted_status}Vote submitted. {STATUS}")
+                .SetTextVariable("STATUS", status)
+                .ToString();
         }
 
         internal static string FormatWaitingClan(KingdomDecisionRoundClanStatusData clan)
         {
-            string label = clan.PlayerNames;
-            if (!string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase))
+            bool namesMatchClan = string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase);
+            if (namesMatchClan && clan.IsConnected) return clan.PlayerNames;
+
+            TextObject label;
+            if (namesMatchClan)
             {
-                label += $" ({clan.ClanName}";
-                if (!clan.IsConnected) label += ", disconnected";
-                return label + ")";
+                label = new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)");
+            }
+            else if (clan.IsConnected)
+            {
+                label = new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})");
+            }
+            else
+            {
+                label = new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)");
             }
 
-            return clan.IsConnected ? label : label + " (disconnected)";
+            return label
+                .SetTextVariable("PLAYERS", LiteralText.From(clan.PlayerNames))
+                .SetTextVariable("CLAN", LiteralText.From(clan.ClanName))
+                .ToString();
         }
 
         internal static IReadOnlyList<string> SplitIntoColumns(IReadOnlyList<string> names)

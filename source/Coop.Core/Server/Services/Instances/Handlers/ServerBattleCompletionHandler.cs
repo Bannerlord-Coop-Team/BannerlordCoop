@@ -1,10 +1,11 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -16,8 +17,10 @@ using GameInterface.Services.SiegeEvents.Messages;
 using LiteNetLib;
 using Missions.Messages;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -25,7 +28,8 @@ using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances.Handlers;
 
-/// <summary>Concludes a shared battle once every current mission member reports the host's result.</summary>
+/// <summary>Concludes a shared battle once every current mission member reports the host's result, and ends one that
+/// emptied without a result after its side leader's finalize was refused.</summary>
 public class ServerBattleCompletionHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ServerBattleCompletionHandler>();
@@ -38,11 +42,14 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IBattleCompletionTracker completionTracker;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
+    private readonly IStalledMapEventResolver stalledMapEventResolver;
+    private readonly IServerMapEventFinalizer mapEventFinalizer;
     private readonly object pendingJoinersGate = new object();
     private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc)>> pendingJoiners = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
+    private const int MaxRefusedFinalizeAttempts = 5;
 
     internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -57,7 +64,9 @@ public class ServerBattleCompletionHandler : IHandler
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
         IBattleCompletionTracker completionTracker,
-        IBattleTroopReserveBuilder reserveBuilder)
+        IBattleTroopReserveBuilder reserveBuilder,
+        IStalledMapEventResolver stalledMapEventResolver,
+        IServerMapEventFinalizer mapEventFinalizer)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -67,6 +76,8 @@ public class ServerBattleCompletionHandler : IHandler
         this.hostRegistry = hostRegistry;
         this.completionTracker = completionTracker;
         this.reserveBuilder = reserveBuilder;
+        this.stalledMapEventResolver = stalledMapEventResolver;
+        this.mapEventFinalizer = mapEventFinalizer;
 
         messageBroker.Subscribe<NetworkBattleResultReady>(Handle_NetworkBattleResultReady);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
@@ -80,6 +91,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Subscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Subscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
+        messageBroker.Subscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
     }
 
     public void Dispose()
@@ -96,6 +108,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Unsubscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Unsubscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
+        messageBroker.Unsubscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
     }
 
     private void Handle_NetworkBattleResultReady(MessagePayload<NetworkBattleResultReady> payload)
@@ -202,7 +215,8 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Concludes the battle once its reports agree, holding it while an accepted join has not entered yet.
+    // Concludes the battle once its reports agree, or ends an emptied one whose side leader's finalize was refused,
+    // holding both while an accepted join has not entered yet.
     private void TryConcludeReportedBattle(string instanceId)
     {
         lock (pendingJoinersGate)
@@ -210,8 +224,8 @@ public class ServerBattleCompletionHandler : IHandler
             bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
-                if (!hasPendingJoiners)
-                    TryConcludeAbandonedBattle(instanceId);
+                if (!hasPendingJoiners && !TryConcludeAbandonedBattle(instanceId))
+                    ApplyRefusedFinalize(instanceId);
 
                 return;
             }
@@ -238,9 +252,8 @@ public class ServerBattleCompletionHandler : IHandler
         }
     }
 
-    // Concludes an emptied battle from its retained reports. Callers hold it while a join is pending, and the
-    // cancel, refusal and expiry paths call back in once the join is released.
-    private void TryConcludeAbandonedBattle(string instanceId)
+    // Concludes an emptied battle from its retained reports; false only when they hold no result to conclude from.
+    private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
                 instanceId,
@@ -248,10 +261,72 @@ public class ServerBattleCompletionHandler : IHandler
                 out var abandonedEpoch,
                 out var abandonedMemberCount))
         {
+            return false;
+        }
+
+        if (missionManager.TryBeginEmptyInstanceConclusion(instanceId))
+        {
+            hostRegistry.Remove(instanceId);
+            PublishConclusion(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        }
+
+        return true;
+    }
+
+    // The side leader's client does not repeat a refused finalize when the mission empties (BR-017).
+    private void ApplyRefusedFinalize(string instanceId)
+    {
+        if (!completionTracker.CanApplyRefusedFinalize(instanceId))
+            return;
+
+        if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
+            return;
+
+        // A simulation owning the battle holds the refusal back. A disconnect or hostile-action cancel leaves no one to
+        // check again, so the conclusion retry does.
+        if (stalledMapEventResolver.IsBattleModeBusy(mapEvent))
+        {
+            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
             return;
         }
 
-        ConcludeAbandonedBattle(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        // Only this fence keeps a stalled joiner from entering late. If another conclusion holds it, the refusal stays
+        // recorded, and that conclusion's rollback queues the retry that applies it.
+        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
+        {
+            Logger.Debug("Not applying the refused finalize of emptied battle {Instance} yet: a conclusion holds the fence",
+                instanceId);
+            return;
+        }
+
+        // A finalize that succeeds clears the count with the rest of the battle's state.
+        int attempts = completionTracker.RecordRefusedFinalizeAttempt(instanceId);
+        var level = attempts == 1 ? LogEventLevel.Warning : LogEventLevel.Debug;
+        Logger.Write(level, "Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
+            instanceId);
+        bool finalized = mapEventFinalizer.TryFinalize(mapEvent);
+        if (finalized)
+        {
+            // MapEventFinalized is not always published, so this may be the battle's only cleanup.
+            ForgetConclusionState(instanceId);
+        }
+        else
+        {
+            ScheduleRefusedFinalizeRetry(instanceId, attempts, level);
+        }
+        missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
+    }
+
+    private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
+    {
+        var refusal = payload.What;
+        var mapEventId = refusal.MapEventId;
+        RunSerialized(() =>
+        {
+            completionTracker.RecordRefusedFinalize(mapEventId, refusal.ArrivedAt);
+            // A refusal recorded for an already empty mission gets no later departure to apply it.
+            TryConcludeReportedBattle(mapEventId);
+        });
     }
 
     private bool HasPendingJoiners(string instanceId)
@@ -335,10 +410,11 @@ public class ServerBattleCompletionHandler : IHandler
         var entry = payload.What;
         RunSerialized(() =>
         {
-            completionTracker.ResetMember(
-                entry.InstanceId,
-                entry.ControllerId,
-                entry.IsFirstMember);
+            // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
+            long? missionStartedAt = entry.IsFirstMember && objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _)
+                ? Stopwatch.GetTimestamp()
+                : (long?)null;
+            completionTracker.ResetMember(entry.InstanceId, entry.ControllerId, entry.IsFirstMember, missionStartedAt);
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
                 keptHostDeadlines.Remove(entry.InstanceId);
@@ -388,11 +464,8 @@ public class ServerBattleCompletionHandler : IHandler
             {
                 if (pendingJoiners.TryGetValue(mapEventId, out var joiners))
                     joinerPeers.AddRange(joiners.Values.Select(joiner => joiner.Peer));
-                pendingJoiners.Remove(mapEventId);
             }
-            conclusionRetries.Remove(mapEventId);
-            keptHostDeadlines.Remove(mapEventId);
-            completionTracker.Clear(mapEventId);
+            ForgetConclusionState(mapEventId);
             EndMissionsOfFinalizedBattle(mapEvent, mapEventId, joinerPeers);
         });
     }
@@ -543,6 +616,25 @@ public class ServerBattleCompletionHandler : IHandler
         Logger.Warning("Battle conclusion for {Instance} was not applied; reopening it for retry", mapEventId);
     }
 
+    // Past the cap only a later battle event tries again, and this method logs and queues nothing more.
+    private void ScheduleRefusedFinalizeRetry(string instanceId, int attempts, LogEventLevel level)
+    {
+        // Another battle event can reach the cap while a retry is still queued.
+        conclusionRetries.Remove(instanceId);
+        if (attempts > MaxRefusedFinalizeAttempts)
+            return;
+
+        if (attempts == MaxRefusedFinalizeAttempts)
+        {
+            Logger.Warning("Emptied battle {Instance} is still open after {Attempts} attempts to apply its refused " +
+                "finalize; no longer retrying it", instanceId, attempts);
+            return;
+        }
+
+        Logger.Write(level, "Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
+        conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+    }
+
     private void RemovePendingJoiner(string instanceId, string controllerId, Guid reservationId)
     {
         lock (pendingJoinersGate)
@@ -659,19 +751,6 @@ public class ServerBattleCompletionHandler : IHandler
         lock (pendingJoinersGate)
             pendingJoiners.Remove(mapEventId);
         completionTracker.Clear(mapEventId);
-    }
-
-    private void ConcludeAbandonedBattle(
-        string instanceId,
-        int memberCount,
-        BattleState concludedState,
-        int hostEpoch)
-    {
-        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
-            return;
-
-        hostRegistry.Remove(instanceId);
-        PublishConclusion(instanceId, memberCount, concludedState, hostEpoch);
     }
 
     // Keep membership signals, host changes, and result decisions on one FIFO queue.

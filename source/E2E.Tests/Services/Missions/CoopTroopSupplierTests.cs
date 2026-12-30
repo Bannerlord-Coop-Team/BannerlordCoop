@@ -52,8 +52,8 @@ public class CoopTroopSupplierTests
         return new PartyReserve(id, suppliedCount: 0, entries);
     }
 
-    private static int SuppliedFor(CoopTroopSupplier supplier, string partyId)
-        => supplier.GetSuppliedByParty().First(p => p.partyId == partyId).supplied;
+    private static int CommittedFor(CoopTroopSupplier supplier, string partyId)
+        => supplier.GetCommittedSupplyByParty().First(p => p.partyId == partyId).committed;
 
     [Fact]
     public void BeforePopulated_ReportsTroopsStillComing_AndSuppliesNone()
@@ -85,10 +85,10 @@ public class CoopTroopSupplierTests
 
         supplier.SupplyTroops(4);
         Assert.Equal(6, supplier.NumTroopsNotSupplied);
-        Assert.Equal(4, SuppliedFor(supplier, "A"));
+        Assert.Equal(4, CommittedFor(supplier, "A"));
 
         supplier.SupplyOneTroop();
-        Assert.Equal(5, SuppliedFor(supplier, "A"));
+        Assert.Equal(5, CommittedFor(supplier, "A"));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class CoopTroopSupplierTests
         Assert.Equal(0, supplier.NumTroopsNotSupplied);
         Assert.False(supplier.AnyTroopRemainsToBeSupplied);
         Assert.Null(supplier.SupplyOneTroop());
-        Assert.Equal(3, SuppliedFor(supplier, "A"));
+        Assert.Equal(3, CommittedFor(supplier, "A"));
     }
 
     [Fact]
@@ -115,8 +115,8 @@ public class CoopTroopSupplierTests
         Assert.Equal(5, supplier.NumTroopsNotSupplied);
 
         supplier.SupplyTroops(4); // 2 from A, then 2 from B
-        Assert.Equal(2, SuppliedFor(supplier, "A"));
-        Assert.Equal(2, SuppliedFor(supplier, "B"));
+        Assert.Equal(2, CommittedFor(supplier, "A"));
+        Assert.Equal(2, CommittedFor(supplier, "B"));
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public class CoopTroopSupplierTests
 
         supplier.SupplyTroops(1);
 
-        Assert.Equal(0, SuppliedFor(supplier, "army-member"));
-        Assert.Equal(1, SuppliedFor(supplier, "player"));
+        Assert.Equal(0, CommittedFor(supplier, "army-member"));
+        Assert.Equal(1, CommittedFor(supplier, "player"));
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public class CoopTroopSupplierTests
 
         supplier.SupplyTroops(3);
 
-        Assert.Equal(2, SuppliedFor(supplier, "A"));
-        Assert.Equal(1, SuppliedFor(supplier, "B"));
+        Assert.Equal(2, CommittedFor(supplier, "A"));
+        Assert.Equal(1, CommittedFor(supplier, "B"));
     }
 
     [Fact]
@@ -175,12 +175,12 @@ public class CoopTroopSupplierTests
         var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Attacker, null, new BattleAgentBudget());
         supplier.SetReserve(new[] { Party("A", 10) }, sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
         supplier.SupplyTroops(5);
-        Assert.Equal(5, SuppliedFor(supplier, "A"));
+        Assert.Equal(5, CommittedFor(supplier, "A"));
 
         supplier.SetReserve(new[] { new PartyReserve("A", 3, Entries(10)) },
             sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-        Assert.Equal(5, SuppliedFor(supplier, "A"));
+        Assert.Equal(5, CommittedFor(supplier, "A"));
         Assert.Equal(5, supplier.NumTroopsNotSupplied);
     }
 
@@ -196,7 +196,7 @@ public class CoopTroopSupplierTests
         supplier.SetReserve(new[] { new PartyReserve("A", 6, Entries(10)) },
             sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-        Assert.Equal(6, SuppliedFor(supplier, "A"));
+        Assert.Equal(6, CommittedFor(supplier, "A"));
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class CoopTroopSupplierTests
         supplier.SetReserve(new[] { Party("kept", 3, seedBase: 200) },
             sideTotal: 3, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-        var held = supplier.GetSuppliedByParty();
+        var held = supplier.GetCommittedSupplyByParty();
         var only = Assert.Single(held);
         Assert.Equal("kept", only.partyId);
         Assert.Equal(3, supplier.TotalTroops);
@@ -231,10 +231,10 @@ public class CoopTroopSupplierTests
             sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
         Assert.Equal(3, supplier.NumTroopsNotSupplied);
-        Assert.Equal(7, SuppliedFor(supplier, "A"));
+        Assert.Equal(7, CommittedFor(supplier, "A"));
 
         supplier.SupplyTroops(2);
-        Assert.Equal(9, SuppliedFor(supplier, "A"));
+        Assert.Equal(9, CommittedFor(supplier, "A"));
     }
 
     [Fact]
@@ -260,8 +260,8 @@ public class CoopTroopSupplierTests
         supplier.SupplyOneTroopFromParty("B");
         supplier.SupplyOneTroopFromParty("B");
 
-        Assert.Equal(1, SuppliedFor(supplier, "A"));
-        Assert.Equal(2, SuppliedFor(supplier, "B"));
+        Assert.Equal(1, CommittedFor(supplier, "A"));
+        Assert.Equal(2, CommittedFor(supplier, "B"));
         Assert.Equal(2, supplier.GetRemainingForParty("A"));
         Assert.Equal(2, supplier.GetRemainingForParty("B"));
     }
@@ -274,7 +274,7 @@ public class CoopTroopSupplierTests
 
         Assert.Null(supplier.SupplyOneTroopFromParty("missing"));
 
-        Assert.Equal(0, SuppliedFor(supplier, "A"));
+        Assert.Equal(0, CommittedFor(supplier, "A"));
         Assert.Equal(3, supplier.GetRemainingForParty("A"));
     }
 
@@ -595,7 +595,7 @@ public class CoopTroopSupplierTests
 
         supplier.SetReserve(new[] { Party("AI", 100) }, sideTotal: 100, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-        Assert.Equal(0, supplier.PlayerOwnedPartyCount);
+        Assert.Equal(0, supplier.CaptureAllocationSnapshot().PlayerOwnedPartyCount);
     }
 
     [Fact]
@@ -608,7 +608,7 @@ public class CoopTroopSupplierTests
         supplier.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 0, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
         Assert.Equal(0, supplier.SideTotalTroops);
-        Assert.Equal(0, supplier.PlayerOwnedPartyCount);
+        Assert.Equal(0, supplier.CaptureAllocationSnapshot().PlayerOwnedPartyCount);
         Assert.Equal(0, supplier.OwnedShareOf(10));
     }
 
