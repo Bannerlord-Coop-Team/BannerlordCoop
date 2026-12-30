@@ -408,9 +408,6 @@ public class SiegeInteractionDebugBehaviorTests
         AccessTools.Property(typeof(Agent), nameof(Agent.Equipment)).SetValue(agent, new MissionEquipment());
         try
         {
-            // ActionIndexCache initializes named actions before the observer reads its indices.
-            harmony.Patch(AccessTools.Method(typeof(MBAnimation), nameof(MBAnimation.GetActionCodeWithName)),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeInteractionDebugBehaviorTests), nameof(ObservedActionCode))));
             harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.IsActive)),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeInteractionDebugBehaviorTests), nameof(ObservedAgentActive))));
             harmony.Patch(AccessTools.DeclaredPropertyGetter(typeof(Agent), nameof(Agent.IsUsingGameObject)),
@@ -439,15 +436,11 @@ public class SiegeInteractionDebugBehaviorTests
         finally { harmony.UnpatchAll(harmony.Id); }
     }
 
-    private static bool ObservedActionCode(ref int __result) { __result = -1; return false; }
     private static bool ObservedAgentUnused(ref bool __result) { __result = false; return false; }
     private static bool ObservedAgentActive(ref bool __result) { __result = true; return false; }
     private static bool ObservedAgentAction(int channelNo, ref ActionIndexCache __result)
     {
-        object action = default(ActionIndexCache);
-        AccessTools.Field(typeof(ActionIndexCache), "<Index>k__BackingField")
-            .SetValue(action, channelNo == 0 ? 101 : 202);
-        __result = (ActionIndexCache)action;
+        __result = new ActionIndexCache(channelNo == 0 ? 101 : 202);
         return false;
     }
     private static bool ObservedAgentActionType(ref Agent.ActionCodeType __result) { __result = default; return false; }
