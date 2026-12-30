@@ -681,6 +681,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Запуск кооперативного сервера; вы подключитесь к нему автоматически, как только он заработает" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Не удалось установить соединение с хостом через Steam, а хост не указал публичный адрес для резервного подключения" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="Осада изменилась до того, как ваш прорыв состоялся. По пути уже потеряно воинов: {LOST}." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="Обстановка изменилась. Заново выберите, как помочь защитникам." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Подойдите ближе к осадному лагерю и попробуйте снова." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="Штурм цитадели не начался. Нажмите «Атака», чтобы попробовать снова." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="Начинается штурм цитадели." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="Бой в цитадели начался. Вы увидите его результат." /> <!-- The keep battle has started. You will see the result. -->

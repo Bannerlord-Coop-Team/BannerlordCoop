@@ -681,6 +681,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="正在启动合作服务器；服务器启动后你将自动加入" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="无法建立与主机的 Steam 连接，且主机未共享可作为备用的公网地址" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="在你的潜入完成之前，围城局势已发生变化。你在途中已损失了{LOST}名士兵。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="围城局势已变。请重新选择如何帮助守军。" /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="请靠近围城营地后重试。" /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="主楼攻势未能开始。请按“攻入敌阵”重试。" /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="主楼攻势即将开始。" /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="主楼战斗已经开始。你将看到战斗结果。" /> <!-- The keep battle has started. You will see the result. -->

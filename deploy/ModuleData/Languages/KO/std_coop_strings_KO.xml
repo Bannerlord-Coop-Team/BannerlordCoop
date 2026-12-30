@@ -681,6 +681,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="협동 서버를 시작하는 중입니다. 서버가 준비되면 자동으로 참여합니다" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="호스트와의 Steam 연결을 설정할 수 없으며, 대신 사용할 공개 주소도 호스트가 공유하지 않았습니다" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="침입이 완료되기 전에 공성전 상황이 바뀌었습니다. 그곳까지 가는 동안 이미 소대 {LOST}명을 잃었습니다." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="공성전 상황이 바뀌었습니다. 수비군을 도울 방법을 다시 선택하십시오." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="공성 야영지에 더 가까이 가서 다시 시도하십시오." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="요새 공격이 시작되지 않았습니다. 다시 시도하려면 공격을 누르십시오." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="요새 공격이 시작됩니다." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="요새 전투가 시작되었습니다. 결과를 보게 됩니다." /> <!-- The keep battle has started. You will see the result. -->
