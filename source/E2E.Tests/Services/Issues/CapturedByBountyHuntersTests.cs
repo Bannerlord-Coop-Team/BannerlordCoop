@@ -2,6 +2,8 @@
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
+using SandBox.GauntletUI.Map;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
@@ -208,6 +210,56 @@ public class CapturedByBountyHuntersTests : IDisposable
         Assert.Equal(ownerGold, GoldOnServer(ownerHeroId));
         AssertGiverPowerChangedOnceBy(0);
         AssertTheIssueIsGoneEverywhere();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnotherPlayerClearingTheHideoutEndsTheQuestOnceBeforeTheyLeave(bool ownerHasParty)
+    {
+        GiveTheGangLeaderTheIssue();
+        AcceptOnClientA();
+        if (!ownerHasParty) RemoveTheOwnersParty();
+        var ownerGold = GoldOnServer(ownerHeroId);
+        var otherGold = GoldOnServer(otherHeroId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(otherHeroId, out var other));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var attacker));
+            hideout.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Hideout>());
+            hideout.Hideout.OnInit();
+            attacker.CurrentSettlement = hideout;
+
+            using (new MainHeroSubstitutionScope(other, attacker))
+            {
+                var battle = GameObjectCreator.CreateInitializedObject<MapEvent>();
+                battle.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
+                battle.Initialize(attacker.Party, hideout.Party, new HideoutEventComponent(battle, false));
+                battle.MapEventVisual = null;
+                battle._battleState = BattleState.AttackerVictory;
+
+                Assert.Same(hideout, battle.MapEventSettlement);
+                Assert.Same(battle.AttackerSide, attacker.MapEventSide);
+                Assert.Contains(attacker, hideout.Parties);
+                CampaignEventDispatcher.Instance.OnMapEventEnded(battle);
+            }
+        }, OutcomeLogTexts.Append(AccessTools.Method(typeof(GauntletMapEventVisual), nameof(GauntletMapEventVisual.Initialize))));
+
+        AssertTheIssueIsGoneEverywhere();
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var attacker));
+            attacker.CurrentSettlement = null;
+        });
+        EndBattleOnTheServer(BattleState.AttackerVictory, Array.Empty<string>(), battleSettlementId: townId);
+
+        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
+        Assert.Equal(ownerGold, GoldOnServer(ownerHeroId));
+        Assert.Equal(otherGold, GoldOnServer(otherHeroId));
+        AssertGiverPowerChangedOnceBy(0);
     }
 
     [Fact]
