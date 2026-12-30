@@ -5,6 +5,7 @@ using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
@@ -241,6 +242,12 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             Server.SimulateMessage(relief.NetPeer, request);
             Server.SimulateMessage(besieger.NetPeer, new NetworkRequestSiegeAssault(leaderId, siege.SettlementId));
         }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast))));
+
+        // The second click reaches a busy camp. Only the requester gets a localized refusal.
+        var refusal = Assert.Single(relief.InternalMessages.GetMessages<NetworkCampAssaultDenied>());
+        Assert.Equal(CampAssaultDeniedReason.SiegeChanged, refusal.Reason);
+        Assert.Single(relief.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Empty(besieger.InternalMessages.GetMessages<NetworkCampAssaultDenied>());
 
         string? battleId = null;
         foreach (var instance in Clients.Prepend(Server))

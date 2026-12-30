@@ -275,14 +275,14 @@ internal class ServerSiegeEntryHandler : IHandler
             leader.MapEvent != null || settlement.Party?.MapEvent != null ||
             !breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false))
         {
-            network.Send(peer, new SendInformationMessage("The siege has changed. Choose how to help the defenders again."));
+            network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.SiegeChanged));
             return;
         }
 
-        if (!distanceValidator.TryValidate(party, settlement, out var reason))
+        if (!distanceValidator.TryValidate(party, settlement, out _))
         {
             settlementInterface.CorrectPartyPosition(party);
-            network.Send(peer, new SendInformationMessage($"Unable to assault the camp: {reason}."));
+            network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.OutOfRange));
             return;
         }
 

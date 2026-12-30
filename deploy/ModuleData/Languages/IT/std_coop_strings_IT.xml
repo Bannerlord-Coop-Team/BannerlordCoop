@@ -681,6 +681,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Avvio del server co-op; ti unirai automaticamente non appena sarà attivo" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Impossibile configurare la connessione Steam all'host, e l'host non ha condiviso un indirizzo pubblico da usare in alternativa" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="L'assedio è cambiato prima che la tua irruzione andasse a buon fine. {LOST} truppe erano già state perse per arrivarci." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="La situazione dell'assedio è cambiata. Scegli di nuovo come aiutare i difensori." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Avvicinati al campo degli assedianti e riprova." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="L'assalto alla fortezza non è iniziato. Premi Attacca per riprovare." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="L'assalto alla fortezza sta per iniziare." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="La battaglia nella fortezza è iniziata. Vedrai il risultato." /> <!-- The keep battle has started. You will see the result. -->

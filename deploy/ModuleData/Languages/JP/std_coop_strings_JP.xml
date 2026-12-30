@@ -681,6 +681,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="協力プレイサーバーを起動しています。起動が完了すると自動的に参加します" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="ホストへのSteam接続を設定できず、ホストは代替となる公開アドレスを共有していません" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="乱入が完了する前に攻城戦の状況が変わりました。到達するまでにすでに{LOST}人の兵士ユニットを失っています。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="包囲の状況が変わりました。守備側をどう支援するか、もう一度選んでください。" /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="包囲軍の野営地に近づいてから、もう一度試してください。" /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="要塞への攻撃が開始されませんでした。もう一度試すには「攻撃」を押してください。" /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="要塞への攻撃を開始します。" /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="要塞でのバトルが始まりました。結果が表示されます。" /> <!-- The keep battle has started. You will see the result. -->

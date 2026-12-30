@@ -658,6 +658,8 @@
     <string id="str_coop_session_starting_server" text="Starting the co-op server; you will join it automatically once it is up" />
     <string id="str_coop_session_steam_connection_no_address" text="Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to" />
     <string id="str_coop_siege_break_in_changed_losses" text="The siege changed before your break in went through. {LOST} troops were already lost getting there." />
+    <string id="str_coop_siege_camp_changed" text="The siege has changed. Choose how to help the defenders again." />
+    <string id="str_coop_siege_camp_distance" text="Move closer to the siege camp and try again." />
     <string id="str_coop_siege_keep_assault_not_started" text="The keep assault did not start. Press Attack to try again." />
     <string id="str_coop_siege_keep_assault_starting" text="The keep assault is starting." />
     <string id="str_coop_siege_keep_battle_started" text="The keep battle has started. You will see the result." />
