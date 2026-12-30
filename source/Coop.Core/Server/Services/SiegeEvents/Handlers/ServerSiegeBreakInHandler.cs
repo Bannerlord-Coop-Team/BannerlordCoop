@@ -117,7 +117,11 @@ internal class ServerSiegeBreakInHandler : IHandler
 
         // Do not charge a stale acceptance when the camp has already gone into battle.
         if (!party.IsCurrentlyAtSea && siege.BesiegerCamp?.LeaderParty?.MapEvent is { } battle && battle.ContainsPlayerParty())
+        {
+            Logger.Warning("Rejecting break in request {RequestId} for party {PartyId} at {SettlementId} because the camp is in battle",
+                request.RequestId, request.PartyId, request.SettlementId);
             return rejected;
+        }
 
         // Asking again for the same siege, even after leaving the menu, gets the first answer instead of losing troops twice.
         if (receipts.TryGet(party, siege, out var receipt))

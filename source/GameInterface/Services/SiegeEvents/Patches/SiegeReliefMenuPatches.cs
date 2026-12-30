@@ -3,16 +3,15 @@ using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Patches;
-using GameInterface.Services.PartyBases.Extensions;
+using GameInterface.Services.BesiegerCamps.Extensions;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
-using System.Linq;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
@@ -67,46 +66,21 @@ internal class SiegeReliefMenuPatches
 
         var settlement = Settlement.CurrentSettlement;
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
-        if (camp == null) return false;
+        if (camp == null)
+        {
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeBreakOut.SiegeChanged));
+            return false;
+        }
         var battle = ActiveBattle;
         if (battle != null && battle.ContainsPlayerParty())
         {
             var side = battle.CampSide() == BattleSideEnum.Attacker ? BattleSideEnum.Defender : BattleSideEnum.Attacker;
             return SiegeEntryFlowPatches.JoinBattle(battle, side);
         }
-        if (!HasPlayer(camp)) return true;
+        if (!camp.HasPlayer()) return true;
         if (battle != null) return false;
 
-        MessageBroker.Instance.Publish(null, new AssaultSiegeAttempted(MobileParty.MainParty, settlement, attackCamp: true));
+        MessageBroker.Instance.Publish(null, new CampAssaultAttempted(MobileParty.MainParty, settlement));
         return false;
     }
-
-    // Vanilla switches the walls event to SiegeOutside when a defender joins from the map.
-    // That would start a field mission for one party and change the result of the walls assault.
-    [HarmonyPatch(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.OnAddInvolvedParty))]
-    [HarmonyPrefix]
-    private static bool KeepWallsBattlePrefix(SiegeAssaultEventComponent __instance, MapEventParty party, BattleSideEnum side) =>
-        side != BattleSideEnum.Defender || party.Party.MobileParty == null ||
-        (!party.Party.IsPlayerParty() && !__instance.MapEvent.ContainsPlayerParty());
-
-    // Vanilla puts additional besiegers on the relief side first, then moves them back.
-    // Those two adds would replicate two memberships. Attached parties follow the leader's setter.
-    [HarmonyPatch(typeof(SiegeOutsideEventComponent), nameof(SiegeOutsideEventComponent.AddMapEventParties))]
-    [HarmonyPrefix]
-    private static bool AddCampPartiesPrefix(SiegeOutsideEventComponent __instance)
-    {
-        var camp = __instance.MapEventSettlement.SiegeEvent.BesiegerCamp;
-        if (ModInformation.IsClient || !HasPlayer(camp)) return true;
-
-        foreach (var party in camp.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.SiegeOutside))
-        {
-            if (party.MapEventSide == null && party.MobileParty.AttachedTo == null)
-                party.MapEventSide = __instance.MapEvent.DefenderSide;
-        }
-
-        return false;
-    }
-
-    private static bool HasPlayer(BesiegerCamp camp) =>
-        camp.GetInvolvedPartiesForEventType().Any(party => party.IsPlayerParty());
 }

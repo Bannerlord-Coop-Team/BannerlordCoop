@@ -7,6 +7,7 @@ using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
+using GameInterface.Services.BesiegerCamps.Extensions;
 using GameInterface.Services.BesiegerCamps.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -73,6 +74,7 @@ internal class ServerSiegeEntryHandler : IHandler
         messageBroker.Subscribe<NetworkRequestJoinSiegeCamp>(HandleJoin);
         messageBroker.Subscribe<NetworkRequestBreakSiege>(HandleBreak);
         messageBroker.Subscribe<NetworkRequestSiegeAssault>(HandleAssault);
+        messageBroker.Subscribe<NetworkRequestCampAssault>(HandleCampAssault);
         messageBroker.Subscribe<SiegeAssaultStarted>(HandleAssaultStarted);
         messageBroker.Subscribe<SiegePreparationStarted>(HandlePreparationStarted);
         messageBroker.Subscribe<SiegeEndedWithoutBattle>(HandleSiegeEnded);
@@ -263,41 +265,50 @@ internal class ServerSiegeEntryHandler : IHandler
         return ids.ToArray();
     }
 
-    private void AttackCamp(NetPeer peer, NetworkRequestSiegeAssault request)
+    private static bool IsCampOpenToAttack(Settlement settlement, SiegeEvent siege)
+    {
+        if (siege == null || settlement.SiegeEvent != siege) return false;
+        var camp = siege.BesiegerCamp;
+        var leader = camp?.LeaderParty;
+        return leader != null && leader.BesiegerCamp == camp && camp.HasPlayer() &&
+            leader.MapEvent == null && settlement.Party?.MapEvent == null;
+    }
+
+    private void HandleCampAssault(MessagePayload<NetworkRequestCampAssault> payload)
+    {
+        GameThread.RunSafe(() => AttackCamp((NetPeer)payload.Who, payload.What), context: nameof(AttackCamp));
+    }
+
+    private void AttackCamp(NetPeer peer, NetworkRequestCampAssault request)
     {
         if (!playerManager.IsSenderControllingParty(peer, request.PartyId)) return;
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(request.PartyId, out var party) ||
             !objectManager.TryGetObjectWithLogging<Settlement>(request.SettlementId, out var settlement)) return;
 
-        var leader = settlement.SiegeEvent?.BesiegerCamp?.LeaderParty;
-        if (leader == null || !objectManager.TryGetObject<SiegeEvent>(request.ReliefSiegeId, out var siege) ||
-            settlement.SiegeEvent != siege || leader.BesiegerCamp != siege.BesiegerCamp ||
-            leader.MapEvent != null || settlement.Party?.MapEvent != null ||
-            !breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false))
+        objectManager.TryGetObject<SiegeEvent>(request.SiegeId, out var siege);
+        if (!IsCampOpenToAttack(settlement, siege) || !breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false))
         {
+            Logger.Warning("Rejecting camp attack by {PartyId} at {SettlementId}. Leader in battle={LeaderBusy}, settlement in battle={SettlementBusy}",
+                request.PartyId, request.SettlementId, settlement.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent != null,
+                settlement.Party?.MapEvent != null);
             network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.SiegeChanged));
             return;
         }
 
-        if (!distanceValidator.TryValidate(party, settlement, out _))
+        if (!distanceValidator.TryValidate(party, settlement, out var reason))
         {
+            Logger.Warning("Rejecting camp attack by {PartyId} at {SettlementId}: {Reason}", request.PartyId, request.SettlementId, reason);
             settlementInterface.CorrectPartyPosition(party);
             network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.OutOfRange));
             return;
         }
 
         // All participants adopt the event from the replicated party adds, including the requester.
-        StartBattleAction.Apply(party.Party, leader.Party);
+        StartBattleAction.Apply(party.Party, siege.BesiegerCamp.LeaderParty.Party);
     }
 
     private void HandleAssault(MessagePayload<NetworkRequestSiegeAssault> payload)
     {
-        if (payload.What.ReliefSiegeId != null)
-        {
-            GameThread.RunSafe(() => AttackCamp((NetPeer)payload.Who, payload.What), context: nameof(AttackCamp));
-            return;
-        }
-
         var obj = payload.What;
 
         GameThread.RunSafe(() =>
@@ -318,7 +329,12 @@ internal class ServerSiegeEntryHandler : IHandler
             if (settlement.Party.MapEvent == null)
             {
                 // A relief battle occupies the camp leader but leaves the settlement party free.
-                if (camp.LeaderParty?.MapEvent != null) return;
+                if (camp.LeaderParty?.MapEvent != null)
+                {
+                    Logger.Warning("Rejecting assault by {PartyId} at {SettlementId} because the camp leader is in battle",
+                        obj.PartyId, obj.SettlementId);
+                    return;
+                }
 
                 // SiegeEntryFlowPatches only reroutes the assault menu consequence, so the vanilla
                 // preparation-complete on_condition is bypassed; enforce it authoritatively here.
@@ -580,6 +596,7 @@ internal class ServerSiegeEntryHandler : IHandler
         messageBroker.Unsubscribe<NetworkRequestJoinSiegeCamp>(HandleJoin);
         messageBroker.Unsubscribe<NetworkRequestBreakSiege>(HandleBreak);
         messageBroker.Unsubscribe<NetworkRequestSiegeAssault>(HandleAssault);
+        messageBroker.Unsubscribe<NetworkRequestCampAssault>(HandleCampAssault);
         messageBroker.Unsubscribe<SiegeAssaultStarted>(HandleAssaultStarted);
         messageBroker.Unsubscribe<SiegePreparationStarted>(HandlePreparationStarted);
         messageBroker.Unsubscribe<SiegeEndedWithoutBattle>(HandleSiegeEnded);

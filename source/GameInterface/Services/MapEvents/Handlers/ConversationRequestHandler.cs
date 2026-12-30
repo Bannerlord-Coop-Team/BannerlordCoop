@@ -407,11 +407,12 @@ internal class ConversationRequestHandler : IHandler
             return true;
         }
 
-        // A paid break-in restarts with the camp attacking the player now inside the settlement.
-        if (request.Source == ConversationRestartSource.PlayerEncounter && !request.ArmyTalkEncounter &&
-            !request.ForcePlayerOutFromSettlement && defender.MobileParty.IsBesiegedByCampLeader(attacker.MobileParty) &&
-            attacker.MapEvent == null && defender.MapEvent == null)
+        if (IsBreakInRestart(request, attacker, defender))
+        {
+            Logger.Debug("Allowing break-in restart. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.AttackerId, request.DefenderId);
             return true;
+        }
 
         if (IsInSiege(attacker.MobileParty) || IsInSiege(defender.MobileParty))
         {
@@ -449,6 +450,14 @@ internal class ConversationRequestHandler : IHandler
         if (playerPartyInteractionHandler.TryStartSession(requestingPeer, request, attacker, defender))
             CampaignEventDispatcher.Instance.OnPartyEncounter(attacker, defender);
         return false;
+    }
+
+    // A paid break-in restarts with the camp attacking the player now inside the settlement.
+    private static bool IsBreakInRestart(NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
+    {
+        return request.Source == ConversationRestartSource.PlayerEncounter && !request.ArmyTalkEncounter &&
+            !request.ForcePlayerOutFromSettlement && attacker.MapEvent == null && defender.MapEvent == null &&
+            defender.MobileParty.IsBesiegedByCampLeader(attacker.MobileParty);
     }
 
     /// <summary>
