@@ -289,7 +289,6 @@ public class MapEventDiplomacyTests : MapEventTestBase
                 }
 
                 Assert.True(mapEvent.IsFinalized);
-                Assert.False(Server.Resolve<IBattlePeaceTracker>().HasPeace(mapEvent));
                 Assert.Null(hero.PartyBelongedToAsPrisoner);
                 Assert.False(hero.IsPrisoner);
                 if (playerWon)

@@ -850,13 +850,7 @@ internal class InteractionPatches
 
         if (!__result)
         {
-            // Peace only relaxes hostility toward defenders, including any neutral allies on their side.
-            if (side == BattleSideEnum.Attacker && party.MapEventSide == __instance.AttackerSide &&
-                ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace) &&
-                __instance.AttackerSide.Parties.All(ally => ally.Party.IsActive && !ally.Party.MapFaction.IsAtWarWith(party.MapFaction)) &&
-                __instance.DefenderSide.Parties.All(enemy => enemy.Party.IsActive) &&
-                __instance.DefenderSide.Parties.Any(enemy => peace.MadePeace(__instance, party.MapFaction, enemy.Party.MapFaction)))
-                __result = true;
+            __result = StaysInBattleAfterPeace(__instance, party, side);
             return;
         }
 
@@ -873,6 +867,18 @@ internal class InteractionPatches
 
         if (IsClosedToAiJoins(__instance))
             __result = false;
+    }
+
+    // Peace only relaxes hostility toward defenders, including neutral allies on their side.
+    internal static bool StaysInBattleAfterPeace(MapEvent mapEvent, PartyBase party, BattleSideEnum side)
+    {
+        if (side != BattleSideEnum.Attacker || party.MapEventSide != mapEvent.AttackerSide) return false;
+        if (!ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace)) return false;
+        if (mapEvent.AttackerSide.Parties.Any(ally => !ally.Party.IsActive || ally.Party.MapFaction.IsAtWarWith(party.MapFaction)))
+            return false;
+        if (mapEvent.DefenderSide.Parties.Any(enemy => !enemy.Party.IsActive)) return false;
+
+        return mapEvent.DefenderSide.Parties.Any(enemy => peace.MadePeace(mapEvent, party.MapFaction, enemy.Party.MapFaction));
     }
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
