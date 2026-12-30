@@ -1109,7 +1109,7 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
+    internal static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
     {
         const string prefix = "mock_action_";
         int gestureIndex = Array.IndexOf(MockOrderGestureNames, __0);
