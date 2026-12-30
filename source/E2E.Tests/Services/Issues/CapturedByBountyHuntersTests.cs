@@ -9,6 +9,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
@@ -214,9 +215,10 @@ public class CapturedByBountyHuntersTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AnotherPlayerClearingTheHideoutEndsTheQuestOnceBeforeTheyLeave(bool ownerHasParty)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AnotherPlayerClearingTheHideoutEndsTheQuestOnceBeforeTheyLeave(bool ownerHasParty, bool ownerRetreated)
     {
         GiveTheGangLeaderTheIssue();
         AcceptOnClientA();
@@ -239,6 +241,14 @@ public class CapturedByBountyHuntersTests : IDisposable
                 battle.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
                 battle.Initialize(attacker.Party, hideout.Party, new HideoutEventComponent(battle, false));
                 battle.MapEventVisual = null;
+                if (ownerRetreated)
+                {
+                    var ownerParty = Server.GetRegisteredObject<MobileParty>(ownerPartyId);
+                    EnterSettlementAction.ApplyForParty(ownerParty, hideout);
+                    ownerParty.Party.MapEventSide = battle.AttackerSide;
+                    Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(battle, ownerParty.Party);
+                    Assert.Same(battle, ownerParty.MapEvent);
+                }
                 battle._battleState = BattleState.AttackerVictory;
 
                 Assert.Same(hideout, battle.MapEventSettlement);
@@ -253,6 +263,7 @@ public class CapturedByBountyHuntersTests : IDisposable
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var attacker));
             LeaveSettlementAction.ApplyForParty(attacker);
+            if (ownerRetreated) LeaveSettlementAction.ApplyForParty(Server.GetRegisteredObject<MobileParty>(ownerPartyId));
         });
         EndBattleOnTheServer(BattleState.AttackerVictory, Array.Empty<string>(), battleSettlementId: townId);
 

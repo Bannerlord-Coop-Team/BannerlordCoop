@@ -1,5 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -39,9 +40,14 @@ internal class CapturedByBountyHuntersOutcomePatches
                 return;
             }
 
+            // Retreat leaves the owner's party attached until the battle is finalized.
+            var ownerRetreated = atTarget && party?.MapEvent == mapEvent &&
+                ContainerProvider.TryResolve<IRetreatedMapEventPartyTracker>(out var tracker) &&
+                tracker.IsRetreated(mapEvent, party.Party);
+
             // The winning raiders leave the hideout after OnMapEventEnded, so it isn't empty yet.
             var clearedByOthers = atTarget && mapEvent.Component is HideoutEventComponent &&
-                mapEvent.BattleState == BattleState.AttackerVictory && party?.MapEvent != mapEvent;
+                mapEvent.BattleState == BattleState.AttackerVictory && (party?.MapEvent != mapEvent || ownerRetreated);
             if (clearedByOthers || (party == null && quest._questHideout.Parties.Count == 0))
             {
                 quest.AddLog(quest.HideoutClearedBySomeoneElseLogText);
