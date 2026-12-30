@@ -35,6 +35,7 @@ namespace Missions.Tournaments;
 
 public class CoopTournamentController : CoopMissionController
 {
+    private const float MinimumSurvivingHealth = 1f;
     private const int MaximumPendingTournamentPackets = 256;
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentController>();
     private readonly INetwork relayNetwork;
@@ -621,6 +622,7 @@ public class CoopTournamentController : CoopMissionController
         GameThread.RunSafe(() => QueueOrApplyTournamentPacket(message));
     }
 
+    // Success means the owner is known or the blow has no attacker. The agent can still be null.
     private bool TryResolveDamageAttacker(NetworkApplyTournamentDamage message, out Agent attacker, out string authority)
     {
         attacker = null;
@@ -636,8 +638,8 @@ public class CoopTournamentController : CoopMissionController
         }
 
         // The attacker can go down here while its own knockout blow is in flight.
-        if (message.IsKnockout != true || FindManifestAgent(message.AttackerAgentId) is not { } spawn)
-            return false;
+        if (!message.IsKnockout) return false;
+        if (FindManifestAgent(message.AttackerAgentId) is not { } spawn) return false;
         authority = spawn.ControllerId;
         registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
         return true;
@@ -647,7 +649,7 @@ public class CoopTournamentController : CoopMissionController
     {
         // The campaign snapshot can overtake a knockout on the mission connection.
         // The first transfer after the hit identifies its sender, including the victim's owner for a fall.
-        if (message.IsKnockout == true)
+        if (message.IsKnockout)
         {
             Guid sourceId = message.AttackerAgentId == Guid.Empty ? message.VictimAgentId : message.AttackerAgentId;
             foreach (var transfer in hostTransfers)
@@ -686,11 +688,15 @@ public class CoopTournamentController : CoopMissionController
             blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
         }
 
-        // Replay the same blow even when a different health snapshot would change who goes down.
-        if (!session.IsOwn(message.OriginControllerId) && message.IsKnockout is bool knockout &&
-            knockout != (victim.Health - blow.InflictedDamage < 1f))
+        // Local health can differ, so set it just high or low enough to replay the sender's outcome.
+        if (message.IsKnockout != IsKnockoutBlow(victim.Health, blow.InflictedDamage))
         {
-            victim.Health = knockout ? blow.InflictedDamage : blow.InflictedDamage + 1f;
+            Logger.Debug(
+                "[Tournament] Adjusting health in {MatchId}: victim={Victim}, origin={Origin}, sequence={Sequence}, " +
+                "health={Health}, damage={Damage}, knockout={Knockout}",
+                message.MatchId, message.VictimAgentId, message.OriginControllerId, message.Sequence,
+                victim.Health, blow.InflictedDamage, message.IsKnockout);
+            victim.Health = message.IsKnockout ? blow.InflictedDamage : blow.InflictedDamage + MinimumSurvivingHealth;
         }
 
         applyingDamage.Add(message.VictimAgentId);
@@ -701,7 +707,7 @@ public class CoopTournamentController : CoopMissionController
         activeDamageMessage = message;
         activeDamageWeaponIdentity = originWeaponIdentity;
         activeDamageShotDifficulty = originShotDifficulty;
-        activeDamageFatal = victim.Health - blow.InflictedDamage < 1f;
+        activeDamageFatal = IsKnockoutBlow(victim.Health, blow.InflictedDamage);
         Agent mountBeforeBlow = victim.MountAgent;
         try
         {
@@ -1340,7 +1346,7 @@ public class CoopTournamentController : CoopMissionController
                 pending.AttackerId,
                 pending.Blow,
                 pending.CollisionData,
-                isKnockout: pending.Victim.Health - pending.Blow.InflictedDamage < 1f);
+                isKnockout: IsKnockoutBlow(pending.Victim.Health, pending.Blow.InflictedDamage));
             receivedDamageSequences.TryAccept(
                 session.OwnControllerId,
                 sequence);
@@ -1987,6 +1993,9 @@ public class CoopTournamentController : CoopMissionController
                 data.DataValue),
             out weapon);
     }
+
+    internal static bool IsKnockoutBlow(float health, int damage) =>
+        health - damage < MinimumSurvivingHealth;
 
     // Only a tableau item shows its banner, and replayed missiles arrive without one.
     internal static bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>

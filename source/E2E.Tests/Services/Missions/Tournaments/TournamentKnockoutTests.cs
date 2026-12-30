@@ -87,7 +87,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         receiver.Call(() =>
         {
             var hit = Assert.Single(receiver.InternalMessages.GetMessages<NetworkApplyTournamentDamage>());
-            Assert.Equal((bool?)knockout, hit.IsKnockout);
+            Assert.Equal(knockout, hit.IsKnockout);
             Assert.Equal(!knockout, remoteRider.IsActive());
             Assert.Equal(knockout ? 0f : 1f, remoteRider.Health);
             var registry = receiver.Resolve<INetworkAgentRegistry>();
@@ -389,7 +389,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             attackerTeam.Participants.First().AddScore(3);
             host.Resolve<IMessageBroker>().Publish(
                 this,
-                CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100));
+                CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100, isKnockout: true));
             Assert.False(registry.TryGetAgentInfo(riderId, out _), "The host kept its knocked out rider registered");
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
             hostMountHealth = mountInfo.Agent.Health;
@@ -455,7 +455,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
             Assert.True(registry.TryRegisterAgent("victim", victimId, victim));
 
-            var causingDamage = CreateDamage("host", 7, victimId, attackerId, attacker.Index, 100);
+            var causingDamage = CreateDamage("host", 7, victimId, attackerId, attacker.Index, 100, isKnockout: true);
             SetField(controller, "activeDamageMessage", causingDamage);
 
             controller.OnAgentRemoved(victim, attacker, AgentState.Killed, default);
@@ -475,7 +475,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.Equal(7, pending.DamageSequence);
 
             Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
-            var causingDamage = CreateDamage("host", 7, victimId, attackerId, attackerInfo.Agent.Index, 100);
+            var causingDamage = CreateDamage("host", 7, victimId, attackerId, attackerInfo.Agent.Index, 100, isKnockout: true);
             Invoke(hostController, "ApplyTournamentDamage", causingDamage);
 
             Assert.True(GetField<TournamentMessageSequenceLedger>(
@@ -548,7 +548,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
         Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
         var (victim, mount) = SpawnMountedFighter(mock, registry, "victim", victimId, mountId);
-        return (victim, mount, mountId, CreateDamage(peer, 1, victimId, attackerId, attacker.Index, damage));
+        var hit = CreateDamage(peer, 1, victimId, attackerId, attacker.Index, damage,
+            isKnockout: CoopTournamentController.IsKnockoutBlow(victim.Health, damage));
+        return (victim, mount, mountId, hit);
     }
 
     private static TournamentSpawnManifestData CreateManifest(
@@ -602,7 +604,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId,
         int attackerIndex,
         int damage,
-        bool? isKnockout = null) =>
+        bool isKnockout) =>
         new(
             "session",
             "match",

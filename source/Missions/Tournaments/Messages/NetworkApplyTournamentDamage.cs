@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 using TaleWorlds.MountAndBlade;
@@ -26,9 +26,8 @@ public sealed class NetworkApplyTournamentDamage : IEvent
     public readonly Blow Blow;
     [ProtoMember(9)]
     public readonly AttackCollisionData CollisionData;
-    // Older senders leave this unset, so their blows still use local health.
     [ProtoMember(10)]
-    public readonly bool? IsKnockout;
+    public readonly bool IsKnockout;
 
     public NetworkApplyTournamentDamage(
         string sessionId,
@@ -40,7 +39,7 @@ public sealed class NetworkApplyTournamentDamage : IEvent
         Guid attackerAgentId,
         Blow blow,
         AttackCollisionData collisionData,
-        bool? isKnockout = null)
+        bool isKnockout)
     {
         SessionId = sessionId;
         MatchId = matchId;
