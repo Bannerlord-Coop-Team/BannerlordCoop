@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Issues;
@@ -15,21 +16,17 @@ internal static class IssueConversationLinesPatch
     {
         if (!__instance.IsConversationInProgress || o is not (QuestBase or QuestTaskBase or IssueBase)) return;
 
-        // Work backwards so each comparison still uses the original position of the removed line.
-        var options = __instance.CurOptions;
-        for (var i = __instance._sentences.Count - 1; i >= 0; i--)
-        {
-            if (__instance._sentences[i].RelatedObject != o) continue;
-            if (__instance._currentSentence > i) __instance._currentSentence--;
-            if (options == null) continue;
+        int RemovedBefore(int index) => __instance._sentences.Take(index).Count(line => line.RelatedObject == o);
 
-            for (var j = 0; j < options.Count; j++)
-            {
-                var option = options[j];
-                if (option.SentenceNo <= i) continue;
-                option.SentenceNo--;
-                options[j] = option;
-            }
+        __instance._currentSentence -= RemovedBefore(__instance._currentSentence);
+        var options = __instance.CurOptions;
+        if (options == null) return;
+
+        for (var i = 0; i < options.Count; i++)
+        {
+            var option = options[i];
+            option.SentenceNo -= RemovedBefore(option.SentenceNo);
+            options[i] = option;
         }
     }
 }
