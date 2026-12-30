@@ -1,5 +1,7 @@
 using Coop.Api.Messaging;
 using ProtoBuf;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
 
@@ -23,11 +25,28 @@ internal readonly struct NetworkBattleStartRequest : ICommand
     [ProtoMember(4)]
     public readonly string AttackerPartyId;
 
-    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId)
+    /// <summary>
+    /// Scene index of the requester's map patch at the battle position, or null when it sent none; <see cref="MapPatch"/> rebuilds it.
+    /// </summary>
+    [ProtoMember(5)]
+    public readonly int? MapPatchSceneIndex;
+
+    [ProtoMember(6)]
+    public readonly Vec2 MapPatchCoordinates;
+
+    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId,
+        MapPatchData? mapPatch = null)
     {
         RequestId = requestId;
         Mode = mode;
         MapEventId = mapEventId;
         AttackerPartyId = attackerPartyId;
+        MapPatchSceneIndex = mapPatch?.sceneIndex;
+        MapPatchCoordinates = mapPatch?.normalizedCoordinates ?? default;
     }
+
+    /// <summary>The requester's map patch rebuilt from the wire fields, or null when it sent none.</summary>
+    public MapPatchData? MapPatch => MapPatchSceneIndex is int sceneIndex
+        ? new MapPatchData { sceneIndex = sceneIndex, normalizedCoordinates = MapPatchCoordinates }
+        : null;
 }
