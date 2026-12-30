@@ -59,22 +59,22 @@ namespace GameInterface.Services.Settlements.Handlers
 
         private void HandleIsOwnerUnassignedChanged(MessagePayload<ChangeSettlementComponentIsOwnerUnassigned> payload)
         {
-            if (!objectManager.TryGetObject<SettlementComponent>(payload.What.SettlementComponentId, out var obj))
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find SettlementComponent ({SettlementComponentId})", payload.What.SettlementComponentId);
-                return;
-            }
-            IsOwnerUnassignedSettlementComponentPatch.RunSettlementComponentIsOwnerUnassignedChanged(obj, payload.What.IsOwnerUnassigned);
+                if (!objectManager.TryGetObjectWithLogging<SettlementComponent>(payload.What.SettlementComponentId, out var obj)) return;
+
+                IsOwnerUnassignedSettlementComponentPatch.RunSettlementComponentIsOwnerUnassignedChanged(obj, payload.What.IsOwnerUnassigned);
+            });
         }
 
         private void HandleGoldChanged(MessagePayload<ChangeSettlementComponentGold> payload)
         {
-            if (!objectManager.TryGetObject<SettlementComponent>(payload.What.SettlementComponentId, out var obj))
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find SettlementComponent ({SettlementComponentId})", payload.What.SettlementComponentId);
-                return;
-            }
-            GoldSettlementComponentPatch.RunSettlementComponentGoldChanged(obj, payload.What.Gold);
+                if (!objectManager.TryGetObjectWithLogging<SettlementComponent>(payload.What.SettlementComponentId, out var obj)) return;
+
+                GoldSettlementComponentPatch.RunSettlementComponentGoldChanged(obj, payload.What.Gold);
+            });
         }
     }
 }

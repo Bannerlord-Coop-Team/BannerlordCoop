@@ -75,14 +75,13 @@ public class SettlementHandler : IHandler
     private void HandleHitPointsRatio(MessagePayload<ChangeSettlementWallHitPointsRatio> payload)
     {
         var obj = payload.What;
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
 
-        SetWallHitPointsSettlementPatch.RunSetWallSectionHitPointsRatioAtIndex(settlement, obj.index, obj.hitPointsRatio);
-        
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+
+            SetWallHitPointsSettlementPatch.RunSetWallSectionHitPointsRatioAtIndex(settlement, obj.index, obj.hitPointsRatio);
+        });
     }
 
     private void HandleMobileParty(MessagePayload<ChangeMobileParty> payload)
@@ -109,13 +108,13 @@ public class SettlementHandler : IHandler
     private void HandleGarrisonWageLimit(MessagePayload<ChangeSettlementGarrisonWagePaymentLimit> payload)
     {
         var obj = payload.What;
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
 
-        GarrisonWagePaymentLimitSettlementPatch.RunGarrisonWagePaymentLimitChange(settlement, obj.GarrisonWagePaymentLimit);
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+
+            GarrisonWagePaymentLimitSettlementPatch.RunGarrisonWagePaymentLimitChange(settlement, obj.GarrisonWagePaymentLimit);
+        });
     }
 
     private void HandleMilitia(MessagePayload<ChangeSettlementMilitia> payload)
@@ -133,25 +132,25 @@ public class SettlementHandler : IHandler
     private void HandleCurrentSiegeState(MessagePayload<ChangeSettlementCurrentSiegeState> payload)
     {
         var obj = payload.What;
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
 
-        CurrentSiegeStateSettlementPatch.RunCurrentSiegeStateChange(settlement, (SiegeState)obj.CurrentSiegeState);
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+
+            CurrentSiegeStateSettlementPatch.RunCurrentSiegeStateChange(settlement, (SiegeState)obj.CurrentSiegeState);
+        });
     }
 
     private void HandleLastThreatTime(MessagePayload<ChangeSettlementLastThreatTime> payload)
     {
         var obj = payload.What;
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
 
-        LastThreatTimeSettlementPatch.LastThreatTimeChange(settlement, obj.LastThreatTimeTicks);
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+
+            LastThreatTimeSettlementPatch.LastThreatTimeChange(settlement, obj.LastThreatTimeTicks);
+        });
     }
 
     private void HandleLastAttackerParty(MessagePayload<ChangeSettlementLastAttackerParty> payload)
@@ -171,12 +170,12 @@ public class SettlementHandler : IHandler
     {
         var obj = payload.What;
 
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
+        GameThread.RunSafe(() =>
         {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
-        BribePaidSettlementPatch.RunBribePaidChange(settlement, obj.BribePaid);
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+
+            BribePaidSettlementPatch.RunBribePaidChange(settlement, obj.BribePaid);
+        });
     }
 
     private void HandleNewGarrisonParty(MessagePayload<NewGarrisonParty> payload)
