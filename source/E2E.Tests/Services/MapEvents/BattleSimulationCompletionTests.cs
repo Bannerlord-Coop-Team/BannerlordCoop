@@ -34,6 +34,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -48,15 +49,12 @@ public class BattleSimulationCompletionTests : MapEventTestBase
 
     public BattleSimulationCompletionTests(ITestOutputHelper output) : base(output) { }
 
-    [Theory]
-    [InlineData(BattleState.AttackerVictory, false)]
-    [InlineData(BattleState.DefenderVictory, true)]
-    public void CompletedAdvance_SendsLootBeforeRemovingMapEvent_AndFinishesOnce(BattleState result, bool makePeace)
+    [Fact]
+    public void CompletedAdvance_SendsLootBeforeRemovingMapEvent_AndFinishesOnce()
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
-        var playerPartyId = result == BattleState.DefenderVictory ? context.DefenderPartyId : context.AttackerPartyId;
-        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), playerPartyId);
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
         var lootSawRegisteredEvent = new List<bool>();
         client.Resolve<IMessageBroker>().Subscribe<NetworkBattleSimulationLoot>(payload =>
@@ -64,33 +62,14 @@ public class BattleSimulationCompletionTests : MapEventTestBase
 
         Server.Call(() =>
         {
+            StartAcceptedSimulation(client, context);
             var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var attacker = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
-            var defender = Server.GetRegisteredObject<MobileParty>(context.DefenderPartyId);
-            if (makePeace)
-            {
-                KingdomTestSetup.PutInNewKingdomAndActivate(attacker);
-                KingdomTestSetup.PutInNewKingdomAndActivate(defender);
-                FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
-                Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
-                EnsureEncounterModel();
-                new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
-            }
-
-            StartAcceptedSimulation(client, context, playerPartyId);
-            Server.NetworkSentMessages.Clear();
-            if (makePeace)
-            {
-                MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
-                Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
-                Assert.Same(mapEvent, attacker.MapEvent);
-            }
-
-            mapEvent.BattleState = result;
+            mapEvent.BattleState = BattleState.AttackerVictory;
             var ended = new List<MapEvent>();
             CampaignEvents.MapEventEnded.AddNonSerializedListener(this, ended.Add);
             try
             {
+                Server.NetworkSentMessages.Clear();
                 AdvanceSimulation(client, context.MapEventId);
 
                 Assert.True(mapEvent.IsFinalized);
@@ -105,13 +84,63 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             {
                 CampaignEvents.MapEventEnded.ClearListeners(this);
             }
-        }, MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize))));
+        }, MapEventDisabledMethods);
 
         Assert.True(Assert.Single(lootSawRegisteredEvent));
 
         foreach (var instance in Clients.Append(Server))
             instance.Call(() => Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)));
+    }
+
+    [Fact]
+    public void PeaceDuringSimulation_KeepsTheAttackerAndSendsTheWinnerLoot()
+    {
+        var (battle, _, troopId) = CreatePlayerDefendedFieldBattle();
+        var client = Clients.First();
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                // Loot messages resolve items through the campaign catalog.
+                var item = instance.GetRegisteredObject<ItemObject>(itemId);
+                item.StringId = "field_battle_loot";
+                MBObjectManager.Instance.RegisterObject(item);
+            });
+        }
+        var encounter = SetMockPlayerEncounter(client, mapEventId: battle.MapEventId);
+        encounter._alternativeReceivedLootShips = new();
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var (attacker, defender, _) = PrepareFieldBattleAtWar(battle, troopId, battle.AttackerPartyId);
+            var lord = attacker.LeaderHero;
+            attacker.ItemRoster.AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), 1);
+            StartAcceptedSimulation(client, battle, battle.DefenderPartyId);
+
+            MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
+            Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+            Assert.Same(mapEvent, attacker.MapEvent);
+
+            mapEvent.BattleState = BattleState.DefenderVictory;
+            AdvanceSimulation(client, battle.MapEventId);
+
+            Assert.True(mapEvent.IsFinalized);
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationLoot>());
+            Assert.Null(lord.PartyBelongedToAsPrisoner);
+            Assert.False(lord.IsPrisoner);
+        }, BattleResultDisabledMethods
+            .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.TeleportPartyToOutSideOfEncounterRadius))));
+
+        client.Call(() =>
+        {
+            var prisoners = encounter.RosterToReceiveLootPrisoners;
+            Assert.Equal(1, prisoners.GetTroopCount(client.GetRegisteredObject<CharacterObject>(troopId)));
+            Assert.Equal(1, prisoners.TotalManCount);
+            var item = client.GetRegisteredObject<ItemObject>(itemId);
+            Assert.Equal(1, Assert.Single(encounter.RosterToReceiveLootItems, stack => stack.EquipmentElement.Item == item).Amount);
+        });
     }
 
     [Fact]
