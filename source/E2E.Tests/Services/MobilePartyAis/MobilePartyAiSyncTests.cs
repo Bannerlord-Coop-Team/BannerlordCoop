@@ -27,7 +27,8 @@ namespace E2E.Tests.Services.MobilePartyAis
             Server.Call(() =>
             {
                 var party = Server.GetRegisteredObject<MobileParty>(_secondPartyId);
-                party.DefaultBehavior = AiBehavior.FleeToGate;
+                // Keep the flee order server-side so the observer can't start its own hold when it replays entry.
+                party._defaultBehavior = AiBehavior.FleeToGate;
                 EnterSettlementAction.ApplyForParty(party, Server.GetRegisteredObject<Settlement>(settlementId));
                 Assert.True(party.Ai.IsDisabled);
             });
