@@ -130,14 +130,18 @@ public class ArmyOfPoachersTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheOwnerCanLeaveTheVillageWhileThePartyIsUnavailable(bool partyAnnounced)
+    public void BackIsOfferedOnlyWhileThePoachersPartyIsUnavailable(bool partyAnnounced)
     {
         Accept();
         if (partyAnnounced) AttachParty();
         Owner.Call(() => Assert.Equal(!partyAnnounced,
             new MerchantArmyOfPoachersIssueBehavior().poachers_menu_back_condition(null)));
-        if (partyAnnounced) return;
+    }
 
+    [Fact]
+    public void BackingOutOfThePoachersMenuLeavesTheVillage()
+    {
+        Accept();
         scenario.OpenVillageMenu("army_of_poachers_village");
         Owner.Call(() => new MerchantArmyOfPoachersIssueBehavior().poachers_menu_back_consequence(null));
         scenario.AssertOwnerLeftVillage();
@@ -448,26 +452,12 @@ public class ArmyOfPoachersTests : IDisposable
 
         Owner.Call(() =>
         {
-            var encounter = PlayerEncounter.Current;
-            var battle = MobileParty.MainParty.MapEvent;
-            Assert.NotNull(battle);
-            encounter._mapEvent = battle;
-            encounter.PlayerSide = BattleSideEnum.Defender;
-            encounter._alternativeReceivedLootShips = new();
+            var (encounter, battle) = JoinVillageBattle();
             var previousMission = MissionState.Current;
             try
             {
                 MissionState.Current = ObjectHelper.SkipConstructor<MissionState>();
-                Server.Call(() =>
-                {
-                    // No survivors or loot to open a party or inventory screen in the headless campaign.
-                    var poachers = Get<MobileParty>(Server, poachersId);
-                    var serverBattle = poachers.MapEvent;
-                    poachers.MemberRoster.Clear();
-                    poachers.ItemRoster.Clear();
-                    serverBattle.BattleState = BattleState.DefenderVictory;
-                    serverBattle.FinalizeEvent();
-                }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+                WinVillageBattle();
 
                 Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
                 Server.Call(() => Assert.True(Server.Resolve<PostBattleScreens>().IsInScreens(Get<MobileParty>(Server, playerA.MobilePartyId))));
@@ -607,7 +597,8 @@ public class ArmyOfPoachersTests : IDisposable
     [Theory]
     [InlineData(DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility, IssueOutcome.QuestFail)]
     [InlineData(DeclareWarAction.DeclareWarDetail.CausedByRebellion, IssueOutcome.QuestCancel)]
-    public void WarUsesTheOwnersFactionAndVanillaReason(DeclareWarAction.DeclareWarDetail detail, IssueOutcome expected)
+    public void WarEndsTheQuestForTheVanillaReasonAndTheOwnerLeavesTheVillage(
+        DeclareWarAction.DeclareWarDetail detail, IssueOutcome expected)
     {
         Accept();
         scenario.OpenVillageMenu("army_of_poachers_village");
@@ -697,6 +688,31 @@ public class ArmyOfPoachersTests : IDisposable
         Server.Call(() => IssueOf(Server).OnAlternativeSolutionSolvedAndTroopsAreReturning());
 
         Owner.Call(() => Assert.Equal(entries + 1, IssueOf(Owner).JournalEntries.Count));
+    }
+
+    private static (PlayerEncounter Encounter, MapEvent Battle) JoinVillageBattle()
+    {
+        var encounter = PlayerEncounter.Current;
+        var battle = MobileParty.MainParty.MapEvent;
+        Assert.NotNull(battle);
+        encounter._mapEvent = battle;
+        encounter.PlayerSide = BattleSideEnum.Defender;
+        encounter._alternativeReceivedLootShips = new();
+        return (encounter, battle);
+    }
+
+    private void WinVillageBattle()
+    {
+        Server.Call(() =>
+        {
+            // No survivors or loot to open a party or inventory screen in the headless campaign.
+            var poachers = Get<MobileParty>(Server, poachersId);
+            var battle = poachers.MapEvent;
+            poachers.MemberRoster.Clear();
+            poachers.ItemRoster.Clear();
+            battle.BattleState = BattleState.DefenderVictory;
+            battle.FinalizeEvent();
+        }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
     }
 
     private (string CompanionId, string TroopId) SendCompanion()
