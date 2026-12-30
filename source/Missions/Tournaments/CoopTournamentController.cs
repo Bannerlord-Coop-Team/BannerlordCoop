@@ -67,7 +67,7 @@ public class CoopTournamentController : CoopMissionController
     private bool missionReadyForManifest;
     private bool leaveRequested;
     private long leaveRequestRevision = -1;
-    private readonly List<(Guid AgentId, long Revision, string PreviousHost)> hostTransfers = new();
+    private readonly TournamentHostTransferLedger hostTransfers = new();
     private readonly TournamentMessageSequenceLedger receivedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger appliedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger receivedKnockoutSequences = new();
@@ -648,19 +648,25 @@ public class CoopTournamentController : CoopMissionController
     private bool IsValidDamageOrigin(NetworkApplyTournamentDamage message, string victimAuthority, string attackerAuthority)
     {
         // The campaign snapshot can overtake a knockout on the mission connection.
-        // The first transfer after the hit identifies its sender, including the victim's owner for a fall.
         if (message.IsKnockout)
         {
-            Guid sourceId = message.AttackerAgentId == Guid.Empty ? message.VictimAgentId : message.AttackerAgentId;
-            foreach (var transfer in hostTransfers)
-            {
-                if (transfer.AgentId == sourceId && transfer.Revision > message.Revision)
-                    return transfer.PreviousHost == message.OriginControllerId;
-            }
+            victimAuthority = hostTransfers.GetOwnerAt(message.VictimAgentId, message.Revision, victimAuthority);
+            attackerAuthority = hostTransfers.GetOwnerAt(message.AttackerAgentId, message.Revision, attackerAuthority);
         }
 
-        return TournamentDamageAuthority.IsValidOrigin(
-            message.OriginControllerId, victimAuthority, message.AttackerAgentId, attackerAuthority);
+        if (TournamentDamageAuthority.IsValidOrigin(
+                message.OriginControllerId, victimAuthority, message.AttackerAgentId, attackerAuthority))
+            return true;
+
+        if (message.IsKnockout)
+        {
+            Logger.Warning(
+                "[Tournament] Rejected knockout in {MatchId}: victim={Victim}, attacker={Attacker}, origin={Origin}, " +
+                "revision={Revision}, victimOwner={VictimOwner}, attackerOwner={AttackerOwner}, snapshot={SnapshotRevision}",
+                message.MatchId, message.VictimAgentId, message.AttackerAgentId, message.OriginControllerId,
+                message.Revision, victimAuthority, attackerAuthority, snapshot?.Revision);
+        }
+        return false;
     }
 
     private void ApplyTournamentDamage(NetworkApplyTournamentDamage message)
@@ -2053,9 +2059,15 @@ public class CoopTournamentController : CoopMissionController
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
+
+            // An agent already gone here can still have a knockout in flight.
+            hostTransfers.Record(data.AgentId, snapshot.Revision, previousHost);
             if (data.MountAgentId != Guid.Empty)
-                TransferHostAgent(data.MountAgentId, previousHost);
-            TransferHostAgent(data.AgentId, previousHost);
+            {
+                hostTransfers.Record(data.MountAgentId, snapshot.Revision, previousHost);
+                TransferHostAgent(data.MountAgentId);
+            }
+            TransferHostAgent(data.AgentId);
         }
     }
 
@@ -2070,9 +2082,8 @@ public class CoopTournamentController : CoopMissionController
             contestant.IsReplaced;
     }
 
-    private void TransferHostAgent(Guid agentId, string previousHost)
+    private void TransferHostAgent(Guid agentId)
     {
-        hostTransfers.Add((agentId, snapshot.Revision, previousHost));
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(agentId, out var info)) return;
         if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
