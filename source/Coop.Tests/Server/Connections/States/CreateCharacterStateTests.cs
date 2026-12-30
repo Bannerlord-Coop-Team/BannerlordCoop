@@ -35,7 +35,7 @@ namespace Coop.Tests.Server.Connections.States
     {
         private const string TestCharacterObjectId = "CharacterObject_test";
 
-        private readonly Mock<IPeerTerminator> terminator = new Mock<IPeerTerminator>();
+        private readonly Mock<IPeerTerminator> terminator;
         private readonly IConnectionLogic connectionLogic;
         private readonly NetPeer playerPeer;
         private readonly NetPeer differentPeer;
@@ -51,8 +51,8 @@ namespace Coop.Tests.Server.Connections.States
 
             playerPeer = network.CreatePeer();
             differentPeer = network.CreatePeer();
-            var context = container.Resolve<ConnectionContext>(new TypedParameter(typeof(IPeerTerminator), terminator.Object));
-            connectionLogic = new ConnectionLogic(playerPeer, context);
+            terminator = container.Resolve<Mock<IPeerTerminator>>();
+            connectionLogic = container.Resolve<ConnectionLogic>(new TypedParameter(typeof(NetPeer), playerPeer));
         }
 
         [Fact]
@@ -282,6 +282,7 @@ namespace Coop.Tests.Server.Connections.States
         [Fact]
         public void NetworkTransferNewHero_RefusedForAnotherReason_DisconnectsWithoutDuplicateAccountReason()
         {
+            // Arrange — the registry refuses a player with no controller id, which isn't a duplicate.
             SetupUnpackedHero();
             var playerRegistryMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
             var rollbackMock = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
@@ -297,10 +298,10 @@ namespace Coop.Tests.Server.Connections.States
 
             // Assert — everything after AddPlayer assumes this peer owns the player it just
             // created. Roll back the unpacked graph and eject only this peer without announcing it.
+            terminator.VerifyNoOtherCalls();
             Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
             Assert.NotEqual(ConnectionState.ShutdownRequested, differentPeer.ConnectionState);
             playerRegistryMock.Verify(p => p.AddPlayer(It.IsAny<Player>()), Times.Once);
-            terminator.VerifyNoOtherCalls();
             rollbackMock.Verify(rollback => rollback.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
             playerRegistryMock.Verify(p => p.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
             Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
