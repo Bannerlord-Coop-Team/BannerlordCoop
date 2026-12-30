@@ -15,6 +15,7 @@ internal static class AutoSyncFieldWriterPatches
     {
         AccessTools.DeclaredMethod(typeof(Kingdom), nameof(Kingdom.DeactivateKingdom)),
         AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.DisableAi)),
+        AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.DisableForHours)),
         AccessTools.DeclaredMethod(typeof(MobilePartyAi), nameof(MobilePartyAi.EnableAi)),
     };
 
