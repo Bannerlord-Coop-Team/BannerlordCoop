@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using HarmonyLib;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -315,7 +316,11 @@ public class MapEventDiplomacyTests : MapEventTestBase
                 missions.TryLeaveMission(client.NetPeer, "Defender", id, out _);
                 ServerBattleModeArbiter.Release(id);
             }
-        }, BattleResultDisabledMethods);
+        }, BattleResultDisabledMethods
+            .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.TeleportPartyToOutSideOfEncounterRadius))));
+
+        if (!playerWon)
+            AssertPlayerPartyRestored(Server, defenderId!, battle.DefenderPartyId);
     }
 
     // Give the first winner the captures every time, independent of traits and the neutral joiner's contribution.

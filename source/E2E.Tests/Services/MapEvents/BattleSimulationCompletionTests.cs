@@ -48,12 +48,15 @@ public class BattleSimulationCompletionTests : MapEventTestBase
 
     public BattleSimulationCompletionTests(ITestOutputHelper output) : base(output) { }
 
-    [Fact]
-    public void CompletedAdvance_SendsLootBeforeRemovingMapEvent_AndFinishesOnce()
+    [Theory]
+    [InlineData(BattleState.AttackerVictory, false)]
+    [InlineData(BattleState.DefenderVictory, true)]
+    public void CompletedAdvance_SendsLootBeforeRemovingMapEvent_AndFinishesOnce(BattleState result, bool makePeace)
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
-        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
+        var playerPartyId = result == BattleState.DefenderVictory ? context.DefenderPartyId : context.AttackerPartyId;
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), playerPartyId);
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
         var lootSawRegisteredEvent = new List<bool>();
         client.Resolve<IMessageBroker>().Subscribe<NetworkBattleSimulationLoot>(payload =>
@@ -61,14 +64,33 @@ public class BattleSimulationCompletionTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            StartAcceptedSimulation(client, context);
             var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            mapEvent.BattleState = BattleState.AttackerVictory;
+            var attacker = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(context.DefenderPartyId);
+            if (makePeace)
+            {
+                KingdomTestSetup.PutInNewKingdomAndActivate(attacker);
+                KingdomTestSetup.PutInNewKingdomAndActivate(defender);
+                FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+                Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+                EnsureEncounterModel();
+                new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+            }
+
+            StartAcceptedSimulation(client, context, playerPartyId);
+            Server.NetworkSentMessages.Clear();
+            if (makePeace)
+            {
+                MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
+                Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+                Assert.Same(mapEvent, attacker.MapEvent);
+            }
+
+            mapEvent.BattleState = result;
             var ended = new List<MapEvent>();
             CampaignEvents.MapEventEnded.AddNonSerializedListener(this, ended.Add);
             try
             {
-                Server.NetworkSentMessages.Clear();
                 AdvanceSimulation(client, context.MapEventId);
 
                 Assert.True(mapEvent.IsFinalized);
@@ -83,7 +105,8 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             {
                 CampaignEvents.MapEventEnded.ClearListeners(this);
             }
-        }, MapEventDisabledMethods);
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize))));
 
         Assert.True(Assert.Single(lootSawRegisteredEvent));
 

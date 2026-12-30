@@ -40,7 +40,7 @@ internal sealed class BattlePeaceTracker : IBattlePeaceTracker, IDisposable
 
         foreach (var battle in manager.GetMapEventsBetweenFactions(first, second))
         {
-            if (!battle.IsFieldBattle || battle.IsNavalMapEvent || battle.IsFinalized || !resolver.HasOccupiedBattleMission(battle))
+            if (!battle.IsFieldBattle || battle.IsNavalMapEvent || battle.IsFinalized || !resolver.IsBattleModeBusy(battle))
                 continue;
 
             var pairs = factions.GetOrCreateValue(battle);
