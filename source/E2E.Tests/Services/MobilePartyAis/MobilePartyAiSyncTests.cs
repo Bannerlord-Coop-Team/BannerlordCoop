@@ -1,6 +1,8 @@
 ﻿using E2E.Tests.Util;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MobilePartyAis
@@ -17,10 +19,18 @@ namespace E2E.Tests.Services.MobilePartyAis
         }
 
         [Fact]
-        public void TickInternal_ExpiredAiHold_EnablesAiOnTheObserver()
+        public void FleeingPartyEntersSettlement_ObserverSeesAiDisabledUntilTheHoldExpires()
         {
             var observer = Clients.First();
-            Server.Call(() => Server.GetRegisteredObject<MobileParty>(_secondPartyId).Ai.DisableForHours(5));
+            var cultureId = TestEnvironment.CreateRegisteredObject<CultureObject>();
+            var (settlementId, _) = KingdomTestSetup.CreateFief(TestEnvironment, _secondPartyId, cultureId);
+            Server.Call(() =>
+            {
+                var party = Server.GetRegisteredObject<MobileParty>(_secondPartyId);
+                party.DefaultBehavior = AiBehavior.FleeToGate;
+                EnterSettlementAction.ApplyForParty(party, Server.GetRegisteredObject<Settlement>(settlementId));
+                Assert.True(party.Ai.IsDisabled);
+            });
             TestEnvironment.PumpAndFlush();
             observer.Call(() => Assert.True(observer.GetRegisteredObject<MobileParty>(_secondPartyId).Ai.IsDisabled));
 

@@ -147,7 +147,6 @@ public class ArmyOfPoachersTests : IDisposable
                     Get<MobileParty>(Server, playerA.MobilePartyId));
                 var quest = QuestOf(Server);
                 Assert.Null(quest._poachersParty);
-                Server.NetworkSentMessages.Clear();
                 quest.CreatePoachersParty();
 
                 var party = quest._poachersParty;
@@ -166,9 +165,7 @@ public class ArmyOfPoachersTests : IDisposable
         {
             var party = Get<MobileParty>(Other, partyId!);
             Assert.Same(Get<MobilePartyAi>(Other, aiId!), party.Ai);
-            var sent = Server.NetworkSentMessages.Count(message =>
-                message.GetType().Name == "MobilePartyAi__isDisabled_SetNetworkMessage");
-            Assert.True(party.Ai.IsDisabled, $"Server disabled the poachers' AI and sent {sent} AI state updates.");
+            Assert.True(party.Ai.IsDisabled);
         });
     }
 

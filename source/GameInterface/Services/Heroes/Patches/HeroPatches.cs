@@ -37,10 +37,8 @@ namespace GameInterface.Services.Heroes.Patches
         }
     }
 
-    /// <summary>
-    /// Patch before EndCaptivityAction.ApplyInternal can inline the single-player clan check
-    /// when deciding whether a released prisoner becomes a fugitive.
-    /// </summary>
+    /// <summary>Counts a companion of any player's clan as a player companion.</summary>
+    // Patch before EndCaptivityAction.ApplyInternal can inline the single-player clan check.
     [HarmonyPatchCategory(GameInterface.HARMONY_STATIC_FIXES_CATEGORY)]
     [HarmonyPatch(typeof(Hero), nameof(Hero.IsPlayerCompanion), MethodType.Getter)]
     internal static class HeroIsPlayerCompanionPatch
