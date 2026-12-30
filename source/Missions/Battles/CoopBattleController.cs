@@ -556,6 +556,15 @@ public class CoopBattleController : CoopMissionController
         (Session.IsLocalHost || reinforcementFielder.HasAgentReplay(Session.HostControllerId)) &&
         missionContext.ControllersInMission.All(reinforcementFielder.HasAgentReplay);
 
+    internal bool TryPrepareSiegeDeployment(SiegeReliefDeployment relief, bool ready)
+    {
+        bool accepted = ready && relief.TryPrepare(PendingAttackerPositions);
+        // A besieger can join before the first mission. Its ordinary deployment also
+        // consumes the pending join, so a failed retry cannot remove it from the camp.
+        if (accepted || relief.EnterOutside) ReportSiegeDeployment(accepted);
+        return accepted;
+    }
+
     internal void ReportSiegeDeployment(bool accepted)
         => relayNetwork.SendAll(new NetworkSiegeDeploymentResult(Session.InstanceId, accepted));
 

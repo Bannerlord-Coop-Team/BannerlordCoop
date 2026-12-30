@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
+using Missions.Battles;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -59,6 +60,23 @@ public class PendingSiegeJoinTests : MapEventTestBase
         join.Client.Call(() => join.Client.PumpGameThread(), WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
 
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        // This attacker joined before the first mission. A failed exterior retry after
+        // fighting must leave the original membership and camp intact.
+        join.Client.Call(() =>
+        {
+            var controller = join.Client.Resolve<CoopBattleController>();
+            var id = join.Request.MapEventId;
+            Assert.True(controller.Session.TryBegin(id));
+            Assert.True(controller.TryPrepareSiegeDeployment(new SiegeReliefDeployment(id, enterOutside: false), ready: true));
+            Assert.False(controller.TryPrepareSiegeDeployment(new SiegeReliefDeployment(id, enterOutside: true), ready: false));
+        });
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
+            var battle = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            Assert.Same(battle.AttackerSide, party.Party.MapEventSide);
+            Assert.Same(battle.MapEventSettlement.SiegeEvent.BesiegerCamp, party.BesiegerCamp);
+        });
         join.Client.Call(() =>
         {
             var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.Request.MapEventId);

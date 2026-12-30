@@ -49,30 +49,29 @@ public sealed class SiegeReliefDeployment : MissionLogic
         return !EnterOutside || TryPrepare(PartyBase.MainParty.Side, currentBatch);
     }
 
-    internal bool TryPrepare(BattleSideEnum side, IEnumerable<Vec2> currentBatch = null)
+    private bool TryPrepare(BattleSideEnum side, IEnumerable<Vec2> currentBatch = null, bool reinforcement = false)
     {
-        // A native wave can drain over many frames. Check once per spawn tick, including
-        // queued recovery troops, before removing anything from either queue.
         positions.TryGetValue(side, out var previous);
         bool defender = side == BattleSideEnum.Defender;
-        if (pendingAttackers == null) return false;
-        if (!defender && previous != null) return previous.Count > 0;
-        if (defender && lastFlankCheck == Mission.CurrentTime) return previous?.Count > 0;
-
-        var markers = AttackerMarkers(out direction);
-        if (markers.Count == 0) return false;
+        if (previous != null && (!defender || lastFlankCheck == Mission.CurrentTime)) return true;
 
         var enemies = defender ? pendingAttackers().Concat(currentBatch ?? Array.Empty<Vec2>()).Concat(Mission.Agents
             .Where(agent => agent.IsActive() && agent.Team?.Side == BattleSideEnum.Attacker)
             .Select(agent => agent.Position.AsVec2)).ToArray() : Array.Empty<Vec2>();
+        if (defender) lastFlankCheck = Mission.CurrentTime;
+        if (previous != null && previous.All(frame => Clearance(frame.AsVec2, enemies) >= SafeDistanceSquared))
+            return true;
+
+        var markers = AttackerMarkers(out direction);
+        if (markers.Count == 0) return false;
         var gate = Mission.Scene.FindEntityWithTag("outer_gate");
         if (gate != null)
             direction = (gate.GetGlobalFrame().origin.AsVec2 - markers[0]).Normalized();
 
-        var ground = FindPositions(side, markers, direction, enemies, Project, previous);
+        var ground = FindPositions(side, markers, direction, enemies, Project, reinforcement);
+        if (ground.Count == 0) return false;
         positions[side] = ground;
-        if (defender) lastFlankCheck = Mission.CurrentTime;
-        return ground.Count > 0;
+        return true;
 
         Vec3? Project(Vec2 point)
         {
@@ -106,58 +105,52 @@ public sealed class SiegeReliefDeployment : MissionLogic
         }
     }
 
-    // Sample behind the attack line. A defender tries both flanks, never the attacker area.
+    private const float SafeDistanceSquared = 25f * 25f;
+
     internal static Queue<Vec3> FindPositions(BattleSideEnum side, IReadOnlyList<Vec2> markers,
-        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project, Queue<Vec3> previous = null)
+        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project, bool reinforcement = false)
     {
         var right = new Vec2(forward.Y, -forward.X);
-        var firstFlank = right;
-        if (previous?.Count > 0)
+        var offsets = side == BattleSideEnum.Attacker ? new[] { 0f } : new[] { 95f, -95f, 130f, -130f, 75f, -75f };
+        var fallback = new Queue<Vec3>();
+        float bestClearance = -1f;
+        foreach (float offset in offsets)
         {
-            // These frames already passed the static marker and navmesh checks.
-            if (previous.All(frame => ClearOfEnemies(frame.AsVec2, enemies))) return previous;
-
-            var offset = previous.Peek().AsVec2 - markers[0];
-            if (offset.X * right.X + offset.Y * right.Y > 0f) firstFlank = right * -1f;
-        }
-
-        var result = new Queue<Vec3>();
-        foreach (var center in CandidateCenters(side, markers[0], firstFlank))
-        {
+            var center = markers[0] + right * offset;
+            var flank = new List<(Vec3 Frame, float Clearance)>();
             for (int row = 0; row < 24; row++)
             {
                 for (int column = -12; column <= 12; column++)
                 {
                     var point = center + right * (column * 1.6f) - forward * (row * 1.6f);
-                    if (side == BattleSideEnum.Defender &&
-                        (markers.Any(marker => (point - marker).LengthSquared < 60f * 60f) || !ClearOfEnemies(point, enemies)))
+                    if (side == BattleSideEnum.Defender && markers.Any(marker => (point - marker).LengthSquared < 60f * 60f))
                         continue;
-                    if (project(point) is Vec3 position) result.Enqueue(position);
+                    if (project(point) is Vec3 frame)
+                        flank.Add((frame, Clearance(point, enemies)));
                 }
             }
-            if (result.Count >= 25) break;
-            result.Clear();
+
+            var clear = new Queue<Vec3>(flank.Where(p => p.Clearance >= SafeDistanceSquared).Select(p => p.Frame));
+            if (clear.Count >= 25) return clear;
+            if (!reinforcement || flank.Count == 0) continue;
+
+            // Never block a mixed wave behind a relief soldier. Compare the nearest attacker
+            // to each flank's safest formation, still outside and clear of the camp markers.
+            var safest = flank.OrderByDescending(p => p.Clearance).Take(25).ToArray();
+            float nearest = safest.Last().Clearance;
+            if (nearest <= bestClearance) continue;
+            bestClearance = nearest;
+            fallback = new Queue<Vec3>(safest.Select(p => p.Frame));
         }
-        return result;
+        return fallback;
     }
 
-    private static IEnumerable<Vec2> CandidateCenters(BattleSideEnum side, Vec2 origin, Vec2 firstFlank)
+    private static float Clearance(Vec2 point, Vec2[] enemies)
     {
-        if (side == BattleSideEnum.Attacker)
-        {
-            yield return origin;
-            yield break;
-        }
-
-        foreach (float offset in new[] { 95f, -95f, 130f, -130f, 75f, -75f })
-            yield return origin + firstFlank * offset;
-    }
-
-    private static bool ClearOfEnemies(Vec2 point, Vec2[] enemies)
-    {
+        float nearest = float.MaxValue;
         foreach (var enemy in enemies)
-            if ((point - enemy).LengthSquared < 25f * 25f) return false;
-        return true;
+            nearest = Math.Min(nearest, (point - enemy).LengthSquared);
+        return nearest;
     }
 
     public static bool TryGetFace(Mission mission, Vec3 position, out int group)
@@ -166,7 +159,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
     // Native siege AI compares the last digit (CountUnitsOnNavMeshIDMod10).
     public static bool IsExterior(int group) => group >= 0 && group % 10 != TeamAISiegeComponent.InsideCastleNavMeshID;
 
-    internal bool NeedsExterior(CoopAgentOrigin origin)
+    private bool NeedsExterior(CoopAgentOrigin origin)
     {
         if (origin.DeployOutside) return true;
         var party = origin.Party?.MobileParty;
@@ -179,6 +172,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
         if (data.AgentOrigin is not CoopAgentOrigin origin || !NeedsExterior(origin)) return;
         var side = data.AgentTeam.Side;
 
+        if (Mission.IsDeploymentFinished || !positions.ContainsKey(side)) TryPrepare(side, reinforcement: true);
         var frames = positions[side];
         var position = frames.Dequeue();
         frames.Enqueue(position);

@@ -1102,7 +1102,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
 public class SiegeReliefDeploymentTests
 {
     [Fact]
-    public void OccupiedFlank_UsesTheOppositeSideOrRejectsEntryWhenBothAreBlocked()
+    public void OccupiedFlank_RejectsBlockedEntryButReinforcesOnTheFarthestFlank()
     {
         var camp = new[] { Vec2.Zero };
         var right = new Vec2(95f, 0f);
@@ -1122,15 +1122,17 @@ public class SiegeReliefDeploymentTests
         Assert.All(first, frame => Assert.True(frame.X > 60f));
 
         var next = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            new[] { right }, Ground, first);
+            new[] { right }, Ground, reinforcement: true);
         Assert.True(next.Count >= 25);
         Assert.All(next, frame => Assert.True(frame.X < -60f));
 
-        var blocked = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            new[] { right, left }, Ground, next);
-        Assert.Empty(blocked);
-        Assert.NotEmpty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            new[] { left }, Ground, blocked));
+        // Both patches are within 25m of an attacker. The left one has more clearance.
+        var occupied = new[] { right, left + new Vec2(14f, 0f) };
+        Assert.Empty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, occupied, Ground));
+        var wave = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
+            occupied, Ground, reinforcement: true);
+        Assert.NotEmpty(wave);
+        Assert.All(wave, frame => Assert.True(frame.X < -60f));
     }
 }
 

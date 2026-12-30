@@ -519,7 +519,7 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (index >= parties.Count) index = 0;
             partyId = parties[index];
-            if (supplier.TryPeekRecovery(partyId, out origin) && supplier.CanField(origin)) return true;
+            if (supplier.TryPeekRecovery(partyId, out origin)) return true;
             parties.RemoveAt(index);
         }
         partyId = null;

@@ -68,9 +68,7 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
             bool ready = !relief.RequiresDefenderFlank || controller.HasSiegeReplays;
             if (!ready && _authorityWait < AuthorityWaitDeadline) return;
 
-            bool accepted = ready && relief.TryPrepare(controller.PendingAttackerPositions);
-            if (relief.EnterOutside) controller.ReportSiegeDeployment(accepted);
-            if (!accepted)
+            if (!controller.TryPrepareSiegeDeployment(relief, ready))
             {
                 _invalidEntry = true;
                 MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(

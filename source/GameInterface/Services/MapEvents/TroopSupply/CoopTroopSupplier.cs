@@ -528,8 +528,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         lock (gate)
         {
             var party = parties.Find(p => p.PartyId == partyId);
-            // Recovery claims run only once. Hold blocked troops in the recovery queue until
-            // the fielder can place them, otherwise a temporary obstruction loses the whole claim.
             if (party == null) return 0;
 
             var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
@@ -761,7 +759,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         int nextOrder = int.MaxValue;
         foreach (var party in parties)
         {
-            if (party.Supplied >= party.Entries.Length || !CanSupply(party)) continue;
+            if (party.Supplied >= party.Entries.Length) continue;
             if (!usesSupplyOrder) return party;
 
             int supplyOrder = party.Entries[party.Supplied].SupplyOrder;
@@ -798,7 +796,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             foreach (var party in parties)
             {
                 if (party.PartyId != partyId) continue;
-                if (party.Supplied >= party.Entries.Length || !CanSupply(party)) return null;
+                if (party.Supplied >= party.Entries.Length) return null;
 
                 var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 party.Supplied++;
@@ -894,22 +892,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
-
-    // A migrated reserve can be the first relief force this peer owns. Leave the pointer
-    // untouched until we have a frame. Returning null from SpawnAgent crashes SpawnTroop.
-    private bool CanSupply(PartyState state)
-    {
-        if (!state.DeployOutside || Mission.Current?.IsDeploymentFinished != true) return true;
-        var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
-        return relief == null || relief.TryPrepare(Side);
-    }
-
-    /// <summary>Recheck a reserved troop before the native or recovery queue releases it.</summary>
-    public bool CanField(CoopAgentOrigin origin)
-    {
-        var relief = Mission.Current?.GetMissionBehavior<SiegeReliefDeployment>();
-        return relief == null || !relief.NeedsExterior(origin) || relief.TryPrepare(Side);
-    }
 
     private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, PartyState state)
     {
