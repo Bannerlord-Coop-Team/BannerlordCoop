@@ -28,10 +28,19 @@ public class TournamentKnockoutTests : MissionTestEnvironment
 {
     public TournamentKnockoutTests(ITestOutputHelper output) : base(output) { }
 
+    public static IEnumerable<object[]> RiderHealthCases()
+    {
+        static object[] Hit(
+            string origin, string receiver, float originHealth, float receiverHealth, bool knockout, bool removeAttacker)
+            => new object[] { origin, receiver, originHealth, receiverHealth, knockout, removeAttacker };
+
+        yield return Hit("fighter", "host", 40f, 100f, knockout: true, removeAttacker: false);
+        yield return Hit("host", "observer", 100f, 40f, knockout: false, removeAttacker: false);
+        yield return Hit("fighter", "host", 40f, 100f, knockout: true, removeAttacker: true);
+    }
+
     [Theory]
-    [InlineData("fighter", "host", 40f, 100f, true, false)]
-    [InlineData("host", "observer", 100f, 40f, false, false)]
-    [InlineData("fighter", "host", 40f, 100f, true, true)]
+    [MemberData(nameof(RiderHealthCases))]
     public void DifferentRiderHealth_ReceiverReplaysTheAttackersKnockoutDecision(
         string originId, string receiverId, float originHealth, float receiverHealth, bool knockout, bool removeAttacker)
     {
@@ -63,22 +72,25 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                     new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
                 Assert.True(registry.TryRegisterAgent(originId, attackerId, attacker));
                 var (rider, _) = SpawnMountedFighter(mock, registry, "host", riderId, mountId);
-                if (client == receiver)
-                {
-                    remoteRider = rider;
-                    rider.Health = receiverHealth;
-                    return;
-                }
-
-                rider.Health = originHealth;
-                var blow = new Blow(attacker.Index) { InflictedDamage = 60, DamageType = DamageTypes.Cut };
-                var collision = new AttackCollisionData { _collisionResult = (int)CombatCollisionResult.StrikeAgent };
-                Assert.False(controller.InterceptBlow(rider, blow, collision));
-                Invoke(controller, "ProcessPendingLocalDamage", false);
-                Assert.Equal(!knockout, rider.IsActive());
-                Assert.Equal(knockout ? 0f : 40f, rider.Health);
+                rider.Health = client == receiver ? receiverHealth : originHealth;
+                if (client == receiver) remoteRider = rider;
             });
         }
+
+        origin.Call(() =>
+        {
+            var controller = origin.Resolve<CoopTournamentController>();
+            var registry = origin.Resolve<INetworkAgentRegistry>();
+            Assert.True(registry.TryGetAgentInfo(attackerId, out var attacker));
+            Assert.True(registry.TryGetAgentInfo(riderId, out var victim));
+            Agent rider = victim.Agent;
+            var blow = new Blow(attacker.Agent.Index) { InflictedDamage = 60, DamageType = DamageTypes.Cut };
+            var collision = new AttackCollisionData { _collisionResult = (int)CombatCollisionResult.StrikeAgent };
+            Assert.False(controller.InterceptBlow(rider, blow, collision));
+            Invoke(controller, "ProcessPendingLocalDamage", false);
+            Assert.Equal(!knockout, rider.IsActive());
+            Assert.Equal(knockout ? 0f : 40f, rider.Health);
+        });
 
         if (removeAttacker)
             receiver.Call(() => Assert.True(receiver.Resolve<INetworkAgentRegistry>().RemoveAgent(attackerId)));
@@ -108,36 +120,13 @@ public class TournamentKnockoutTests : MissionTestEnvironment
 
         successor.Call(() =>
         {
-            var mock = CreateConnectedMission(fixture, successor, "mission");
-            mock.Shell._listeners = new List<IMissionListener>();
-            var controller = successor.Resolve<CoopTournamentController>();
-            controller.Mission = mock.Shell;
             Guid attackerId = Guid.NewGuid();
             Guid riderId = Guid.NewGuid();
             Guid mountId = Guid.NewGuid();
-            var manifest = CreateManifest(attackerId, riderId, mountId, victimControllerId: "host");
-            var snapshot = CreateLiveMatchSnapshot(null, "host", "successor");
-            var behavior = Configure(controller, manifest, snapshot);
-            SetField(behavior, "snapshot", snapshot);
-            var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
-            SetField(controller, "fightController", fight);
-            StageRuntimeStatePublisher(mock, controller);
+            var (attacker, rider, _) = StageHostChange(fixture, successor, attackerId, riderId, mountId);
             var registry = successor.Resolve<INetworkAgentRegistry>();
-            var attacker = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
-            Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
-            var (rider, _) = SpawnMountedFighter(mock, registry, "host", riderId, mountId);
-
-            var sessions = new TournamentSessionRegistry();
-            Assert.True(sessions.ApplySnapshot(snapshot));
-            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(manifest, "host", out _));
-            Assert.Equal(TournamentMutationStatus.Applied,
-                sessions.TryLeaveActive("session", 1, "host", 0, null, out var migrated, out _));
             var broker = successor.Resolve<IMessageBroker>();
-            broker.Publish(this, new TournamentSessionUpdated(migrated));
             var sent = successor.Resolve<MockBattleNetwork>().NetworkSentMessages;
-            Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
-            Assert.Equal("successor", attackerInfo.CurrentAuthority);
             var initial = Assert.Single(sent.GetMessages<NetworkTournamentRuntimeState>());
             Assert.Single(initial.Agents, agent => agent.AgentId == riderId);
             sent.Clear();
@@ -156,6 +145,36 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             var corrected = Assert.Single(sent.GetMessages<NetworkTournamentRuntimeState>());
             Assert.DoesNotContain(corrected.Agents, agent => agent.AgentId == riderId);
             Assert.Single(corrected.Agents, agent => agent.AgentId == mountId);
+        });
+    }
+
+    [Fact]
+    public void NewHostKnocksOutFighterAfterHostChange_ObserverAppliesIt()
+    {
+        using var fixture = new MissionEngineFixture();
+        var observer = Clients.First();
+        SetControllerId(observer, "observer");
+
+        observer.Call(() =>
+        {
+            Guid attackerId = Guid.NewGuid();
+            Guid riderId = Guid.NewGuid();
+            Guid mountId = Guid.NewGuid();
+            var (attacker, rider, revision) = StageHostChange(fixture, observer, attackerId, riderId, mountId);
+            var broker = observer.Resolve<IMessageBroker>();
+            var registry = observer.Resolve<INetworkAgentRegistry>();
+            Assert.True(rider.IsActive());
+
+            broker.Publish(this, CreateDamage("successor", 1, riderId, attackerId, attacker.Index, 100,
+                isKnockout: true, revision: revision));
+
+            // The knockout notice alone can fade the rider, so check the blow first.
+            Assert.False(rider.IsActive());
+            broker.Publish(this, new NetworkTournamentAgentKnockedOut(
+                "session", "match", revision, "successor", 1, riderId, "successor", 1));
+            Assert.False(registry.TryGetAgentInfo(riderId, out _));
+            Assert.True(registry.TryGetAgentInfo(mountId, out var mount));
+            Assert.True(mount.Agent.IsActive());
         });
     }
 
@@ -486,6 +505,38 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
+    private (Agent Attacker, Agent Rider, long Revision) StageHostChange(
+        MissionEngineFixture fixture, EnvironmentInstance client, Guid attackerId, Guid riderId, Guid mountId)
+    {
+        var mock = CreateConnectedMission(fixture, client, "mission");
+        mock.Shell._listeners = new List<IMissionListener>();
+        var controller = client.Resolve<CoopTournamentController>();
+        controller.Mission = mock.Shell;
+        var manifest = CreateManifest(attackerId, riderId, mountId, victimControllerId: "host");
+        var snapshot = CreateLiveMatchSnapshot(null, "host", "successor", "observer");
+        var behavior = Configure(controller, manifest, snapshot);
+        SetField(behavior, "snapshot", snapshot);
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        SetField(controller, "fightController", fight);
+        StageRuntimeStatePublisher(mock, controller);
+        var registry = client.Resolve<INetworkAgentRegistry>();
+        var attacker = mock.SpawnAgent(
+            new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+        Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
+        var (rider, _) = SpawnMountedFighter(mock, registry, "host", riderId, mountId);
+
+        var sessions = new TournamentSessionRegistry();
+        Assert.True(sessions.ApplySnapshot(snapshot));
+        Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(manifest, "host", out _));
+        Assert.Equal(TournamentMutationStatus.Applied,
+            sessions.TryLeaveActive("session", 1, "host", 0, null, out var migrated, out _));
+        var broker = client.Resolve<IMessageBroker>();
+        broker.Publish(this, new TournamentSessionUpdated(migrated));
+        Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
+        Assert.Equal("successor", attackerInfo.CurrentAuthority);
+        return (attacker, rider, migrated.Revision);
+    }
+
     private static CoopTournamentBehavior Configure(
         CoopTournamentController controller,
         TournamentSpawnManifestData manifest,
@@ -604,11 +655,12 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId,
         int attackerIndex,
         int damage,
-        bool isKnockout) =>
+        bool isKnockout,
+        long revision = 1) =>
         new(
             "session",
             "match",
-            1,
+            revision,
             originControllerId,
             sequence,
             victimId,
