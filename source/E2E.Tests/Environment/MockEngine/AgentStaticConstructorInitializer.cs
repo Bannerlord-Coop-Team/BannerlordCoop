@@ -5,11 +5,13 @@ using TaleWorlds.MountAndBlade;
 namespace E2E.Tests.Environment.MockEngine;
 
 /// <summary>
-/// Runs the static constructor of <see cref="Agent"/> with the fixture's action indices when this assembly loads.
+/// Runs the static constructors of <see cref="Agent"/> and <see cref="ActionIndexCache"/> with the fixture's action
+/// indices when this assembly loads.
 /// </summary>
 internal static class AgentStaticConstructorInitializer
 {
-    // It looks up named actions in the native engine, and a throw there breaks Agent for the whole test process.
+    // Both call the native engine. If a test uses Agent before MissionEngineFixture stubs that call, the throw breaks
+    // Agent for the whole test process.
     [ModuleInitializer]
     public static void Initialize()
     {
