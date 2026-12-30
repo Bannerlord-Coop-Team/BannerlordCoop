@@ -7,6 +7,7 @@ using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Utils.Commands;
 using Helpers;
 using Newtonsoft.Json;
 using System;
@@ -178,8 +179,10 @@ internal sealed class ClanLordMovementFixture : IClanLordMovementFixture
     public CoopCommandResult Observe(IReadOnlyList<string> args)
     {
         if (!CheckCampaign()) return Result(false, "campaign is unavailable");
-        if (!TryNumber(args[4], out float tx) || !TryNumber(args[5], out float ty) ||
-            !TryNumber(args[6], out float bx) || !TryNumber(args[7], out float by) ||
+        if (!CommandHelpers.TryParseFiniteFloat(args[4], out float tx) ||
+            !CommandHelpers.TryParseFiniteFloat(args[5], out float ty) ||
+            !CommandHelpers.TryParseFiniteFloat(args[6], out float bx) ||
+            !CommandHelpers.TryParseFiniteFloat(args[7], out float by) ||
             !long.TryParse(args[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticks))
             return Result(false, "use the exact numeric observation arguments printed by the fixture");
         if (!objects.TryGetObject(args[1], out MobileParty player) ||
@@ -482,8 +485,6 @@ internal sealed class ClanLordMovementFixture : IClanLordMovementFixture
             Number(baseline.X), Number(baseline.Y), ticks.ToString(CultureInfo.InvariantCulture), observation.Token);
 
     private static string Number(float value) => value.ToString("R", CultureInfo.InvariantCulture);
-    private static bool TryNumber(string text, out float value) =>
-        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && !float.IsNaN(value) && !float.IsInfinity(value);
 
     private CoopCommandResult Result(bool success, string message, object data = null) => new CoopCommandResult(success,
         "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new

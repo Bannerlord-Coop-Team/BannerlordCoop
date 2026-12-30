@@ -39,7 +39,8 @@ internal static class CommandTestFactory
     {
         if (type == typeof(IObjectManager)) return objectManager;
         if (type == typeof(ICommandObjectResolver)) return new CommandObjectResolver(objectManager);
-        if (!type.IsInterface) return null;
+        // Moq can't proxy internal GameInterface interfaces.
+        if (!type.IsInterface || !type.IsVisible) return null;
 
         var mock = (Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(type));
         return mock.Object;

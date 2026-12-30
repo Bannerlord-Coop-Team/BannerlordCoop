@@ -165,6 +165,8 @@ Write manual-test steps with **real, concrete in-game names and ids — never `<
 
 The main working directory is a rotating test bench (see Worktree & Working-Directory Workflow): it normally holds unrelated uncommitted changes, and the shell cwd resets to it between bash calls. So `/code-review` and `/codex-review`, which default to "the current diff," will quietly review the wrong thing unless you scope them — `cd` into the worktree first, or point the review at the PR. When the task is a PR review, follow the review skill (`.agents/skills/review/SKILL.md`), review the PR head, and cite each finding as a real `source/.../File.cs:NNN` resolved on that branch (not a diff-offset estimate), so it can be acted on without an "ok but what file and line?" round-trip. Co-op assumes cooperative, trusted clients, so don't raise or rank findings as anti-cheat, malicious-client, or forged-packet exploits; frame the same code on its honest failure path (double-click, race, stale local state) instead. When a reported bug can't be made to fail in a test, reply with the evidence and add the test as a regression check instead of changing code.
 
+Before approving, check that the PR's `## Bot Changelog Entry` section holds only tester-facing bullets, or is blank when testers wouldn't notice the change.
+
 ### Commits & Pull Requests
 
 Recent history uses short imperative summaries, for example `fixed deployment` and `Register client player hero and party as controlled on join`. Keep commits focused and reference issues when relevant. Never commit secrets, local tokens, generated build outputs, or local machine paths beyond documented setup notes. PRs should target `development`, and their description follows the PR template (see GitHub Etiquette). After merging `development` into a PR, re-read the shared files the PR touched, because a conflict resolution can quietly bring back the old version of a method.
@@ -173,7 +175,7 @@ Before any `gh pr edit`, re-fetch the live PR (`gh pr view --json title,body`) a
 
 Don't update any repo documentation, including `AGENTS.md` files, `doc/` and READMEs, without explicit authorization from the user.
 
-Every PR must retain an exact `## Bot Changelog Entry` heading.
+Every PR must retain an exact `## Bot Changelog Entry` heading. Fill it in as the template comment under it says, and leave it blank instead of writing filler, because the bot publishes it verbatim.
 
 ### GitHub Etiquette
 

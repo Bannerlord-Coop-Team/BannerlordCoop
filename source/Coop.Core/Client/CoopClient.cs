@@ -207,6 +207,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
                 return new TextObject("{=str_coop_connection_rejected_incorrect_password}The server password is incorrect.");
             case ConnectionRejectCode.ServerRestarting:
                 return ConnectionTexts.ServerRestarting;
+            case ConnectionRejectCode.ServerFull:
+                return new TextObject("{=str_coop_connection_rejected_server_full}The server is full. Try again later.");
             default:
                 return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.");
         }
