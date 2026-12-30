@@ -58,6 +58,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         var manifest = CreateManifest(attackerId, riderId, mountId,
             attackerControllerId: originId, victimControllerId: "host");
         var snapshot = CreateLiveMatchSnapshot(originId);
+        CoopTournamentController originController = null;
         Agent remoteRider = null;
         foreach (var client in new[] { receiver, origin })
         {
@@ -74,20 +75,20 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 var (rider, _) = SpawnMountedFighter(mock, registry, "host", riderId, mountId);
                 rider.Health = client == receiver ? receiverHealth : originHealth;
                 if (client == receiver) remoteRider = rider;
+                else originController = controller;
             });
         }
 
         origin.Call(() =>
         {
-            var controller = origin.Resolve<CoopTournamentController>();
             var registry = origin.Resolve<INetworkAgentRegistry>();
             Assert.True(registry.TryGetAgentInfo(attackerId, out var attacker));
             Assert.True(registry.TryGetAgentInfo(riderId, out var victim));
             Agent rider = victim.Agent;
             var blow = new Blow(attacker.Agent.Index) { InflictedDamage = 60, DamageType = DamageTypes.Cut };
             var collision = new AttackCollisionData { _collisionResult = (int)CombatCollisionResult.StrikeAgent };
-            Assert.False(controller.InterceptBlow(rider, blow, collision));
-            Invoke(controller, "ProcessPendingLocalDamage", false);
+            Assert.False(originController.InterceptBlow(rider, blow, collision));
+            Invoke(originController, "ProcessPendingLocalDamage", false);
             Assert.Equal(!knockout, rider.IsActive());
             Assert.Equal(knockout ? 0f : 40f, rider.Health);
         });
