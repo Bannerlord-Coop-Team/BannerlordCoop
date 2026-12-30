@@ -82,6 +82,10 @@ public static class MapEventExtensions
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
 
+    /// <summary>Whether the local party fought a field battle from inside a village.</summary>
+    internal static bool IsVillageFieldBattle(this MapEvent mapEvent)
+        => mapEvent?.Component is FieldBattleEventComponent && MobileParty.MainParty?.CurrentSettlement?.IsVillage == true;
+
     /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)
         => party.MapEventSide?.LeaderParty == party;

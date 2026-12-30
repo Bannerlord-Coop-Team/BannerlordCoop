@@ -73,7 +73,7 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
 
         RunFreeHeroes(rescuer, fixture, new[] { companionId }, encounter =>
         {
-            new PlayerEncounterInterface(null).UpdateInternalAfterBattle(encounter);
+            rescuer.Resolve<IPlayerEncounterInterface>().UpdateInternalAfterBattle(encounter);
 
             Assert.Empty(openedConversations);
             Assert.Equal(PlayerEncounterState.LootParty, encounter.EncounterState);
@@ -106,7 +106,7 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
 
         RunFreeHeroes(rescuer, fixture, new[] { companionId }, encounter =>
         {
-            new PlayerEncounterInterface(null).UpdateInternalAfterBattle(encounter);
+            rescuer.Resolve<IPlayerEncounterInterface>().UpdateInternalAfterBattle(encounter);
 
             Assert.Empty(openedConversations);
             Assert.Equal(PlayerEncounterState.LootParty, encounter.EncounterState);

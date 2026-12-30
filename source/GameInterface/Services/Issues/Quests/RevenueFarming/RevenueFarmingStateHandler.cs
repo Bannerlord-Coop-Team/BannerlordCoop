@@ -7,9 +7,9 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
-using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.UI.Messages;
 using LiteNetLib;
 using Serilog;
@@ -38,10 +38,11 @@ internal sealed class RevenueFarmingStateHandler : IHandler
     private readonly IRevenueFarmingActions actions;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IRevenueFarmingExecutionScope execution;
+    private readonly ISettlementInterface settlements;
 
     public RevenueFarmingStateHandler(IMessageBroker broker, INetwork network, IObjectManager objects, IPlayerManager players,
         IIssueOwnershipRegistry ownership, IRevenueFarmingSessionStore sessions, IRevenueFarmingActions actions,
-        IIssueConversationGuard conversationGuard, IRevenueFarmingExecutionScope execution)
+        IIssueConversationGuard conversationGuard, IRevenueFarmingExecutionScope execution, ISettlementInterface settlements)
     {
         this.broker = broker;
         this.network = network;
@@ -52,6 +53,7 @@ internal sealed class RevenueFarmingStateHandler : IHandler
         this.actions = actions;
         this.conversationGuard = conversationGuard;
         this.execution = execution;
+        this.settlements = settlements;
         broker.Subscribe<RequestRevenueFarmingAction>(HandleRequest);
         broker.Subscribe<RevenueFarmingChanged>(HandleChanged);
         broker.Subscribe<NetworkRevenueFarmingState>(HandleState);
@@ -272,7 +274,7 @@ internal sealed class RevenueFarmingStateHandler : IHandler
         if (state.FinishEncounter && isRevenueMenu)
         {
             if (state.Menu != null) GameMenu.SwitchToMenu(state.Menu);
-            PlayerLeaveSettlementPatch.LeaveQuestVillage();
+            settlements.LeaveQuestVillage();
         }
         else
         {

@@ -1,6 +1,5 @@
 ﻿using Common;
-using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.Settlements.Interfaces;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,7 +8,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Localization;
 
@@ -22,12 +20,6 @@ using Quest = MerchantArmyOfPoachersIssueBehavior.MerchantArmyOfPoachersIssueQue
 [HarmonyPatch(typeof(Behavior))]
 internal class PoachersMenuPatches
 {
-    internal static bool IsVillageMenu => Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "army_of_poachers_village";
-
-    // The server can end the quest while the mission scoreboard still covers the village menu.
-    internal static bool HasBattleResult(PlayerEncounter encounter) =>
-        encounter?._mapEvent?.Component is FieldBattleEventComponent && encounter.IsBattleResultEncounter() && IsVillageMenu;
-
     [HarmonyPatch(nameof(Behavior.Instance), MethodType.Getter)]
     [HarmonyPrefix]
     private static bool InstancePrefix(ref Quest __result)
@@ -92,7 +84,8 @@ internal class PoachersMenuPatches
     [HarmonyPrefix]
     private static bool BackPrefix()
     {
-        PlayerLeaveSettlementPatch.LeaveQuestVillage();
+        if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+        settlements.LeaveQuestVillage();
         return false;
     }
 }

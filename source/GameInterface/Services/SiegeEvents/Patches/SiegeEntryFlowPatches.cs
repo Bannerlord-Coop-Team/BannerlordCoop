@@ -5,6 +5,7 @@ using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.SiegeEvents;
@@ -273,7 +274,7 @@ internal class SiegeEntryFlowPatches
     }
 
     // "Don't get involved" leaves the army only for a follower. Route the battle and camp
-    // removals separately and reissue the hold after leaving (see HoldAfterSiegeLeave).
+    // removals separately and reissue the hold after leaving.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_leave_consequence))]
     [HarmonyPrefix]
     private static bool BreakInLeavePrefix()
@@ -302,7 +303,7 @@ internal class SiegeEntryFlowPatches
         // encounter, so the break approval running its own menu finish on top would exit one menu too
         // many; only ask the approval for the local finish when no battle leave was routed.
         MessageBroker.Instance.Publish(null, new BreakSiegeAttempted(mainParty, finishLocalMenus: !routesBattleLeave));
-        HoldAfterSiegeLeave(mainParty);
+        mainParty.HoldAndPublish(MessageBroker.Instance);
         return false;
     }
 
@@ -379,18 +380,6 @@ internal class SiegeEntryFlowPatches
         }
         return true;
     }
-
-    // break_in_leave_consequence and the join_encounter leave lambda both call MobileParty.SetMoveModeHold
-    // after PlayerEncounter.Finish (the other routed leave menus do not). The approval runs Finish under an
-    // AllowedThread, so PlayerEncounterPatches.FinishPostfix short-circuits and never reissues the hold. Do it
-    // here: hold locally, then publish through the gated AI-behavior channel so the server clears the party's
-    // stale besiege order and re-broadcasts the hold to every client — a bare local write is dropped by dynamic
-    // sync, leaving the party moving under its old order on the server (same reasoning as FinishPostfix).
-    internal static void HoldAfterSiegeLeave(MobileParty party)
-    {
-        party.SetMoveModeHold();
-        MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
-    }
 }
 
 /// <summary>
@@ -398,7 +387,7 @@ internal class SiegeEntryFlowPatches
 /// <see cref="EncounterGameMenuBehavior.AddGameMenus"/> that clears <see cref="MobileParty.BesiegerCamp"/>,
 /// finishes the encounter, then holds the party, so it needs IL-based target resolution instead of a name. It
 /// is the only lambda in that behavior touching the camp setter. Camp write routes through the server; the
-/// hold is reissued locally (see <see cref="SiegeEntryFlowPatches.HoldAfterSiegeLeave"/>).
+/// hold is reissued locally.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterLeaveLambdaPatches
@@ -441,7 +430,7 @@ internal class JoinEncounterLeaveLambdaPatches
         if (mainParty.BesiegerCamp == null) return true;
 
         MessageBroker.Instance.Publish(null, new BreakSiegeAttempted(mainParty));
-        SiegeEntryFlowPatches.HoldAfterSiegeLeave(mainParty);
+        mainParty.HoldAndPublish(MessageBroker.Instance);
         return false;
     }
 }

@@ -1,7 +1,7 @@
 ﻿using Common;
 using HarmonyLib;
 using GameInterface.Policies;
-using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.Settlements.Interfaces;
 using Helpers;
 using System;
 using System.Collections.Generic;
@@ -75,8 +75,9 @@ internal class RevenueFarmingFinalizationMenuPatch
 
         // Outside the map vanilla switches to village_outside instead of finishing the encounter.
         if (Game.Current.GameStateManager.ActiveState is not MapState) return true;
-        if (RevenueFarmingStateHandler.IsRevenueMenu(__instance, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId))
-            PlayerLeaveSettlementPatch.LeaveQuestVillage();
+        if (!RevenueFarmingStateHandler.IsRevenueMenu(__instance, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId)) return false;
+        if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+        settlements.LeaveQuestVillage();
         return false;
     }
 }

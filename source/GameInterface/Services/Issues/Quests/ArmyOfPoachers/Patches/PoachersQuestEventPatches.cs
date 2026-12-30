@@ -1,6 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.Settlements.Interfaces;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -82,9 +83,12 @@ internal class PoachersQuestEventPatches
                     if (hero.IsPrisoner) EndCaptivityAction.ApplyByPeace(hero);
                 }, context: nameof(PoachersQuestEventPatches));
         }
-        else if (PoachersMenuPatches.IsVillageMenu && !PoachersMenuPatches.HasBattleResult(PlayerEncounter.Current))
+        else if (Campaign.Current.CurrentMenuContext?.GameMenu?.StringId == "army_of_poachers_village")
         {
-            PlayerLeaveSettlementPatch.LeaveQuestVillage();
+            // EndPlayerEncounter leaves the village once the battle results close.
+            if (StagedBattleResultUpdatePatch.HoldsBattleResultEncounter(PlayerEncounter.Current)) return false;
+            if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+            settlements.LeaveQuestVillage();
         }
 
         return false;

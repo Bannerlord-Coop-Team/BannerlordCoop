@@ -1,11 +1,10 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
-using GameInterface.Services.Issues.Quests.ArmyOfPoachers.Patches;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Conversation;
-using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System.Linq;
@@ -46,10 +45,15 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
     private const string EncounterMeetingMenuId = "encounter_meeting";
 
     private readonly ISiegeEventInterface siegeEventInterface;
+    private readonly ISettlementInterface settlements;
+    private readonly IMessageBroker messageBroker;
 
-    public PlayerEncounterInterface(ISiegeEventInterface siegeEventInterface)
+    public PlayerEncounterInterface(ISiegeEventInterface siegeEventInterface,
+        ISettlementInterface settlements, IMessageBroker messageBroker)
     {
         this.siegeEventInterface = siegeEventInterface;
+        this.settlements = settlements;
+        this.messageBroker = messageBroker;
     }
 
     public void UpdateInternalAfterBattle(PlayerEncounter playerEncounter)
@@ -192,17 +196,17 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
         // a won siege's leader gets the aftermath choice and an army member the leader's pick, like vanilla DoEnd
         // (#3903); this finishes the encounter itself, otherwise the stale assault menu stays up with only Leave
-        if (siegeEventInterface?.TryRouteToAftermath(playerEncounter._mapEvent) == true)
+        if (siegeEventInterface.TryRouteToAftermath(playerEncounter._mapEvent))
             return;
 
-        if (PoachersMenuPatches.HasBattleResult(playerEncounter))
+        if (playerEncounter._mapEvent.IsVillageFieldBattle())
         {
             // The leave reply calls Finish, which would otherwise finalize the destroyed field battle again.
             // It can't name the battle then, so tell the server here that the post-battle screens are done.
             var mapEventId = playerEncounter._mapEvent.StringId;
             playerEncounter._mapEvent = null;
-            MessageBroker.Instance.Publish(null, new ConversationEnded(mapEventId));
-            PlayerLeaveSettlementPatch.LeaveQuestVillage();
+            messageBroker.Publish(null, new ConversationEnded(mapEventId));
+            settlements.LeaveQuestVillage();
             return;
         }
 

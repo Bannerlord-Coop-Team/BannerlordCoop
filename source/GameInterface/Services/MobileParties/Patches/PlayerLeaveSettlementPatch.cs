@@ -8,8 +8,6 @@ using SandBox.CampaignBehaviors;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MobileParties.Patches;
@@ -35,26 +33,6 @@ internal class PlayerLeaveSettlementPatch
     };
 
     private static bool Prefix() => RequestLeave();
-
-    internal static void LeaveQuestVillage()
-    {
-        var party = MobileParty.MainParty;
-        if (!PlayerEncounter.InsideSettlement || !party.CurrentSettlement.IsVillage ||
-            party.AttachedTo != null || party.MapEvent != null)
-        {
-            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-            return;
-        }
-
-        // Quest replay runs under AllowedThread, so neither Finish nor the movement patches send the hold.
-        party.SetMoveModeHold();
-        party.SetNavigationModeHold();
-        MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
-
-        // The menu can tick again after its quest is gone. Close it now and let the leave reply finish the encounter.
-        GameMenu.ExitToLast();
-        RequestLeave();
-    }
 
     internal static bool RequestLeave()
     {
