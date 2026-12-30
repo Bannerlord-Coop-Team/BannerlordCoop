@@ -212,7 +212,6 @@ internal class PlayerArmyWaitBehaviorPatches
             GameMenu.ExitToLast();
         }
         armyLeaver.Abandon(MobileParty.MainParty);
-
         return false;
     }
 }
