@@ -178,7 +178,8 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         // The second click reaches a busy camp. Only the requester gets a localized refusal.
         var refusal = Assert.Single(relief.InternalMessages.GetMessages<NetworkCampAssaultDenied>());
         Assert.Equal(CampAssaultDeniedReason.SiegeChanged, refusal.Reason);
-        Assert.Single(relief.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Single(relief.InternalMessages.GetMessages<ShowLocalizedInformation>(),
+            message => message.Text.GetID() == "str_coop_siege_camp_changed");
         Assert.Empty(besieger.InternalMessages.GetMessages<NetworkCampAssaultDenied>());
 
         string? battleId = null;
