@@ -61,20 +61,8 @@ internal sealed class QueryPartyPathCommand : ICoopCommand
         if (party.StaysOnWater(target))
             navigation = MobileParty.NavigationType.Naval;
 
-        // Mirror MobileParty.ComputePath without overwriting the party's route. Recheck the radius, multiplier
-        // and cost order on game updates. Vanilla passes sea to land first despite the scene parameter names.
-        const float LandAgentRadius = 0.3f;
-        const float ExtraCostMultiplier = 2f;
-        var model = Campaign.Current.Models.PartyNavigationModel;
+        var (found, path, radius, excluded, seaToLand, landToSea) = party.QueryPath(start, target, navigation);
         var scene = Campaign.Current.MapSceneWrapper;
-        float radius = onLand ? LandAgentRadius : model.GetEmbarkDisembarkThresholdDistance();
-        int[] excluded = model.GetInvalidTerrainTypesForNavigationType(navigation);
-        int seaToLand = party.GetRegionSwitchCostFromSeaToLand();
-        int landToSea = party.GetRegionSwitchCostFromLandToSea();
-        var path = new NavigationPath();
-        bool found = scene.GetPathBetweenAIFaces(start.Face, target.Face, start.ToVec2(), target.ToVec2(),
-            radius, path, excluded, ExtraCostMultiplier, seaToLand, landToSea);
-
         var output = new StringBuilder();
         output.Append(FormattableString.Invariant(
             $"start=({startX:R},{startY:R}) startFace={start.Face.FaceIndex} target=({targetX:R},{targetY:R}) targetFace={target.Face.FaceIndex}"));

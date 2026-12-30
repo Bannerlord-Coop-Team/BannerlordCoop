@@ -155,7 +155,12 @@ internal class BattleMissionStartHandler : IHandler
             try
             {
                 if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: the battle is no longer registered",
+                        payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
+                }
 
                 operation = "validate requesting participant";
                 if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))

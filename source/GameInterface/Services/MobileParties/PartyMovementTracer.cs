@@ -126,19 +126,20 @@ internal sealed class PartyMovementTracer : IPartyMovementTracer
     {
         var campaign = Campaign.Current;
         var target = party.MoveTargetParty?.Position ?? party.MoveTargetPoint;
+        var weather = campaign.Models.MapWeatherModel.GetWeatherEventInPosition(party.Position.ToVec2());
         Logger.Information(
             "[PartyMovement] Utc={Utc:O} Party={PartyId} Ticks={Ticks} TimeMode={TimeMode} FrameDt={FrameDt:R} " +
             "TotalDt={TotalDt:R} MovingDt={MovingDt:R} Distance={Distance:R} Step={Step:R} Position=({X:R},{Y:R}) " +
             "Behavior={Behavior} Mode={Mode} TargetParty={TargetParty} Target=({TargetX:R},{TargetY:R}) " +
             "MovePoint=({MoveX:R},{MoveY:R}) Next=({NextX:R},{NextY:R}) Face={Face} Night={Night} " +
-            "CachedWeather={Weather} BaseSpeed={BaseSpeed:R} CachedSpeed={CachedSpeed:R} " +
+            "Weather={Weather} BaseSpeed={BaseSpeed:R} CachedSpeed={CachedSpeed:R} " +
             "Version={Version} DerivedVersion={DerivedVersion} CacheVersion={CacheVersion}",
             DateTime.UtcNow, partyId, CampaignTime.Now.NumTicks, campaign.TimeControlMode, dt,
             simulationDt, movingDt, distance, step, party.Position.X, party.Position.Y,
             party.DefaultBehavior, party.PartyMoveMode, resolver.DisplayId(party.MoveTargetParty), target.X, target.Y,
             party.MoveTargetPoint.X, party.MoveTargetPoint.Y, party.NextTargetPosition.X, party.NextTargetPosition.Y,
             party.CurrentNavigationFace.FaceIndex, campaign.IsNight,
-            party._lastWeatherTerrainEffect, party.LastCalculatedBaseSpeed, party._lastCalculatedSpeed,
+            weather, party.LastCalculatedBaseSpeed, party._lastCalculatedSpeed,
             party.VersionNo, party.GetVersionNoForBaseSpeedCalculation(), party._partyPureSpeedLastCheckVersion);
     }
 }

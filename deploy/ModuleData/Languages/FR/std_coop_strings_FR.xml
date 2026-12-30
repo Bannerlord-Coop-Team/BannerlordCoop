@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="Le signalement de bugs est indisponible pendant les conversations." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="Inviter des amis" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="Je suis bloqué" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="Forcer votre groupe à sortir de toute captivité, bataille, camp de siège, colonie ou armée suivie ?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Forcer votre groupe à quitter une bataille, un camp de siège, une colonie ou une armée qu’il suit ? Si quelqu’un vous retient encore, vous resterez en captivité." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="La gestion des options de campagne est désactivée sur les clients ; c'est l'hôte qui s'en charge." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="Variation quotidienne d'or désactivée dans les colonies (configuration du mod)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="La bataille du repaire n'a pas fini de se synchroniser. Réessayez de la rejoindre." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -710,12 +710,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="En pause" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Heure de la carte : {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Parlons de commerce ou de paix." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="En attente de la libération de captivité par le serveur ; l'état local sera restauré par cette procédure." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Échec du rétablissement du statut de captivité : {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="État local de colonie/rencontre réinitialisé." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Échec de la réinitialisation de la rencontre locale : {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Sortie du menu de jeu bloqué." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="Échec de la sortie du menu de jeu : {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Déblocage] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="Vous êtes toujours en captivité." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="Impossible d'entreprendre une action hostile : le village se remet d'une action hostile récente." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Impossible d'entreprendre une action hostile." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="Impossible de forcer des volontaires : le nombre de foyers du village est trop bas." /> <!-- Unable to force volunteers: the village hearth is too low. -->
