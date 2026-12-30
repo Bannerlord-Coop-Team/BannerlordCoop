@@ -42,7 +42,7 @@ jobs:
       packages: read
 
     container:
-      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
+      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.8
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -94,7 +94,7 @@ jobs:
       packages: read
 
     container:
-      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
+      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.8
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -166,7 +166,7 @@ jobs:
       packages: read
 
     container:
-      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
+      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.8
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
