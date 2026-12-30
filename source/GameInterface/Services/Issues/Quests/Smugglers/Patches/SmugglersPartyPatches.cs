@@ -1,6 +1,6 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using Quest = TaleWorlds.CampaignSystem.Issues.SmugglersIssueBehavior.SmugglersIssueQuest;
@@ -42,10 +42,11 @@ internal class SmugglersPartyPatches
             return;
         }
 
-        var party = quest._smugglerParty;
-        if (party != null && party.IsActive)
+        if (ContainerProvider.TryResolve<IQuestPartyCleanup>(out var cleanup))
         {
-            DestroyPartyAction.Apply(null, party);
+            var party = quest._smugglerParty;
+            quest._smugglerParty = null;
+            cleanup.RemoveWhenFree(party);
         }
     }
 }

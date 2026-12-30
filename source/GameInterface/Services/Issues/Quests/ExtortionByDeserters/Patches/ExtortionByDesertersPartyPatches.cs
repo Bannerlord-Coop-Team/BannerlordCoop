@@ -1,4 +1,6 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -24,6 +26,24 @@ internal class ExtortionByDesertersPartyPatches
     // Dismissing an issue drops its running quest unfinished, which would leave the deserters and defenders on the map.
     internal static void IssueFinalizedPrefix(IssueBase __instance)
     {
-        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing) quest.OnFinalize();
+        if (ModInformation.IsClient || !(__instance.IssueQuest is Quest quest) || !quest.IsOngoing ||
+            !ContainerProvider.TryResolve<IQuestPartyCleanup>(out var cleanup)) return;
+
+        quest.RemoveAllTrackedObjects();
+        var defenders = quest._defenderMobileParty;
+        quest._defenderMobileParty = null;
+        cleanup.RemoveWhenFree(defenders);
+
+        var deserters = quest._deserterMobileParty;
+        if (deserters?.MapEvent.ContainsPlayerParty() == true)
+        {
+            // Remove survivors after the fight instead of releasing them, so cleanup survives a reload.
+            quest._deserterMobileParty = null;
+            cleanup.RemoveWhenFree(deserters);
+        }
+        else
+        {
+            quest.ReleaseDeserterParty();
+        }
     }
 }

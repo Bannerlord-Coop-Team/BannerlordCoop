@@ -1,9 +1,9 @@
 ﻿using Common;
 using Common.Util;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.Actions;
 using Quest = TaleWorlds.CampaignSystem.Issues.LesserNobleRevoltIssueBehavior.LesserNobleRevoltIssueQuest;
 using Issue = TaleWorlds.CampaignSystem.Issues.LesserNobleRevoltIssueBehavior.LesserNobleRevoltIssue;
 
@@ -45,20 +45,14 @@ internal static class LesserNobleRevoltConsequencePatches
         }
 
         var party = quest._lesserNobleParty;
-        if (party?.IsActive == true)
+        if (party != null && ContainerProvider.TryResolve<IQuestPartyCleanup>(out var cleanup))
         {
+            quest._lesserNobleParty = null;
+            // Accept rollback cancels under AllowedThread, so replicate destruction after that scope ends.
             if (AllowedThread.IsThisThreadAllowed())
-            {
-                // Accept rollback cancels under AllowedThread, so replicate destruction after that scope ends.
-                GameThread.EnqueueSafe(() =>
-                {
-                    if (party.IsActive) DestroyPartyAction.Apply(null, party);
-                }, context: nameof(LesserNobleRevoltConsequencePatches));
-            }
+                GameThread.EnqueueSafe(() => cleanup.RemoveWhenFree(party), context: nameof(LesserNobleRevoltConsequencePatches));
             else
-            {
-                DestroyPartyAction.Apply(null, party);
-            }
+                cleanup.RemoveWhenFree(party);
         }
 
         // A dismissed mirror quest never reaches AfterFinalize, so its trackers would stay in the save a joiner loads.
