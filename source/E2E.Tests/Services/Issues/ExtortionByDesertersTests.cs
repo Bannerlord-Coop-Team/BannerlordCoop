@@ -1166,6 +1166,9 @@ public class ExtortionByDesertersTests : IDisposable
             quest._deserterMobileParty = deserters;
             quest._defenderMobileParty = defenders;
             deserters.SetPartyUsedByQuest(true);
+            // Party creation is stubbed, so restore the constructor's tracking entry.
+            quest.AddTrackedObject(deserters);
+            Assert.Contains(quest, Campaign.Current.QuestManager.TrackedObjects[deserters]);
             Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default(DisconnectInfo)));
         });
@@ -1173,6 +1176,7 @@ public class ExtortionByDesertersTests : IDisposable
         {
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var notable));
             Assert.Null(notable.Issue);
+            Assert.DoesNotContain(Campaign.Current.QuestManager.TrackedObjects.Values, quests => quests.Contains(quest));
             Assert.True(deserters.IsActive);
             Assert.False(deserters.IsCurrentlyUsedByAQuest);
             Assert.Null(quest._defenderMobileParty);

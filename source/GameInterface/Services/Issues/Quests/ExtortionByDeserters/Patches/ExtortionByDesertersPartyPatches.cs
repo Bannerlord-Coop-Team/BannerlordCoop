@@ -29,6 +29,7 @@ internal class ExtortionByDesertersPartyPatches
         if (ModInformation.IsClient || !(__instance.IssueQuest is Quest quest) || !quest.IsOngoing ||
             !ContainerProvider.TryResolve<IQuestPartyCleanup>(out var cleanup)) return;
 
+        quest.RemoveAllTrackedObjects();
         var defenders = quest._defenderMobileParty;
         quest._defenderMobileParty = null;
         cleanup.RemoveWhenFree(defenders);
