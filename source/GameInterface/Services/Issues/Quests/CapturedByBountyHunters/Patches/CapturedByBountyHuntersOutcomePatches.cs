@@ -28,26 +28,28 @@ internal class CapturedByBountyHuntersOutcomePatches
         dispatcher.RunAsOwners<Quest>(quest =>
         {
             var owner = Hero.MainHero;
+            var party = owner?.PartyBelongedTo;
+            var atTarget = mapEvent.MapEventSettlement == quest._questHideout;
 
-            // Vanilla can't tie the battle to an owner who has left their party, so their two vanilla branches are
-            // decided here. Losing the hideout battle removes the owner's party before it ends.
-            if (owner?.PartyBelongedTo == null)
+            // A defeated owner can lose their party before the assault ends.
+            if (party == null && atTarget && WasCapturedLosingThisAssault(owner, mapEvent))
             {
-                if (mapEvent.MapEventSettlement == quest._questHideout && WasCapturedLosingThisAssault(owner, mapEvent))
-                {
-                    quest.AddLog(quest.PlayerLostTheFightLogText);
-                    quest.FailConsequences(isTimedOut: false);
-                }
-                else if (quest._questHideout.Parties.Count == 0)
-                {
-                    quest.AddLog(quest.HideoutClearedBySomeoneElseLogText);
-                    quest.CompleteQuestWithFail();
-                }
-
+                quest.AddLog(quest.PlayerLostTheFightLogText);
+                quest.FailConsequences(isTimedOut: false);
                 return;
             }
 
-            quest.OnMapEventEnded(mapEvent);
+            // The winning raiders leave the hideout after OnMapEventEnded, so it isn't empty yet.
+            var clearedByOthers = atTarget && mapEvent.Component is HideoutEventComponent &&
+                mapEvent.BattleState == BattleState.AttackerVictory && party?.MapEvent != mapEvent;
+            if (clearedByOthers || (party == null && quest._questHideout.Parties.Count == 0))
+            {
+                quest.AddLog(quest.HideoutClearedBySomeoneElseLogText);
+                quest.CompleteQuestWithFail();
+                return;
+            }
+
+            if (party != null) quest.OnMapEventEnded(mapEvent);
         });
     }
 

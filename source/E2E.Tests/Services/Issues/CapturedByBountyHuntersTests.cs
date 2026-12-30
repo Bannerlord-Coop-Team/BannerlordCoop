@@ -3,7 +3,6 @@ using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
-using SandBox.GauntletUI.Map;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
@@ -14,9 +13,11 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using Helpers;
+using SandBox.GauntletUI.Map;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -230,7 +231,7 @@ public class CapturedByBountyHuntersTests : IDisposable
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var attacker));
             hideout.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Hideout>());
             hideout.Hideout.OnInit();
-            attacker.CurrentSettlement = hideout;
+            EnterSettlementAction.ApplyForParty(attacker, hideout);
 
             using (new MainHeroSubstitutionScope(other, attacker))
             {
@@ -251,7 +252,7 @@ public class CapturedByBountyHuntersTests : IDisposable
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var attacker));
-            attacker.CurrentSettlement = null;
+            LeaveSettlementAction.ApplyForParty(attacker);
         });
         EndBattleOnTheServer(BattleState.AttackerVictory, Array.Empty<string>(), battleSettlementId: townId);
 
