@@ -124,7 +124,7 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
     [InlineData(MapEvent.BattleTypes.FieldBattle)]
     [InlineData(MapEvent.BattleTypes.Siege)]
     [InlineData(MapEvent.BattleTypes.SiegeOutside)]
-    public void GetOwnedReserves_PlayerAndCompanionComeFirstAndOwnersShareSideTotals(MapEvent.BattleTypes battleType)
+    public void GetOwnedReserves_PlayerThenCompanionsComeBeforeRegularTroops(MapEvent.BattleTypes battleType)
     {
         var (mapEventId, _) = SetupCoopBattle("attacker", "defender");
         var companionId = CreateRegisteredObject<Hero>();
@@ -158,20 +158,10 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
 
             var builder = Server.Resolve<IBattleTroopReserveBuilder>();
             var attackerView = builder.GetOwnedReserves(mapEvent, "attacker", isHost: false);
-            var defenderView = builder.GetOwnedReserves(mapEvent, "defender", isHost: false);
             var attackerSide = attackerView.Single(reserve => reserve.Side == BattleSideEnum.Attacker);
-            var defenderKnowledge = defenderView.Single(reserve => reserve.Side == BattleSideEnum.Attacker);
-
             var ownedParty = Assert.Single(attackerSide.Parties);
             Assert.Equal(attackerHeroId, ownedParty.Entries[0].CharacterId);
             Assert.Equal(companionCharacterId, ownedParty.Entries[1].CharacterId);
-            Assert.Equal(0, ownedParty.PlayerOwnedRank);
-            Assert.True(ownedParty.HasPlayerOwnedPartiesBefore);
-            Assert.Equal(0, ownedParty.PlayerOwnedPartiesBefore);
-            Assert.Equal(7, attackerSide.TotalTroops);
-            Assert.Equal(7, defenderKnowledge.TotalTroops);
-            Assert.Equal(1, attackerSide.PlayerOwnedPartyCount);
-            Assert.Equal(1, defenderKnowledge.PlayerOwnedPartyCount);
         });
     }
 
@@ -199,10 +189,13 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
                 .Single(reserve => reserve.Side == BattleSideEnum.Attacker);
             var joiningSide = builder.GetOwnedReserves(mapEvent, "joining", isHost: false)
                 .Single(reserve => reserve.Side == BattleSideEnum.Attacker);
+            var defenderView = builder.GetOwnedReserves(mapEvent, "defender", isHost: false)
+                .Single(reserve => reserve.Side == BattleSideEnum.Attacker);
 
             var firstReserve = Assert.Single(firstSide.Parties);
             var joiningReserve = Assert.Single(joiningSide.Parties);
             Assert.Equal(0, firstReserve.SideOffset);
+            Assert.True(firstReserve.HasPlayerOwnedPartiesBefore);
             Assert.Equal(0, firstReserve.PlayerOwnedPartiesBefore);
             Assert.Equal(0, firstReserve.PlayerOwnedRank);
             Assert.Equal(22, joiningReserve.SideOffset);
@@ -210,8 +203,10 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
             Assert.Equal(1, joiningReserve.PlayerOwnedRank);
             Assert.Equal(41, firstSide.TotalTroops);
             Assert.Equal(41, joiningSide.TotalTroops);
+            Assert.Equal(41, defenderView.TotalTroops);
             Assert.Equal(2, firstSide.PlayerOwnedPartyCount);
             Assert.Equal(2, joiningSide.PlayerOwnedPartyCount);
+            Assert.Equal(2, defenderView.PlayerOwnedPartyCount);
         });
     }
 
