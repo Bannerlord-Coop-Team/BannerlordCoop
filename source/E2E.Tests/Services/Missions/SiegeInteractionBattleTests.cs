@@ -26,6 +26,7 @@ using GameInterface.Services.SiegeEvents;
 using Moq;
 using Missions.Battles;
 using Missions.Messages;
+using Missions.Services.Network;
 using SandBox;
 using SandBox.GauntletUI.Map;
 using System.Collections.Concurrent;
@@ -125,6 +126,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     public void Walls_ReinforcementOwnershipChanges_PreserveWhichPartyEnteredOutside()
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: true);
+        string? defenderReserveId = null;
         Server.Call(() =>
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
@@ -147,12 +149,50 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
 
             // A defender returning after the start must deploy outside even from inside the town.
             builder.PrepareMissionReserves(mapEvent, defender, isLateJoin: true);
-            var migrated = builder.GetOwnedReserves(mapEvent, "attacker", isHost: true,
-                absentControllers: new[] { "defender" }, presentControllers: new[] { "attacker" });
-            var parties = migrated.Single(side => side.Side == BattleSideEnum.Defender).Parties;
-            Assert.Equal(2, parties.Length);
-            Assert.Equal(original.PartyId, Assert.Single(parties, party => party.DeployOutside).PartyId);
+            defenderReserveId = original.PartyId;
         }, MapEventDisabledMethods);
+
+        // The returning defender loads first but disconnects while the attacker is still loading.
+        var clients = Clients.ToArray();
+        EnterBattle(clients[1], battle.MapEventId);
+        EnterBattle(clients[0], battle.MapEventId, missionReady: false);
+        AssertHost(Server, battle.MapEventId, "defender");
+        DepartBattle("defender", battle.MapEventId);
+        AssertNoHost(Server, battle.MapEventId);
+
+        clients[0].InternalMessages.Clear();
+        MakeMissionReady(clients[0], battle.MapEventId);
+        AssertHost(Server, battle.MapEventId, "attacker");
+        var parties = LatestReserveSnapshot(clients[0], battle.MapEventId)
+            .Single(side => side.Side == (int)BattleSideEnum.Defender).Parties;
+        Assert.Equal(2, parties.Length);
+        Assert.Equal(defenderReserveId, Assert.Single(parties, party => party.DeployOutside).PartyId);
+    }
+
+    [Fact]
+    public void Walls_DefenderWaitsForEveryPresentReplayEvenWhenHostInfoArrivesBeforeElection()
+    {
+        var (mapEventId, _) = SetupCoopBattle("host", "relief", "second");
+        var clients = Clients.ToArray();
+        var relief = clients[1];
+        relief.Call(() =>
+        {
+            var broker = relief.Resolve<IMessageBroker>();
+            var context = relief.Resolve<IMissionContext>();
+            broker.Publish(Server.NetPeer, new NetworkMissionPeerEntered("host", mapEventId));
+            broker.Publish(Server.NetPeer, new NetworkMissionPeerEntered("second", mapEventId));
+            Assert.Equal(2, context.ControllersInMission.Count);
+
+            var controller = relief.Resolve<CoopBattleController>();
+            Assert.True(controller.Session.TryBegin(mapEventId));
+            broker.Publish(clients[0].NetPeer, new NetworkMissionJoinInfo("host", true, null));
+            relief.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("host", new[] { "second" }));
+            Assert.False(controller.HasSiegeReplays);
+
+            // A disconnected peer cannot finish its replay. The host's earlier marker still counts.
+            broker.Publish(Server.NetPeer, new MissionPeerDisconnected("second", mapEventId));
+            Assert.True(controller.HasSiegeReplays);
+        });
     }
 
     [Fact]
@@ -1064,19 +1104,33 @@ public class SiegeReliefDeploymentTests
     [Fact]
     public void OccupiedFlank_UsesTheOppositeSideOrRejectsEntryWhenBothAreBlocked()
     {
-        var camp = new[] { Vec2.Zero, new Vec2(80f, 0f) };
-        var army = new[] { new Vec2(110f, -20f) };
-        Vec3? Ground(Vec2 point) => Math.Abs(point.X) <= 120f && point.Y >= -35f
+        var camp = new[] { Vec2.Zero };
+        var right = new Vec2(95f, 0f);
+        var left = new Vec2(-95f, 0f);
+        // Each patch has 45 frames, all clear of the camp and within 25m of its center.
+        Vec3? Ground(Vec2 point) => Math.Abs(Math.Abs(point.X) - 95f) < 8f && Math.Abs(point.Y) < 8f
             ? new Vec3(point.X, point.Y, 0f) : null;
 
-        var attackers = SiegeReliefDeployment.FindPositions(BattleSideEnum.Attacker, camp, Vec2.Forward, army, Ground);
-        var defenders = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, army, Ground);
+        var attackers = SiegeReliefDeployment.FindPositions(BattleSideEnum.Attacker, camp, Vec2.Forward,
+            Array.Empty<Vec2>(), point => new Vec3(point.X, point.Y, 0f));
         Assert.NotEmpty(attackers);
-        Assert.NotEmpty(defenders);
         Assert.All(attackers, frame => Assert.InRange(frame.X, -20f, 20f));
-        Assert.All(defenders, frame => Assert.True(frame.X <= -60f));
-        Assert.Empty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, army,
-            point => point.X < 0f ? null : Ground(point)));
+
+        var first = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
+            Array.Empty<Vec2>(), Ground);
+        Assert.True(first.Count >= 25);
+        Assert.All(first, frame => Assert.True(frame.X > 60f));
+
+        var next = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
+            new[] { right }, Ground, first);
+        Assert.True(next.Count >= 25);
+        Assert.All(next, frame => Assert.True(frame.X < -60f));
+
+        var blocked = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
+            new[] { right, left }, Ground, next);
+        Assert.Empty(blocked);
+        Assert.NotEmpty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
+            new[] { left }, Ground, blocked));
     }
 }
 

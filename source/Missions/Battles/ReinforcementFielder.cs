@@ -29,6 +29,8 @@ public interface IReinforcementFielder : IDisposable
     /// <summary>Record the end of this peer's initial agent replay.</summary>
     void OnAgentReplayReceived(string controllerId);
 
+    bool HasAgentReplay(string controllerId);
+
     /// <summary>[Game thread] Field queued reserves as battle capacity becomes available.</summary>
     void Tick();
 
@@ -114,6 +116,8 @@ public class ReinforcementFielder : IReinforcementFielder
     // Run behind the spawn batches even when the host assignment has not arrived yet.
     public void OnAgentReplayReceived(string controllerId)
         => GameThread.RunSafe(() => replayedControllers.Add(controllerId));
+
+    public bool HasAgentReplay(string controllerId) => replayedControllers.Contains(controllerId);
 
     public void Tick()
     {
@@ -515,7 +519,7 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (index >= parties.Count) index = 0;
             partyId = parties[index];
-            if (supplier.TryPeekRecovery(partyId, out origin)) return true;
+            if (supplier.TryPeekRecovery(partyId, out origin) && supplier.CanField(origin)) return true;
             parties.RemoveAt(index);
         }
         partyId = null;

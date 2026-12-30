@@ -60,14 +60,24 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
 
         if (_invalidEntry) return;
         var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
-        if (!_entryPrepared && relief != null &&
-            !relief.TryPrepare(Mission.GetMissionBehavior<CoopBattleController>().PendingAttackerPositions()))
+        if (!_entryPrepared && relief != null)
         {
-            _invalidEntry = true;
-            MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(
-                new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")));
-            Mission.EndMission();
-            return;
+            var controller = Mission.GetMissionBehavior<CoopBattleController>();
+            // The join-info marker follows the last agent batch, even for a peer with no agents.
+            // A missing replay must neither stall deployment nor let us pick an unseen occupied flank.
+            bool ready = !relief.RequiresDefenderFlank || controller.HasSiegeReplays;
+            if (!ready && _authorityWait < AuthorityWaitDeadline) return;
+
+            bool accepted = ready && relief.TryPrepare(controller.PendingAttackerPositions);
+            if (relief.EnterOutside) controller.ReportSiegeDeployment(accepted);
+            if (!accepted)
+            {
+                _invalidEntry = true;
+                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(
+                    new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")));
+                Mission.EndMission();
+                return;
+            }
         }
 
         _entryPrepared = true;

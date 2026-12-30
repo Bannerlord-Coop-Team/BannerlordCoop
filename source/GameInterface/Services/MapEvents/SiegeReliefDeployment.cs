@@ -18,10 +18,16 @@ public sealed class SiegeReliefDeployment : MissionLogic
     private readonly Dictionary<Agent, Vec3> playerSpawns = new();
     private readonly List<(string PartyId, Vec3 Position)> troopSpawns = new();
     private Vec2 direction;
+    private Func<IEnumerable<Vec2>> pendingAttackers;
+    private float lastFlankCheck = -1f;
 
     private readonly string mapEventId;
 
     public bool EnterOutside { get; }
+    public bool RequiresDefenderFlank =>
+        (EnterOutside && PartyBase.MainParty.Side == BattleSideEnum.Defender) ||
+        CoopTroopSupplierRegistry.GetSupplier(mapEventId, BattleSideEnum.Defender)?.RequiresExterior == true;
+
     public IReadOnlyDictionary<Agent, Vec3> PlayerSpawns => playerSpawns;
 
     public IReadOnlyList<(string PartyId, Vec3 Position)> TroopSpawns => troopSpawns;
@@ -33,33 +39,40 @@ public sealed class SiegeReliefDeployment : MissionLogic
     }
 
     /// <summary>SetupTeams can spawn the whole party synchronously. Resolve safe ground before it starts.</summary>
-    public bool TryPrepare(IEnumerable<Vec2> pendingAttackers)
+    public bool TryPrepare(Func<IEnumerable<Vec2>> pendingAttackers, IEnumerable<Vec2> currentBatch = null)
     {
+        this.pendingAttackers = pendingAttackers;
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(mapEventId))
         {
-            if (supplier.RequiresExterior && !TryPrepare(supplier.Side, pendingAttackers)) return false;
+            if (supplier.RequiresExterior && !TryPrepare(supplier.Side, currentBatch)) return false;
         }
-        return !EnterOutside || TryPrepare(PartyBase.MainParty.Side, pendingAttackers);
+        return !EnterOutside || TryPrepare(PartyBase.MainParty.Side, currentBatch);
     }
 
-    internal bool TryPrepare(BattleSideEnum side, IEnumerable<Vec2> pendingAttackers)
+    internal bool TryPrepare(BattleSideEnum side, IEnumerable<Vec2> currentBatch = null)
     {
-        if (positions.ContainsKey(side)) return true;
+        // A native wave can drain over many frames. Check once per spawn tick, including
+        // queued recovery troops, before removing anything from either queue.
+        positions.TryGetValue(side, out var previous);
+        bool defender = side == BattleSideEnum.Defender;
+        if (pendingAttackers == null) return false;
+        if (!defender && previous != null) return previous.Count > 0;
+        if (defender && lastFlankCheck == Mission.CurrentTime) return previous?.Count > 0;
 
         var markers = AttackerMarkers(out direction);
         if (markers.Count == 0) return false;
 
-        var enemies = pendingAttackers.Concat(Mission.Agents
+        var enemies = defender ? pendingAttackers().Concat(currentBatch ?? Array.Empty<Vec2>()).Concat(Mission.Agents
             .Where(agent => agent.IsActive() && agent.Team?.Side == BattleSideEnum.Attacker)
-            .Select(agent => agent.Position.AsVec2)).ToArray();
+            .Select(agent => agent.Position.AsVec2)).ToArray() : Array.Empty<Vec2>();
         var gate = Mission.Scene.FindEntityWithTag("outer_gate");
         if (gate != null)
             direction = (gate.GetGlobalFrame().origin.AsVec2 - markers[0]).Normalized();
 
-        var ground = FindPositions(side, markers, direction, enemies, Project);
-        if (ground.Count == 0) return false;
-        positions.Add(side, ground);
-        return true;
+        var ground = FindPositions(side, markers, direction, enemies, Project, previous);
+        positions[side] = ground;
+        if (defender) lastFlankCheck = Mission.CurrentTime;
+        return ground.Count > 0;
 
         Vec3? Project(Vec2 point)
         {
@@ -95,18 +108,30 @@ public sealed class SiegeReliefDeployment : MissionLogic
 
     // Sample behind the attack line. A defender tries both flanks, never the attacker area.
     internal static Queue<Vec3> FindPositions(BattleSideEnum side, IReadOnlyList<Vec2> markers,
-        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project)
+        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project, Queue<Vec3> previous = null)
     {
-        var result = new Queue<Vec3>();
         var right = new Vec2(forward.Y, -forward.X);
-        foreach (var center in CandidateCenters(side, markers[0], forward))
+        var firstFlank = right;
+        if (previous?.Count > 0)
+        {
+            // These frames already passed the static marker and navmesh checks.
+            if (previous.All(frame => ClearOfEnemies(frame.AsVec2, enemies))) return previous;
+
+            var offset = previous.Peek().AsVec2 - markers[0];
+            if (offset.X * right.X + offset.Y * right.Y > 0f) firstFlank = right * -1f;
+        }
+
+        var result = new Queue<Vec3>();
+        foreach (var center in CandidateCenters(side, markers[0], firstFlank))
         {
             for (int row = 0; row < 24; row++)
             {
                 for (int column = -12; column <= 12; column++)
                 {
                     var point = center + right * (column * 1.6f) - forward * (row * 1.6f);
-                    if (side == BattleSideEnum.Defender && !ClearOfAttackers(point, markers, enemies)) continue;
+                    if (side == BattleSideEnum.Defender &&
+                        (markers.Any(marker => (point - marker).LengthSquared < 60f * 60f) || !ClearOfEnemies(point, enemies)))
+                        continue;
                     if (project(point) is Vec3 position) result.Enqueue(position);
                 }
             }
@@ -116,7 +141,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
         return result;
     }
 
-    private static IEnumerable<Vec2> CandidateCenters(BattleSideEnum side, Vec2 origin, Vec2 forward)
+    private static IEnumerable<Vec2> CandidateCenters(BattleSideEnum side, Vec2 origin, Vec2 firstFlank)
     {
         if (side == BattleSideEnum.Attacker)
         {
@@ -124,14 +149,16 @@ public sealed class SiegeReliefDeployment : MissionLogic
             yield break;
         }
 
-        var right = new Vec2(forward.Y, -forward.X);
         foreach (float offset in new[] { 95f, -95f, 130f, -130f, 75f, -75f })
-            yield return origin + right * offset;
+            yield return origin + firstFlank * offset;
     }
 
-    private static bool ClearOfAttackers(Vec2 point, IEnumerable<Vec2> markers, IEnumerable<Vec2> enemies)
-        => markers.All(marker => (point - marker).LengthSquared >= 60f * 60f)
-            && enemies.All(enemy => (point - enemy).LengthSquared >= 25f * 25f);
+    private static bool ClearOfEnemies(Vec2 point, Vec2[] enemies)
+    {
+        foreach (var enemy in enemies)
+            if ((point - enemy).LengthSquared < 25f * 25f) return false;
+        return true;
+    }
 
     public static bool TryGetFace(Mission mission, Vec3 position, out int group)
         => mission.Scene.GetNavigationMeshForPosition(position, out group, 1.5f, true) != UIntPtr.Zero;
@@ -139,7 +166,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
     // Native siege AI compares the last digit (CountUnitsOnNavMeshIDMod10).
     public static bool IsExterior(int group) => group >= 0 && group % 10 != TeamAISiegeComponent.InsideCastleNavMeshID;
 
-    private bool NeedsExterior(CoopAgentOrigin origin)
+    internal bool NeedsExterior(CoopAgentOrigin origin)
     {
         if (origin.DeployOutside) return true;
         var party = origin.Party?.MobileParty;

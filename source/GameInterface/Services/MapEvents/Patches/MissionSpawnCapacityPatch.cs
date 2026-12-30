@@ -31,7 +31,14 @@ internal class MissionSpawnCapacityPatch
 
         var mission = Mission.Current;
         if (isReinforcement && __instance._troopSupplier is CoopTroopSupplier supplier)
+        {
             number = ClampReinforcements(mission, budget, supplier.BattleSize, number);
+            for (int i = 0; i < number && i < __instance._reservedTroops.Count; i++)
+            {
+                if (__instance._reservedTroops[i] is CoopAgentOrigin origin && !supplier.CanField(origin))
+                    number = i;
+            }
+        }
 
         number = ClampSpawnNumber(mission, budget, number,
             __instance._reservedTroops, __instance.SpawnWithHorses, __instance.ForceSpawnPlayerMounted);

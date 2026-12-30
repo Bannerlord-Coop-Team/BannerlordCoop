@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Time.UI;
@@ -73,6 +74,7 @@ public class CoopBattleController : CoopMissionController
     /// <summary>The per-battle parts a naval battle builds its ship services on.</summary>
     public BattleContext Context { get; }
 
+    private readonly INetwork relayNetwork;
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
     private readonly IOwnedFormationReplicator formationReplicator;
@@ -154,6 +156,7 @@ public class CoopBattleController : CoopMissionController
         SiegeInteractionDebugBehavior = siegeInteractionDebugBehavior;
 #endif
 
+        this.relayNetwork = relayNetwork;
         var session = new BattleSession(controllerIdProvider, hostRegistry);
         Session = session;
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
@@ -548,6 +551,13 @@ public class CoopBattleController : CoopMissionController
             in blow,
             in collisionData);
     }
+
+    internal bool HasSiegeReplays =>
+        (Session.IsLocalHost || reinforcementFielder.HasAgentReplay(Session.HostControllerId)) &&
+        missionContext.ControllersInMission.All(reinforcementFielder.HasAgentReplay);
+
+    internal void ReportSiegeDeployment(bool accepted)
+        => relayNetwork.SendAll(new NetworkSiegeDeploymentResult(Session.InstanceId, accepted));
 
     internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.GetPendingPuppets()
         .Where(entry => !entry.Dead && entry.Spawn.Side == BattleSideEnum.Attacker)

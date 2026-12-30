@@ -7,7 +7,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
@@ -529,7 +528,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         lock (gate)
         {
             var party = parties.Find(p => p.PartyId == partyId);
-            if (party == null || !CanSupply(party)) return 0;
+            // Recovery claims run only once. Hold blocked troops in the recovery queue until
+            // the fielder can place them, otherwise a temporary obstruction loses the whole claim.
+            if (party == null) return 0;
 
             var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
                 isUnavailable, activeRosterSeeds, nativeSeeds);
@@ -900,7 +901,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         if (!state.DeployOutside || Mission.Current?.IsDeploymentFinished != true) return true;
         var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
-        return relief == null || relief.TryPrepare(Side, Array.Empty<Vec2>());
+        return relief == null || relief.TryPrepare(Side);
+    }
+
+    /// <summary>Recheck a reserved troop before the native or recovery queue releases it.</summary>
+    public bool CanField(CoopAgentOrigin origin)
+    {
+        var relief = Mission.Current?.GetMissionBehavior<SiegeReliefDeployment>();
+        return relief == null || !relief.NeedsExterior(origin) || relief.TryPrepare(Side);
     }
 
     private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, PartyState state)

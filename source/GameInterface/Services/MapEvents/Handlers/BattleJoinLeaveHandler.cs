@@ -20,6 +20,7 @@ using GameInterface.Services.SiegeEvents.Interfaces;
 using LiteNetLib;
 using Serilog;
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -55,6 +56,10 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
 
+    // A new campaign join can be undone once, by its original connection. The map event owns
+    // the membership's lifetime, including parties that never request a mission.
+    private readonly ConditionalWeakTable<MapEventParty, NetPeer> pendingSiegeDeployments = new();
+
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
@@ -86,6 +91,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Subscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Subscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Subscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Subscribe<NetworkSiegeDeploymentResult>(Handle_SiegeDeploymentResult);
         messageBroker.Subscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Subscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
     }
@@ -98,6 +104,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Unsubscribe<NetworkSiegeDeploymentResult>(Handle_SiegeDeploymentResult);
         messageBroker.Unsubscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
         joinRequests.Clear();
@@ -393,6 +400,9 @@ internal class BattleJoinLeaveHandler : IHandler
 
     private void CompleteServerJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party)
     {
+        if (mapEvent.IsSiegeAssault)
+            pendingSiegeDeployments.Add(mapEvent.FindMapEventParty(party), requestingPeer);
+
         // Vanilla JoinBattleInternal assigns this locally; accepted joins must replicate it instead.
         if (mapEvent.IsSiegeStyleJoin() && data.Side == mapEvent.CampSide() && party.MobileParty != null)
             party.MobileParty.BesiegerCamp = mapEvent.MapEventSettlement?.SiegeEvent?.BesiegerCamp;
@@ -411,6 +421,25 @@ internal class BattleJoinLeaveHandler : IHandler
         // Send the simulation after the membership so the joiner's party is in the scoreboard.
         if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
+    }
+
+    private void Handle_SiegeDeploymentResult(MessagePayload<NetworkSiegeDeploymentResult> payload)
+    {
+        if (ModInformation.IsClient || payload.Who is not NetPeer peer) return;
+
+        // This runs on the same queue as mission leave, before departure can release the result.
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.TryGetPlayer(peer, out var player) ||
+                !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
+                !objectManager.TryGetObjectWithLogging<MapEvent>(payload.What.MapEventId, out var battle) ||
+                party.MapEvent != battle || battle.FindMapEventParty(party.Party) is not { } member ||
+                !pendingSiegeDeployments.TryGetValue(member, out var joiningPeer) || joiningPeer != peer) return;
+
+            pendingSiegeDeployments.Remove(member);
+            if (payload.What.Accepted || !objectManager.TryGetIdWithLogging(party.Party, out var partyId)) return;
+            RemovePartyFromBattleAndBroadcast(partyId, requestingPeer: peer);
+        });
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>

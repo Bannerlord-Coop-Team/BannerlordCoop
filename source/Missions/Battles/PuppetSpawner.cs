@@ -401,7 +401,7 @@ public class PuppetSpawner : IPuppetSpawner
 
             try
             {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
+                if (!TrySpawnPuppetNow(data, ref slotsAvailable, agents, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
                 {
                     lock (pendingPuppetLock)
                     {
@@ -428,7 +428,7 @@ public class PuppetSpawner : IPuppetSpawner
     // Returns false while a handoff identity, deployment state, render slot, team, party identity or hull is pending; only the
     // render slot marks waitingForRenderSlot, so every other false counts as stalled. A newly received catch-up drops an older
     // queued regroup when its snapshot already carries the panic clear.
-    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
+    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable, BattleAgentSpawnData[] batch,
         bool refreshFormation = false, bool isFreshCatchUp = false)
     {
         var registry = coopMissionComponent.AgentRegistry;
@@ -571,8 +571,12 @@ public class PuppetSpawner : IPuppetSpawner
         var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
         if (isOwnHero && relief?.EnterOutside == true)
         {
-            if (!relief.TryPrepare(Mission.Current.GetMissionBehavior<CoopBattleController>().PendingAttackerPositions()))
-                return false;
+            var controller = Mission.Current.GetMissionBehavior<CoopBattleController>();
+            if (relief.RequiresDefenderFlank && !controller.HasSiegeReplays) return false;
+            // The drain has already removed this batch from the pending queue.
+            var attackers = batch.Where(entry => entry?.Side == BattleSideEnum.Attacker)
+                .Select(entry => entry.Position.AsVec2);
+            if (!relief.TryPrepare(controller.PendingAttackerPositions, attackers)) return false;
             relief.Place(buildData);
         }
 
@@ -1092,7 +1096,7 @@ public class PuppetSpawner : IPuppetSpawner
             // failure, drop it rather than re-buffering, so it can't spin a per-tick exception loop.
             try
             {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable))
+                if (!TrySpawnPuppetNow(data, ref slotsAvailable, pending))
                     lock (pendingPuppetLock) pendingPuppets.Add(data);
             }
             catch (Exception e)

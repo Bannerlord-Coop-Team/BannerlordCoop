@@ -1301,7 +1301,7 @@ internal class BattleHostHandler : IHandler
             controllerId, mapEventId);
         if (objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
         {
-            reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
+            reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true, preserveDeployment: true);
             CompleteWithdrawalsOfDepartedHost(mapEventId, abandonedEvent);
         }
 

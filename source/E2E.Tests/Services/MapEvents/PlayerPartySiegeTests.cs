@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Network;
+using Common.Util;
 using Coop.Api.Messaging;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
@@ -7,6 +8,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
@@ -132,8 +134,10 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         });
     }
 
-    [Fact]
-    public void AttackCamp_DuringWallsAssault_DefersTheMenuAndKeepsTheSameWallsBattle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttackCamp_DuringWallsAssault_OnlyUndoesARefusedFirstDeployment(bool previouslyDeployed)
     {
         var (relief, besieger, reliefId, besiegerId) = CreateTwoPlayerParties();
         TestEnvironment.ConnectRegisteredPlayer(relief, "PlayerOne");
@@ -141,6 +145,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         SetMainParty(besieger, besiegerId);
         var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerId));
         PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, besiegerId);
+        EnableHeadlessEncounterFinish(relief);
         var encounter = PrepareClientSiegeEncounter(relief, reliefId, siege.SettlementId, enterSettlement: false);
         PrepareSiegeStrategiesMenu(relief, "join_siege_event");
         Server.Call(() =>
@@ -195,6 +200,32 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
                 Assert.Same(battle.AttackerSide, instance.GetRegisteredObject<PartyBase>(besiegerId).MapEventSide);
                 Assert.Same(battle.DefenderSide, instance.GetRegisteredObject<PartyBase>(reliefId).MapEventSide);
                 Assert.Null(instance.GetRegisteredObject<PartyBase>(reliefId).MobileParty.CurrentSettlement);
+            });
+        }
+
+        // A successful deployment consumes the right to undo the join. A refusal on re-entry
+        // must leave that party in the result along with the original besieger.
+        Server.NetworkSentMessages.Clear();
+        relief.Call(() =>
+        {
+            var network = relief.Resolve<INetwork>();
+            if (previouslyDeployed)
+                network.SendAll(new NetworkSiegeDeploymentResult(join.MapEventId, accepted: true));
+            network.SendAll(new NetworkSiegeDeploymentResult(join.MapEventId, accepted: false));
+        }, methods.Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast))));
+
+        var leaves = Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>();
+        if (previouslyDeployed) Assert.Empty(leaves);
+        else Assert.Equal(reliefId, Assert.Single(leaves).PartyId);
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var battle = instance.GetRegisteredObject<MapEvent>(join.MapEventId);
+                Assert.Same(battle.AttackerSide, instance.GetRegisteredObject<PartyBase>(besiegerId).MapEventSide);
+                var defender = instance.GetRegisteredObject<PartyBase>(reliefId);
+                Assert.Equal(previouslyDeployed, battle.FindMapEventParty(defender) != null);
+                if (!previouslyDeployed) Assert.Null(defender.MapEventSide);
             });
         }
     }
@@ -259,6 +290,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
                 var battle = attacker.MapEvent;
                 Assert.NotNull(battle);
                 Assert.IsType<SiegeOutsideEventComponent>(battle.Component);
+                Assert.Equal(BattleSideEnum.Defender, battle.CampSide());
                 Assert.True(instance.ObjectManager.TryGetId(battle, out var id));
                 battleId ??= id;
                 Assert.Equal(battleId, id);

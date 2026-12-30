@@ -84,8 +84,8 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
     /// ENDS — concluded (victory) or fully ABANDONED (host left with no successors) — so the server stops
     /// holding the battle's reserves and a later battle on the SAME map event re-flattens all parties fresh
     /// (otherwise the AI/enemy parties the host had been fielding keep their advanced supplied pointers and
-    /// never re-spawn on a restart).</summary>
-    void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false);
+    /// never re-spawn on a restart). Preserve deployment only when replacing the host of a still-live mission.</summary>
+    void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false, bool preserveDeployment = false);
 
     /// <summary>Keep surviving and unspawned troop health for this party's next reserve.</summary>
     void RecordHealth(MapEvent mapEvent, MapEventParty party, IReadOnlyDictionary<int, float> survivors, int suppliedCount,
@@ -317,7 +317,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         }
     }
 
-    public void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false)
+    public void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false, bool preserveDeployment = false)
     {
         if (mapEvent == null) return;
         // A vanished mission host does not end the hideout attempt or restore spent escort slots.
@@ -338,7 +338,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
             ambushSupplyOrders.Remove(mapEventId);
-            initialSiegeParties.Remove(mapEventId);
+            if (!preserveDeployment) initialSiegeParties.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);
