@@ -697,6 +697,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_relief_busy" text="Poczekaj na zakończenie trwającej bitwy oblężniczej." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_siege_relief_join" text="Bitwa już trwa. Zaatakuj obóz oblegających, aby dołączyć do obrońców poza murami." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
     <string id="str_coop_siege_relief_no_exterior" text="Nie znaleziono bezpiecznego miejsca poza murami. Powrót na mapę kampanii." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="Upłynął czas oczekiwania na pozostałych graczy. Powrót na mapę kampanii." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="Mianuj przywódcę klanu" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Twój ród nie ma uprawnionego dziedzica. {HERO} zachowa swoją postać i obejmie przywództwo twojego klanu. Twoja podróż dobiegnie końca, a po ponownym dołączeniu utworzysz nową postać." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Mianuj nowego przywódcę klanu" /> <!-- Appoint a New Clan Leader -->

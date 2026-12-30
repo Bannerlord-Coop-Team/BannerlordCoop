@@ -35,6 +35,7 @@ public interface IPuppetSpawner : IDisposable
     /// </summary>
     void DrainPendingPuppets();
     bool HasRetainedPlayerAgent(Agent agent);
+    IEnumerable<Vec2> PendingAttackerPositions();
 
     /// <summary>
     /// [Game thread] Buffered spawn records not waiting for a render slot; before the local commit this includes deployment setup.
@@ -66,6 +67,9 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly IPuppetDeathApplier puppetDeathApplier;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private readonly IBattleTeamResolver teamResolver;
+    private readonly SiegeDeploymentCoordinator siegeDeployment;
+    private BattleAgentSpawnData[] spawningBatch = Array.Empty<BattleAgentSpawnData>();
+    private readonly HashSet<Guid> warnedSiegeWait = new();
 
     // Spawn records can arrive before their mission team or world-stream party. Buffer them until both exist;
     // agents without that identity later break team ownership and scoreboard attribution.
@@ -102,8 +106,10 @@ public class PuppetSpawner : IPuppetSpawner
         IBattleAgentSpawnBatchCodec spawnBatchCodec = null,
         IBattleAuthorityMigrator authorityMigrator = null,
         IBattleTeamResolver teamResolver = null,
-        IPuppetDeathApplier puppetDeathApplier = null)
+        IPuppetDeathApplier puppetDeathApplier = null,
+        SiegeDeploymentCoordinator siegeDeployment = null)
     {
+        this.siegeDeployment = siegeDeployment;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
@@ -137,6 +143,7 @@ public class PuppetSpawner : IPuppetSpawner
         discardedFormationAgentIds.Clear();
         waitingForRenderSlot.Clear();
         warnedNoFallbackParty.Clear();
+        warnedSiegeWait.Clear();
         messageBroker.Unsubscribe<NetworkSpawnBattleAgents>(Handle_NetworkSpawnBattleAgents);
         messageBroker.Unsubscribe<NetworkRetainedPlayerHero>(Handle_RetainedPlayerHero);
         playerHandoffs.Clear();
@@ -314,6 +321,13 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
+    // The current batch is already off the queue, but its attackers may not have spawned yet.
+    public IEnumerable<Vec2> PendingAttackerPositions() => GetPendingPuppets()
+        .Where(entry => !entry.Dead && entry.Spawn.Side == BattleSideEnum.Attacker)
+        .Select(entry => entry.Spawn.Position.AsVec2)
+        .Concat(spawningBatch.Where(entry => entry?.Side == BattleSideEnum.Attacker &&
+            puppetDeathApplier?.HasDeath(entry.AgentId) != true).Select(entry => entry.Position.AsVec2));
+
     public int StalledPuppetCount
     {
         get { lock (pendingPuppetLock) return pendingPuppets.Count(data => !waitingForRenderSlot.Contains(data.AgentId)); }
@@ -393,29 +407,7 @@ public class PuppetSpawner : IPuppetSpawner
             return;
         }
 
-        int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
-        bool isFreshCatchUp = message.Purpose == SpawnBatchPurpose.CatchUp;
-        foreach (BattleAgentSpawnData data in PlayerHeroesFirst(agents))
-        {
-            if (data == null || data.AgentId == Guid.Empty) continue;
-
-            try
-            {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, agents, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
-                {
-                    lock (pendingPuppetLock)
-                    {
-                        pendingPuppets.Add(data);
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                DiscardPendingFormations(data.AgentId);
-                Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}; dropping it", data.AgentId);
-            }
-        }
-
+        SpawnBatch(agents, refreshFormation: true, isFreshCatchUp: message.Purpose == SpawnBatchPurpose.CatchUp);
         PrunePendingAuthorities();
         Logger.Information(
             "[BattleTraffic] Applied spawn transfer {TransferId} batch {BatchIndex}/{BatchCount} on the game thread",
@@ -424,12 +416,41 @@ public class PuppetSpawner : IPuppetSpawner
             Math.Max(1, message.BatchCount));
     }
 
+    private void SpawnBatch(BattleAgentSpawnData[] batch, bool refreshFormation, bool isFreshCatchUp)
+    {
+        // Count live agents once per drain. Recounting for every buffered puppet stalls large catch-ups.
+        int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
+        spawningBatch = batch;
+        try
+        {
+            foreach (var data in refreshFormation ? PlayerHeroesFirst(batch) : batch)
+            {
+                if (data == null || data.AgentId == Guid.Empty) continue;
+                try
+                {
+                    if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation, isFreshCatchUp))
+                        lock (pendingPuppetLock) pendingPuppets.Add(data);
+                }
+                catch (Exception e)
+                {
+                    DiscardPendingFormations(data.AgentId);
+                    Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}, dropping it", data.AgentId);
+                }
+            }
+        }
+        finally
+        {
+            spawningBatch = Array.Empty<BattleAgentSpawnData>();
+        }
+    }
+
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
-    // Returns false while a handoff identity, deployment state, render slot, team, party identity or hull is pending; only the
-    // render slot marks waitingForRenderSlot, so every other false counts as stalled. A newly received catch-up drops an older
+    // Returns false while a handoff identity, deployment state, render slot, team, party identity, hull or
+    // siege reserve, replay or exterior position is pending. Only the render slot marks waitingForRenderSlot.
+    // Every other false counts as stalled. A newly received catch-up drops an older
     // queued regroup when its snapshot already carries the panic clear.
-    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable, BattleAgentSpawnData[] batch,
-        bool refreshFormation = false, bool isFreshCatchUp = false)
+    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
+        bool refreshFormation, bool isFreshCatchUp)
     {
         var registry = coopMissionComponent.AgentRegistry;
         waitingForRenderSlot.Remove(data.AgentId);
@@ -569,15 +590,17 @@ public class PuppetSpawner : IPuppetSpawner
         // Reclaiming a retained hero creates a new local player agent even though its puppet
         // already exists on the other peers. Apply the same exterior entry as a fresh reserve.
         var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
-        if (isOwnHero && relief?.EnterOutside == true)
+        if (isOwnHero && relief != null)
         {
-            var controller = Mission.Current.GetMissionBehavior<CoopBattleController>();
-            if (relief.RequiresDefenderFlank && !controller.HasSiegeReplays) return false;
-            // The drain has already removed this batch from the pending queue.
-            var attackers = batch.Where(entry => entry?.Side == BattleSideEnum.Attacker)
-                .Select(entry => entry.Position.AsVec2);
-            if (!relief.TryPrepare(controller.PendingAttackerPositions, attackers)) return false;
-            relief.Place(buildData);
+            if (!relief.HasPlayerReserve) return WaitForSiege(data.AgentId, "player reserve");
+            if (relief.EnterOutside)
+            {
+                if (!siegeDeployment.IsReady(relief)) return WaitForSiege(data.AgentId, "peer replays");
+                if (!siegeDeployment.TryPrepare(relief)) return WaitForSiege(data.AgentId, "exterior ground");
+                origin.DeployOutside = true;
+                relief.Place(buildData);
+            }
+            warnedSiegeWait.Remove(data.AgentId);
         }
 
         // Suppress capture for the duration of this spawn: a puppet is another owner's troop replicated to us,
@@ -1085,28 +1108,16 @@ public class PuppetSpawner : IPuppetSpawner
             }
         }
 
-        // BR-110: count the live remaining capacity ONCE for the whole drain and decrement it as puppets spawn,
-        // instead of recounting every mission agent per buffered puppet — a large catch-up backlog at the limit
-        // would otherwise do backlog x agentCount checks per frame while nothing can spawn.
-        int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
-
-        foreach (var data in pending)
-        {
-            // Per-puppet guard: one bad record must not abort the whole drain (and re-throw every tick). On
-            // failure, drop it rather than re-buffering, so it can't spin a per-tick exception loop.
-            try
-            {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, pending))
-                    lock (pendingPuppetLock) pendingPuppets.Add(data);
-            }
-            catch (Exception e)
-            {
-                DiscardPendingFormations(data.AgentId);
-                Logger.Error(e, "[BattleSync] Failed to spawn buffered puppet {AgentId}; dropping it", data.AgentId);
-            }
-        }
+        SpawnBatch(pending, refreshFormation: false, isFreshCatchUp: false);
         ApplyPendingFormations();
         PrunePendingAuthorities();
+    }
+
+    private bool WaitForSiege(Guid agentId, string reason)
+    {
+        if (warnedSiegeWait.Add(agentId))
+            Logger.Warning("[BattleSync] Returned hero {AgentId} waiting for {Reason}", agentId, reason);
+        return false;
     }
 
     private void PrunePendingAuthorities()

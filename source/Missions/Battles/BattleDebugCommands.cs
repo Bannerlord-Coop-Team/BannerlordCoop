@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Commands;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyBases.Extensions;
 using Missions.Agents.Packets;
 using Newtonsoft.Json;
 #if DEBUG
@@ -1657,6 +1658,21 @@ internal static class BattleDebugCommands
     }
 #endif
 
+    internal sealed class SiegeSpawnDiagnostics : MissionLogic
+    {
+        internal readonly Dictionary<Agent, Vec3> PlayerSpawns = new();
+        internal readonly List<(string PartyId, Vec3 Position)> TroopSpawns = new();
+
+        public override void OnAgentBuild(Agent agent, Banner banner)
+        {
+            if (agent.Origin is not CoopAgentOrigin origin || origin.Party?.IsPlayerParty() != true) return;
+            if (agent.Character == origin.Party.LeaderHero?.CharacterObject)
+                PlayerSpawns[agent] = agent.Position;
+            else if (agent.IsHuman)
+                TroopSpawns.Add((origin.MapEventPartyId, agent.Position));
+        }
+    }
+
     /// <summary>Compares initial and current player positions on each peer, including the castle navigation group.</summary>
     public sealed class SiegeSpawnsCoopCommand : ICoopCommand
     {
@@ -1670,7 +1686,8 @@ internal static class BattleDebugCommands
         {
             var mission = Mission.Current;
             var relief = mission?.GetMissionBehavior<SiegeReliefDeployment>();
-            if (relief == null) return Failed("No active walls assault.");
+            var spawns = mission?.GetMissionBehavior<SiegeSpawnDiagnostics>();
+            if (relief == null || spawns == null) return Failed("No active walls assault.");
 
             var markers = relief.AttackerMarkers(out _);
             var gate = mission.Scene.FindEntityWithTag("outer_gate")?.GetGlobalFrame().origin;
@@ -1695,7 +1712,7 @@ internal static class BattleDebugCommands
                 };
             }
 
-            var players = relief.PlayerSpawns.Where(pair => pair.Key.IsActive()).Select(pair => new
+            var players = spawns.PlayerSpawns.Where(pair => pair.Key.IsActive()).Select(pair => new
             {
                 party = ((CoopAgentOrigin)pair.Key.Origin).MapEventPartyId,
                 local = pair.Key == mission.MainAgent,
@@ -1709,7 +1726,7 @@ internal static class BattleDebugCommands
                 mission.IsDeploymentFinished,
                 markerCount = markers.Count,
                 players,
-                troops = relief.TroopSpawns.GroupBy(spawn => spawn.PartyId).Select(group => new
+                troops = spawns.TroopSpawns.GroupBy(spawn => spawn.PartyId).Select(group => new
                 {
                     party = group.Key,
                     count = group.Count(),

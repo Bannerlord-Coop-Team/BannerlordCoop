@@ -59,7 +59,7 @@ public readonly struct SideReserve
 public interface IBattleTroopReserveBuilder : IGameAbstraction
 {
     /// <summary>Prepare the native mission queues and snapshot any mission-specific authoritative supply order.</summary>
-    void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty, bool isLateJoin = false);
+    void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty);
 
     /// <summary>
     /// The reserves <paramref name="controllerId"/> currently owns. A party whose resolved owning controller
@@ -84,8 +84,8 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
     /// ENDS — concluded (victory) or fully ABANDONED (host left with no successors) — so the server stops
     /// holding the battle's reserves and a later battle on the SAME map event re-flattens all parties fresh
     /// (otherwise the AI/enemy parties the host had been fielding keep their advanced supplied pointers and
-    /// never re-spawn on a restart). Preserve deployment only when replacing the host of a still-live mission.</summary>
-    void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false, bool preserveDeployment = false);
+    /// never re-spawn on a restart).</summary>
+    void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false);
 
     /// <summary>Keep surviving and unspawned troop health for this party's next reserve.</summary>
     void RecordHealth(MapEvent mapEvent, MapEventParty party, IReadOnlyDictionary<int, float> survivors, int suppliedCount,
@@ -102,6 +102,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -112,45 +113,22 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         new Dictionary<string, Dictionary<int, int>>();
     private readonly Dictionary<string, Dictionary<string, string>> hideoutPartyReserves = new();
     private readonly Dictionary<string, Dictionary<PartyBase, Dictionary<string, Queue<float>>>> retainedHealth = new();
-    private readonly Dictionary<string, HashSet<PartyBase>> initialSiegeParties = new();
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, ISiegeDeploymentRoster siegeDeployment, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.siegeDeployment = siegeDeployment;
     }
 
-    public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty, bool isLateJoin = false)
+    public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
     {
         if (mapEvent == null) return;
-
-        // A party added between a mission start and a host change can be supplied before its
-        // own start request. Only the original parties can use native deployment.
-        if (mapEvent.IsSiegeAssault && objectManager.TryGetId(mapEvent, out var siegeId))
-        {
-            lock (gate)
-            {
-                if (!isLateJoin || !initialSiegeParties.TryGetValue(siegeId, out var initial))
-                {
-                    initial = new HashSet<PartyBase>(mapEvent.AttackerSide.Parties.Select(entry => entry.Party));
-                    foreach (var defender in mapEvent.DefenderSide.Parties)
-                    {
-                        var mobile = defender.Party.MobileParty;
-                        if (mobile == null || mobile.IsGarrison || mobile.IsMilitia || mobile.CurrentSettlement != null)
-                            initial.Add(defender.Party);
-                    }
-                    initialSiegeParties[siegeId] = initial;
-                }
-
-                // A returning player can still be registered inside the town.
-                if (isLateJoin) initial.Remove(initiatingParty.Party);
-            }
-        }
 
         FlattenedTroopRoster defenderPriority = null;
         if (mapEvent.IsSiegeAmbush)
@@ -227,12 +205,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
 
-            bool outside;
-            lock (gate)
-                outside = initialSiegeParties.TryGetValue(mapEventId, out var initial) &&
-                    (!initial.Contains(party.Party) ||
-                        (party.Party.MobileParty?.AttachedTo is { } leader && !initial.Contains(leader.Party)));
-
             var reserve = new PartyReserve(
                 partyId,
                 supplied,
@@ -241,7 +213,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
                 playerOwnedPartiesBefore: playerOwnedPartiesBefore,
-                deployOutside: outside);
+                deployOutside: siegeDeployment.DeploysOutside(mapEventId, party.Party));
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else
@@ -317,7 +289,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         }
     }
 
-    public void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false, bool preserveDeployment = false)
+    public void ForgetMapEvent(MapEvent mapEvent, bool preserveHealth = false)
     {
         if (mapEvent == null) return;
         // A vanished mission host does not end the hideout attempt or restore spent escort slots.
@@ -338,7 +310,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
             ambushSupplyOrders.Remove(mapEventId);
-            if (!preserveDeployment) initialSiegeParties.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);

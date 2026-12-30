@@ -165,8 +165,8 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
                 : new MissionSiegeEnginesLogic(defenderWeapons, attackerWeapons));
             if (!isSallyOut)
             {
-                bool outsideDefender = !isPlayerAttacker && MobileParty.MainParty.CurrentSettlement != mapEvent.MapEventSettlement;
-                behaviors.Add(new SiegeReliefDeployment(mapEventId, isLateJoin || outsideDefender));
+                behaviors.Add(new SiegeReliefDeployment(defenderSupplier, attackerSupplier, PartyBase.MainParty.Side, isLateJoin));
+                behaviors.Add(new BattleDebugCommands.SiegeSpawnDiagnostics());
             }
             behaviors.Add(new SiegeDeploymentHandler(isPlayerAttacker));
             behaviors.Add(new CoopSiegeDeploymentMissionController(isPlayerAttacker));

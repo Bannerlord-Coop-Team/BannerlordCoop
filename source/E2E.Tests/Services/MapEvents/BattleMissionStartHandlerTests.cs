@@ -181,7 +181,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
-        reserves.Verify(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), It.IsAny<MobileParty>(), It.IsAny<bool>()), Times.Never());
+        reserves.Verify(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), It.IsAny<MobileParty>()), Times.Never());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
         foreach (var client in Clients)
@@ -272,7 +272,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 100;
             var firstParty = Server.GetRegisteredObject<MobileParty>(firstPartyId);
             // Drop the requester's peer mid-start so the first accepted start reaches nobody.
-            reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty, false))
+            reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty))
                 .Callback(() => playerManager.ClearPeer(firstClient.NetPeer));
         });
 
@@ -330,7 +330,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     {
         return new BattleMissionStartHandler(broker, Server.ObjectManager, Server.Resolve<IPlayerManager>(),
             Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
-            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<ISiegeDeploymentRoster>());
     }
 
     private void PrepareAttackMission(string mapEventId, string heroId)
@@ -418,7 +418,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 missionInitializerResolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
             try
             {
@@ -548,7 +548,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 using var messageBroker = new MessageBroker();
                 using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
                     client.Resolve<IPlayerManager>(), client.Resolve<INetwork>(),
-                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
@@ -631,7 +631,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     client.Resolve<INetwork>(),
                     client.Resolve<IMapEventLogger>(),
                     missionInitializerResolver,
-                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId,

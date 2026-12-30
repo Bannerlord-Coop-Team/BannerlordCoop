@@ -316,6 +316,11 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// <summary>Whether the server's reserve has arrived (counts/identity known and final).</summary>
     public bool IsPopulated { get { lock (gate) { return populated; } } }
 
+    internal bool? PlayerDeploysOutside
+    {
+        get { lock (gate) return parties.Find(party => party.PartyId == playerPartyId)?.DeployOutside; }
+    }
+
     internal bool RequiresExterior
     {
         get { lock (gate) return parties.Exists(party => party.DeployOutside); }

@@ -122,37 +122,88 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void Walls_ReinforcementOwnershipChanges_PreserveWhichPartyEnteredOutside()
+    private InteractionContext StartWalls(bool defenderInside)
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: true);
+        const string engineId = "e2e_walls_engine";
+        foreach (var instance in Clients.Append(Server))
+            instance.Call(() => EnsureRangedEngineType(engineId));
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(engineId));
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
+            var garrison = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
+            defender._currentSettlement = defenderInside ? mapEvent.MapEventSettlement : null;
+            garrison._currentSettlement = mapEvent.MapEventSettlement;
+        }, MapEventDisabledMethods);
+        RequestSiegeMission(battle);
+        return battle;
+    }
+
+    [Fact]
+    public void Walls_OverlappingStarts_KeepTheDefenderWithTheGarrison()
+    {
+        var battle = StartWalls(defenderInside: true);
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(Clients.ElementAt(1).NetPeer, new NetworkBattleStartRequest(
+                "defender-start", (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId));
+            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+                reply => reply.RequestId == "defender-start").Accepted);
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", isHost: false);
+            Assert.False(Assert.Single(reserves.SelectMany(side => side.Parties)).DeployOutside);
+        }, MapEventDisabledMethods);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().Count());
+    }
+
+    [Fact]
+    public void Walls_AnotherPartyStartsAfterRetreat_TheReturningDefendersReserveMovesOutside()
+    {
+        var battle = StartWalls(defenderInside: true);
+        var clients = Clients.ToArray();
+        EnterBattle(clients[0], battle.MapEventId);
+        EnterBattle(clients[1], battle.MapEventId);
+        DepartBattle("defender", battle.MapEventId, wasRetreat: true);
+        Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("outsider", out var other));
+        AddReinforcement(battle.MapEventId, BattleSideEnum.Attacker, 3, other.MobilePartyId);
+        clients[1].InternalMessages.Clear();
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(clients[2].NetPeer, new NetworkBattleStartRequest(
+                "newcomer", (int)BattleStartMode.Mission, battle.MapEventId, other.MobilePartyId));
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var builder = Server.Resolve<IBattleTroopReserveBuilder>();
+            var returning = builder.GetOwnedReserves(mapEvent, "defender", isHost: false);
+            var party = Assert.Single(returning.SelectMany(side => side.Parties));
+            Assert.True(party.DeployOutside);
+            var inherited = builder.GetOwnedReserves(mapEvent, "attacker", isHost: true, absentControllers: new[] { "defender" });
+            Assert.True(Assert.Single(inherited.SelectMany(side => side.Parties), p => p.PartyId == party.PartyId).DeployOutside);
+        }, MapEventDisabledMethods);
+        Assert.True(Assert.Single(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
+    }
+
+    [Fact]
+    public void Walls_OutsideDefenderAndNewAttacker_AreOutsideBeforeTheirOwnRequestsAndAfterHostChange()
+    {
+        var battle = StartWalls(defenderInside: false);
+        var extra = AddReinforcement(battle.MapEventId, BattleSideEnum.Attacker, 3);
         string? defenderReserveId = null;
         Server.Call(() =>
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
-            var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPlayerPartyId);
-            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
-            var garrison = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
-            using (new AllowedThread())
-            {
-                var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-                mapEvent.SetMapEventSettlement(settlement);
-                defender._currentSettlement = settlement;
-                garrison._currentSettlement = settlement;
-            }
-
             var builder = Server.Resolve<IBattleTroopReserveBuilder>();
-            builder.PrepareMissionReserves(mapEvent, attacker);
-            var initial = builder.GetOwnedReserves(mapEvent, "defender", isHost: false);
-            var original = Assert.Single(initial.Single(side => side.Side == BattleSideEnum.Defender).Parties);
-            Assert.False(original.DeployOutside);
-
-            // A defender returning after the start must deploy outside even from inside the town.
-            builder.PrepareMissionReserves(mapEvent, defender, isLateJoin: true);
+            var owned = builder.GetOwnedReserves(mapEvent, "defender", isHost: true);
+            var defenders = owned.Single(side => side.Side == BattleSideEnum.Defender).Parties;
+            var original = Assert.Single(defenders, p => p.IsReceiverPlayerParty);
+            Assert.True(original.DeployOutside);
+            Assert.False(Assert.Single(defenders, p => !p.IsReceiverPlayerParty).DeployOutside);
+            Assert.True(Assert.Single(owned.SelectMany(side => side.Parties), p => p.PartyId == extra).DeployOutside);
             defenderReserveId = original.PartyId;
         }, MapEventDisabledMethods);
 
-        // The returning defender loads first but disconnects while the attacker is still loading.
+        // The outside defender loads first but disconnects while the attacker is still loading.
         var clients = Clients.ToArray();
         EnterBattle(clients[1], battle.MapEventId);
         EnterBattle(clients[0], battle.MapEventId, missionReady: false);
@@ -187,11 +238,11 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.True(controller.Session.TryBegin(mapEventId));
             broker.Publish(clients[0].NetPeer, new NetworkMissionJoinInfo("host", true, null));
             relief.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("host", new[] { "second" }));
-            Assert.False(controller.HasSiegeReplays);
+            Assert.False(controller.SiegeDeployment.HasReplays);
 
             // A disconnected peer cannot finish its replay. The host's earlier marker still counts.
             broker.Publish(Server.NetPeer, new MissionPeerDisconnected("second", mapEventId));
-            Assert.True(controller.HasSiegeReplays);
+            Assert.True(controller.SiegeDeployment.HasReplays);
         });
     }
 
@@ -694,7 +745,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 client.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
             try
             {
@@ -967,7 +1018,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 resolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
             try
             {
@@ -995,9 +1046,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     private string AddReinforcement(
         string mapEventId,
         BattleSideEnum side,
-        int count)
+        int count,
+        string? existingPartyId = null)
     {
-        var partyId = CreateRegisteredObject<MobileParty>();
+        var partyId = existingPartyId ?? CreateRegisteredObject<MobileParty>();
         var troopId = CreateRegisteredObject<CharacterObject>();
         SeedParty(partyId, troopId, count);
         string? mapEventPartyId = null;
@@ -1096,44 +1148,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         string DefenderPlayerPartyId,
         string? AttackerAiPartyId,
         string? DefenderAiPartyId);
-}
-
-/// <summary>Checks side selection on a narrow map where the first flank is occupied.</summary>
-public class SiegeReliefDeploymentTests
-{
-    [Fact]
-    public void OccupiedFlank_RejectsBlockedEntryButReinforcesOnTheFarthestFlank()
-    {
-        var camp = new[] { Vec2.Zero };
-        var right = new Vec2(95f, 0f);
-        var left = new Vec2(-95f, 0f);
-        // Each patch has 45 frames, all clear of the camp and within 25m of its center.
-        Vec3? Ground(Vec2 point) => Math.Abs(Math.Abs(point.X) - 95f) < 8f && Math.Abs(point.Y) < 8f
-            ? new Vec3(point.X, point.Y, 0f) : null;
-
-        var attackers = SiegeReliefDeployment.FindPositions(BattleSideEnum.Attacker, camp, Vec2.Forward,
-            Array.Empty<Vec2>(), point => new Vec3(point.X, point.Y, 0f));
-        Assert.NotEmpty(attackers);
-        Assert.All(attackers, frame => Assert.InRange(frame.X, -20f, 20f));
-
-        var first = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            Array.Empty<Vec2>(), Ground);
-        Assert.True(first.Count >= 25);
-        Assert.All(first, frame => Assert.True(frame.X > 60f));
-
-        var next = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            new[] { right }, Ground, reinforcement: true);
-        Assert.True(next.Count >= 25);
-        Assert.All(next, frame => Assert.True(frame.X < -60f));
-
-        // Both patches are within 25m of an attacker. The left one has more clearance.
-        var occupied = new[] { right, left + new Vec2(14f, 0f) };
-        Assert.Empty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, occupied, Ground));
-        var wave = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward,
-            occupied, Ground, reinforcement: true);
-        Assert.NotEmpty(wave);
-        Assert.All(wave, frame => Assert.True(frame.X < -60f));
-    }
 }
 
 /// <summary>Siege ambush result construction; a static factory, so no game instances.</summary>

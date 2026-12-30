@@ -1,6 +1,8 @@
-﻿using Common.Messaging;
+﻿using Common.Logging;
+using Common.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
+using Serilog;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
@@ -16,6 +18,7 @@ namespace Missions.Battles;
 /// </summary>
 public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionController
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<CoopSiegeDeploymentMissionController>();
     private CoopBattleMissionSpawnHandler _spawnHandler;
     private bool _invalidEntry;
     private bool _entryPrepared;
@@ -62,17 +65,21 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
         var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
         if (!_entryPrepared && relief != null)
         {
-            var controller = Mission.GetMissionBehavior<CoopBattleController>();
+            var deployment = Mission.GetMissionBehavior<CoopBattleController>().SiegeDeployment;
             // The join-info marker follows the last agent batch, even for a peer with no agents.
             // A missing replay must neither stall deployment nor let us pick an unseen occupied flank.
-            bool ready = !relief.RequiresDefenderFlank || controller.HasSiegeReplays;
+            bool ready = deployment.IsReady(relief);
             if (!ready && _authorityWait < AuthorityWaitDeadline) return;
 
-            if (!controller.TryPrepareSiegeDeployment(relief, ready))
+            if (!deployment.TryEnter(relief))
             {
                 _invalidEntry = true;
-                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(
-                    new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")));
+                Logger.Error("[BattleSync] Siege deployment refused (ready={Ready}, defender flank={RequiresDefenderFlank}, elapsed={Seconds}s)",
+                    ready, relief.RequiresDefenderFlank, _authorityWait);
+                var message = ready
+                    ? new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")
+                    : new TextObject("{=str_coop_siege_relief_replay_timeout}Timed out waiting for the other players. Returning to the campaign map.");
+                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(message));
                 Mission.EndMission();
                 return;
             }

@@ -31,8 +31,9 @@ internal class CoopAllowPlayerDeploymentPatch
         // MissionScreen needs a true result to frame the troops on maps without a preset camera.
         // SetupTeams checks again after both sides spawn, when we can check for a live hero.
         bool planning = mission.Mode == MissionMode.Deployment && !mission.IsInitialSpawnCompleted();
-        __result = planning || ((!mission.IsSiegeBattle || mission.GetMissionBehavior<SiegeReliefDeployment>()?.EnterOutside != true) &&
-            LocalPlayerHeroOnField(mission));
+        // A party outside the walls is already placed, so it has nothing to deploy.
+        bool entersOutside = mission.IsSiegeBattle && mission.GetMissionBehavior<SiegeReliefDeployment>()?.EnterOutside == true;
+        __result = planning || (!entersOutside && LocalPlayerHeroOnField(mission));
     }
 
     // A wounded or downed player can enter a battle without a live hero to command the formations.

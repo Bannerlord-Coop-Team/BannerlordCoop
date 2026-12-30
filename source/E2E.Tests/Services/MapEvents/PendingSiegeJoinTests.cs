@@ -6,6 +6,8 @@ using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
 using Missions.Battles;
@@ -55,28 +57,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             Assert.Null(Campaign.Current.GameMenuManager.GetLeaveMenuOption(context));
         });
 
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, join.Request), SceneMethods);
-        join.Client.Call(() => join.Client.PumpGameThread(), WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
-
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
-        // This attacker joined before the first mission. A failed exterior retry after
-        // fighting must leave the original membership and camp intact.
-        join.Client.Call(() =>
-        {
-            var controller = join.Client.Resolve<CoopBattleController>();
-            var id = join.Request.MapEventId;
-            Assert.True(controller.Session.TryBegin(id));
-            Assert.True(controller.TryPrepareSiegeDeployment(new SiegeReliefDeployment(id, enterOutside: false), ready: true));
-            Assert.False(controller.TryPrepareSiegeDeployment(new SiegeReliefDeployment(id, enterOutside: true), ready: false));
-        });
-        Server.Call(() =>
-        {
-            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
-            var battle = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
-            Assert.Same(battle.AttackerSide, party.Party.MapEventSide);
-            Assert.Same(battle.MapEventSettlement.SiegeEvent.BesiegerCamp, party.BesiegerCamp);
-        });
+        Approve(join);
         join.Client.Call(() =>
         {
             var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
@@ -94,6 +75,53 @@ public class PendingSiegeJoinTests : MapEventTestBase
         }, WithoutNetworkDelivery());
 
         Assert.Equal(join.MobilePartyId, Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>()).PartyId);
+    }
+
+    [Fact]
+    public void SiegeJoin_BeforeTheFirstMission_RefusedExteriorRetryKeepsTheBesiegerInTheCamp()
+    {
+        var join = BeginJoin();
+        Approve(join);
+
+        join.Client.Call(() =>
+        {
+            var controller = join.Client.Resolve<CoopBattleController>();
+            var id = join.Request.MapEventId;
+            Assert.True(controller.Session.TryBegin(id));
+            var defenders = new CoopTroopSupplier(id, BattleSideEnum.Defender, join.Client.ObjectManager, null!);
+            var attackers = new CoopTroopSupplier(id, BattleSideEnum.Attacker, join.Client.ObjectManager, null!);
+            var relief = new SiegeReliefDeployment(defenders, attackers, BattleSideEnum.Attacker, isLateJoin: false);
+            void SetReserve(bool outside)
+            {
+                var party = new PartyReserve(join.MobilePartyId, 0, Array.Empty<TroopReserveEntry>(),
+                    isReceiverPlayerParty: true, deployOutside: outside);
+                attackers.SetReserve(new[] { party }, 0, 1, 100);
+            }
+
+            SetReserve(false);
+            Assert.True(controller.SiegeDeployment.TryEnter(relief));
+            SetReserve(true);
+            Assert.True(relief.EnterOutside);
+            controller.SiegeDeployment.ReportRefused(relief);
+        });
+        Assert.Equal(new[] { true, false }, join.Client.NetworkSentMessages
+            .GetMessages<NetworkSiegeDeploymentResult>().Select(result => result.Accepted));
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
+            var battle = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            Assert.Same(battle.AttackerSide, party.Party.MapEventSide);
+            Assert.Same(battle.MapEventSettlement.SiegeEvent.BesiegerCamp, party.BesiegerCamp);
+        });
+    }
+
+    private void Approve(PendingJoin join)
+    {
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, join.Request), SceneMethods);
+        join.Client.Call(() => join.Client.PumpGameThread(), WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
     }
 
     [Fact]

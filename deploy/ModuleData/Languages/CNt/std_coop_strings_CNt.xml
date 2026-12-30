@@ -697,6 +697,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_relief_busy" text="請等待目前的攻城戰結束。" /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_siege_relief_join" text="戰鬥已經開始。突襲圍城營地，在城外加入守軍。" /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
     <string id="str_coop_siege_relief_no_exterior" text="城牆外沒有安全的位置。正在返回戰役地圖。" /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="等待其他玩家逾時。正在返回戰役地圖。" /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="任命家族領袖" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="您的血脈沒有符合資格的繼承人。{HERO}將保留其角色並接掌您的家族。您的旅程將就此結束，重新加入時您將建立新角色。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="任命新的家族領袖" /> <!-- Appoint a New Clan Leader -->

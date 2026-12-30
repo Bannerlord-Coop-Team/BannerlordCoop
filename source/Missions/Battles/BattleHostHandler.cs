@@ -17,6 +17,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Missions.Messages;
+using GameInterface.Services.SiegeEvents;
 using Missions.Hideouts;
 using Serilog;
 using System;
@@ -70,6 +71,7 @@ internal class BattleHostHandler : IHandler
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
     private readonly IBattleTroopLedger ledger;
     private readonly IBattleSizeProvider battleSizeProvider;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
@@ -246,6 +248,7 @@ internal class BattleHostHandler : IHandler
         IBattleHostRegistry hostRegistry,
         IControllerIdProvider controllerIdProvider,
         IBattleTroopReserveBuilder reserveBuilder,
+        ISiegeDeploymentRoster siegeDeployment,
         IBattleTroopLedger ledger,
         IBattleSizeProvider battleSizeProvider,
         IBattleHostRetentionPolicy retentionPolicy,
@@ -260,6 +263,7 @@ internal class BattleHostHandler : IHandler
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.reserveBuilder = reserveBuilder;
+        this.siegeDeployment = siegeDeployment;
         this.ledger = ledger;
         this.battleSizeProvider = battleSizeProvider;
         this.retentionPolicy = retentionPolicy;
@@ -1180,6 +1184,7 @@ internal class BattleHostHandler : IHandler
             // covers the map event and the reopened modes. Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {
+                siegeDeployment.Forget(mapEventId);
                 if (hostRegistry.TryGet(mapEventId, out _))
                 {
                     Logger.Information("[BattleHost] Battle {MapEventId} instance is empty after {Controller} departed; clearing host assignment",
@@ -1301,7 +1306,7 @@ internal class BattleHostHandler : IHandler
             controllerId, mapEventId);
         if (objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
         {
-            reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true, preserveDeployment: true);
+            reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
             CompleteWithdrawalsOfDepartedHost(mapEventId, abandonedEvent);
         }
 
@@ -1320,9 +1325,9 @@ internal class BattleHostHandler : IHandler
         var mapEvent = payload.What.MapEvent;
         if (mapEvent == null || !objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId)) return;
         bool hasAssignment = hostRegistry.TryGet(mapEventId, out var assignment);
+        MarkDeparted(mapEventId, controllerId);
         if (!battleRuntimeStates.ContainsKey(mapEventId) && !hasAssignment) return;
 
-        MarkDeparted(mapEventId, controllerId);
         CancelPendingReturns(mapEventId, controllerId);
         if (!hasAssignment)
             ElectAwaitingHideoutHost(mapEventId, mapEvent, controllerId);
@@ -1489,6 +1494,7 @@ internal class BattleHostHandler : IHandler
 
     private void MarkDeparted(string mapEventId, string controllerId)
     {
+        siegeDeployment.Depart(mapEventId, controllerId);
         if (!battleRuntimeStates.TryGetValue(mapEventId, out var runtimeState)) return;
         runtimeState.PresentControllers.Remove(controllerId);
         runtimeState.DeferredHealthGrants.Remove(controllerId);

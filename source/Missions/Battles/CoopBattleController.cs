@@ -4,7 +4,6 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Time.UI;
@@ -74,7 +73,7 @@ public class CoopBattleController : CoopMissionController
     /// <summary>The per-battle parts a naval battle builds its ship services on.</summary>
     public BattleContext Context { get; }
 
-    private readonly INetwork relayNetwork;
+    internal SiegeDeploymentCoordinator SiegeDeployment { get; }
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
     private readonly IOwnedFormationReplicator formationReplicator;
@@ -156,7 +155,6 @@ public class CoopBattleController : CoopMissionController
         SiegeInteractionDebugBehavior = siegeInteractionDebugBehavior;
 #endif
 
-        this.relayNetwork = relayNetwork;
         var session = new BattleSession(controllerIdProvider, hostRegistry);
         Session = session;
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
@@ -207,6 +205,9 @@ public class CoopBattleController : CoopMissionController
             playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
+        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
+            missionContext, troopWithdrawal, partyWithdrawal);
+        SiegeDeployment = new SiegeDeploymentCoordinator(Context, relayNetwork, () => puppetSpawner.PendingAttackerPositions());
         puppetSpawner = new PuppetSpawner(
             messageBroker,
             objectManager,
@@ -222,7 +223,8 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver,
-            puppetDeathApplier);
+            puppetDeathApplier,
+            SiegeDeployment);
         visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
         damageRouter = new BattleDamageRouter(
             network,
@@ -246,8 +248,6 @@ public class CoopBattleController : CoopMissionController
 
         hostRegistryRef = hostRegistry;
         ResultCommitter = resultCommitter;
-        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
-            missionContext, troopWithdrawal, partyWithdrawal);
         SiegeEngineStateReporter = new SiegeEngineStateReporter(objectManager, session, hostRegistry, relayNetwork);
         messageBroker.Subscribe<NetworkBattleResultSnapshot>(Handle_BattleResultSnapshot);
         messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
@@ -551,26 +551,6 @@ public class CoopBattleController : CoopMissionController
             in blow,
             in collisionData);
     }
-
-    internal bool HasSiegeReplays =>
-        (Session.IsLocalHost || reinforcementFielder.HasAgentReplay(Session.HostControllerId)) &&
-        missionContext.ControllersInMission.All(reinforcementFielder.HasAgentReplay);
-
-    internal bool TryPrepareSiegeDeployment(SiegeReliefDeployment relief, bool ready)
-    {
-        bool accepted = ready && relief.TryPrepare(PendingAttackerPositions);
-        // A besieger can join before the first mission. Its ordinary deployment also
-        // consumes the pending join, so a failed retry cannot remove it from the camp.
-        if (accepted || relief.EnterOutside) ReportSiegeDeployment(accepted);
-        return accepted;
-    }
-
-    internal void ReportSiegeDeployment(bool accepted)
-        => relayNetwork.SendAll(new NetworkSiegeDeploymentResult(Session.InstanceId, accepted));
-
-    internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.GetPendingPuppets()
-        .Where(entry => !entry.Dead && entry.Spawn.Side == BattleSideEnum.Attacker)
-        .Select(entry => entry.Spawn.Position.AsVec2);
 
     internal bool HasRetainedPlayerAgent(Agent agent) => puppetSpawner.HasRetainedPlayerAgent(agent);
 

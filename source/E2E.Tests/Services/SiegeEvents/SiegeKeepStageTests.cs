@@ -92,6 +92,37 @@ public class SiegeKeepStageTests : MapEventTestBase
         }, keep.DisabledMethods);
     }
 
+    [Fact]
+    public void Keep_BothSeatedPlayersCanRequestTheOpeningButAPlayerCannotReturnAfterLeaving()
+    {
+        var keep = OpenKeepStage(DefenderTroops, startWallsFirst: true);
+        Server.Call(() =>
+        {
+            ((SiegeKeepStage)Server.Resolve<ISiegeKeepStage>()).UtcNow = () => DateTime.UtcNow.AddSeconds(91);
+            Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
+        });
+        Assert.Equal(2, LockedSeats());
+        StartKeepMission(keep, expectedStarts: 2);
+        var joiner = Clients.Last();
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("keep-joiner", out var player));
+            bool Request(string id)
+            {
+                Server.SimulateMessage(joiner.NetPeer, new NetworkBattleStartRequest(id,
+                    (int)BattleStartMode.Mission, keep.Battle.MapEventId, player.MobilePartyId));
+                return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+                    reply => reply.RequestId == id).Accepted;
+            }
+
+            Assert.True(Request("overlap"));
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+                "keep-joiner", keep.Battle.MapEventId, wasRetreat: true, isInstanceEmpty: false, withdraws: true));
+            Assert.False(Request("return"));
+        }, keep.DisabledMethods);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().Count(start => start.IsLordsHall));
+    }
+
     // A walls member's early pull-back apply reaches the server before the results, which must not move the map event
     // off None, otherwise the keep can't open and the walls end as an attacker victory.
     [Fact]
