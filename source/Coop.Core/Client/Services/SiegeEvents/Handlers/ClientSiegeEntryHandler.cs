@@ -8,6 +8,7 @@ using Coop.Core.Server.Services.SiegeEvents.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.SiegeEvents.Messages;
 using System;
@@ -79,6 +80,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Subscribe<NetworkPromptSiegeEnded>(HandleSiegeEndedPrompt);
         messageBroker.Subscribe<NetworkPromptSiegeLeftByDiplomacy>(HandleLeftByDiplomacyPrompt);
         messageBroker.Subscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
+        messageBroker.Subscribe<CampAssaultAttempted>(HandleCampAssaultAttempt);
         messageBroker.Subscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
         messageBroker.Subscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Subscribe<CampaignTick>(HandleCampaignTick);
@@ -343,10 +345,17 @@ internal class ClientSiegeEntryHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(obj.Party, out var partyId)) return;
         if (!objectManager.TryGetIdWithLogging(obj.Settlement, out var settlementId)) return;
 
-        string reliefSiegeId = null;
-        if (obj.AttackCamp && !objectManager.TryGetIdWithLogging(obj.Settlement.SiegeEvent, out reliefSiegeId)) return;
+        network.SendAll(new NetworkRequestSiegeAssault(partyId, settlementId));
+    }
 
-        network.SendAll(new NetworkRequestSiegeAssault(partyId, settlementId, reliefSiegeId));
+    private void HandleCampAssaultAttempt(MessagePayload<CampAssaultAttempted> payload)
+    {
+        var obj = payload.What;
+        if (!objectManager.TryGetIdWithLogging(obj.Party, out var partyId)) return;
+        if (!objectManager.TryGetIdWithLogging(obj.Settlement, out var settlementId)) return;
+        if (!objectManager.TryGetIdWithLogging(obj.Settlement.SiegeEvent, out var siegeId)) return;
+
+        network.SendAll(new NetworkRequestCampAssault(partyId, settlementId, siegeId));
     }
 
     private void HandleAssaultPrompt(MessagePayload<NetworkPromptSiegeAssault> payload)
@@ -415,7 +424,7 @@ internal class ClientSiegeEntryHandler : IHandler
     {
         var text = payload.What.Reason == CampAssaultDeniedReason.OutOfRange
             ? new TextObject("{=str_coop_siege_camp_distance}Move closer to the siege camp and try again.")
-            : new TextObject("{=str_coop_siege_camp_changed}The siege has changed. Choose how to help the defenders again.");
+            : SiegeBreakOut.SiegeChanged;
         messageBroker.Publish(this, new ShowLocalizedInformation(text));
     }
 
@@ -477,6 +486,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Unsubscribe<NetworkPromptSiegeEnded>(HandleSiegeEndedPrompt);
         messageBroker.Unsubscribe<NetworkPromptSiegeLeftByDiplomacy>(HandleLeftByDiplomacyPrompt);
         messageBroker.Unsubscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
+        messageBroker.Unsubscribe<CampAssaultAttempted>(HandleCampAssaultAttempt);
         messageBroker.Unsubscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
         messageBroker.Unsubscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Unsubscribe<CampaignTick>(HandleCampaignTick);

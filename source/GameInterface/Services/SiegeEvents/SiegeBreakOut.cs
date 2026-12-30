@@ -12,6 +12,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents;
 
@@ -33,6 +34,9 @@ public interface ISiegeBreakOut
 
 public class SiegeBreakOut : ISiegeBreakOut
 {
+    public static TextObject SiegeChanged =>
+        new TextObject("{=str_coop_siege_camp_changed}The siege has changed. Choose how to help the defenders again.");
+
     public int GetRequiredCasualties(MobileParty party, bool isFromPort) => Math.Max(0,
         Campaign.Current.Models.TroopSacrificeModel.GetLostTroopCountForBreakingOutOfBesiegedSettlement(
             party, party.CurrentSettlement.SiegeEvent, isFromPort).RoundedResultNumber);

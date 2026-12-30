@@ -4,7 +4,7 @@ using ProtoBuf;
 namespace Coop.Core.Client.Services.SiegeEvents.Messages;
 
 /// <summary>
-/// Requests a walls assault, or an attack on the camp of a specific siege.
+/// Requests a walls assault.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public record NetworkRequestSiegeAssault : ICommand
@@ -14,13 +14,9 @@ public record NetworkRequestSiegeAssault : ICommand
     [ProtoMember(2)]
     public string SettlementId { get; }
 
-    [ProtoMember(3)]
-    public string ReliefSiegeId { get; }
-
-    public NetworkRequestSiegeAssault(string partyId, string settlementId, string reliefSiegeId = null)
+    public NetworkRequestSiegeAssault(string partyId, string settlementId)
     {
         PartyId = partyId;
         SettlementId = settlementId;
-        ReliefSiegeId = reliefSiegeId;
     }
 }

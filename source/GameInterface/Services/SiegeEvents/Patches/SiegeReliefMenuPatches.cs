@@ -1,16 +1,14 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.PartyBases.Extensions;
+using GameInterface.Services.BesiegerCamps.Extensions;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
-using System.Linq;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
@@ -48,31 +46,14 @@ internal class SiegeReliefMenuPatches
 
         var settlement = Settlement.CurrentSettlement;
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
-        if (camp == null) return false;
-        if (!HasPlayer(camp)) return true;
-
-        MessageBroker.Instance.Publish(null, new AssaultSiegeAttempted(MobileParty.MainParty, settlement, attackCamp: true));
-        return false;
-    }
-
-    // Vanilla puts additional besiegers on the relief side first, then moves them back.
-    // Those two adds would replicate two memberships. Attached parties follow the leader's setter.
-    [HarmonyPatch(typeof(SiegeOutsideEventComponent), nameof(SiegeOutsideEventComponent.AddMapEventParties))]
-    [HarmonyPrefix]
-    private static bool AddCampPartiesPrefix(SiegeOutsideEventComponent __instance)
-    {
-        var camp = __instance.MapEventSettlement.SiegeEvent.BesiegerCamp;
-        if (ModInformation.IsClient || !HasPlayer(camp)) return true;
-
-        foreach (var party in camp.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.SiegeOutside))
+        if (camp == null)
         {
-            if (party.MapEventSide == null && party.MobileParty.AttachedTo == null)
-                party.MapEventSide = __instance.MapEvent.DefenderSide;
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeBreakOut.SiegeChanged));
+            return false;
         }
+        if (!camp.HasPlayer()) return true;
 
+        MessageBroker.Instance.Publish(null, new CampAssaultAttempted(MobileParty.MainParty, settlement));
         return false;
     }
-
-    private static bool HasPlayer(BesiegerCamp camp) =>
-        camp.GetInvolvedPartiesForEventType().Any(party => party.IsPlayerParty());
 }
