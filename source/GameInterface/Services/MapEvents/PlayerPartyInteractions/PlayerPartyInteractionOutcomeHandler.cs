@@ -826,9 +826,21 @@ internal class PlayerPartyInteractionOutcomeHandler
     private static void ApplyGold(PartyBase sourceParty, PartyBase destinationParty, int amount)
     {
         if (amount <= 0) return;
-        if (sourceParty.LeaderHero == null || destinationParty.LeaderHero == null) return;
+        var giver = sourceParty.LeaderHero;
+        var recipient = destinationParty.LeaderHero;
+        if (giver == null || recipient == null) return;
 
-        GiveGoldAction.ApplyBetweenCharacters(sourceParty.LeaderHero, destinationParty.LeaderHero, amount, false);
+        var giverAfter = giver.Gold - amount;
+        var recipientAfter = Math.Min((long)recipient.Gold + amount, int.MaxValue);
+        try
+        {
+            GiveGoldAction.ApplyBetweenCharacters(giver, recipient, amount, false);
+        }
+        catch (Exception exception) when (giver.Gold == giverAfter && recipient.Gold == recipientAfter)
+        {
+            // OnHeroOrPartyTradedGold runs after both balances change. Finish the other terms of the accepted trade.
+            Logger.Error(exception, "Interrupted player trade notification after payment");
+        }
     }
 
     private static void ApplyItems(PartyBase sourceParty, PartyBase destinationParty, List<ItemTransfer> transfers)
