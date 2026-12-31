@@ -1832,4 +1832,34 @@
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_1a2d78f8"
+    name="{=!}Ferj Fenimore"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.sturgia"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_V1"
+    coop_location="lordshall"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="If anyone asks, you never met a Ferj. Northern fellow, smells of smoke, doesn&apos;t say much? You&apos;ve never seen him. If they ask nicely, you still haven&apos;t. Asking nicely is how they got me last time."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.head_wrapping" />
+        <equipment slot="Cape" id="Item.padded_leather_shoulders" />
+        <equipment slot="Body" id="Item.vlandia_chainmail" />
+        <equipment slot="Gloves" id="Item.mail_mitten" />
+        <equipment slot="Leg" id="Item.mail_cavalier_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
 </NPCCharacters>
