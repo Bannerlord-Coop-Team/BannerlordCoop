@@ -462,7 +462,7 @@ internal class ConversationRequestHandler : IHandler
 
     /// <summary>
     /// Whether the attacker, a party inside a besieged settlement, is sallying out against the defender, the player leading its besieger camp.
-    /// The defender initiates this encounter, unlike the restart after a break-in.
+    /// The party inside the settlement is the attacker here. In <see cref="IsBreakInRestart"/> the camp leader is the attacker.
     /// </summary>
     private static bool IsSallyOutAgainstCampLeader(
         NetworkRequestConversation request, PartyBase attacker, PartyBase defender)

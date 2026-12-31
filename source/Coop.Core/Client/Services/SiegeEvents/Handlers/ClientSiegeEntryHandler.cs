@@ -433,7 +433,7 @@ internal class ClientSiegeEntryHandler : IHandler
     {
         var text = payload.What.Reason == CampAssaultDeniedReason.OutOfRange
             ? new TextObject("{=str_coop_siege_camp_distance}Move closer to the siege camp and try again.")
-            : SiegeBreakOut.SiegeChanged;
+            : SiegeTexts.SiegeChanged;
         messageBroker.Publish(this, new ShowLocalizedInformation(text));
     }
 

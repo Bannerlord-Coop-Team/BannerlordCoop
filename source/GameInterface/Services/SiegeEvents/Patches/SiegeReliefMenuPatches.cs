@@ -14,7 +14,7 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
-/// <summary>Routes a relief party to the camp without opening a player interaction with its leader.</summary>
+/// <summary>Checks relief options during a battle and routes camp attacks to the ongoing fight or the server.</summary>
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
@@ -43,7 +43,7 @@ internal class SiegeReliefMenuPatches
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
         if (camp == null)
         {
-            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeBreakOut.SiegeChanged));
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
             return false;
         }
         var battle = SiegeEntryFlowPatches.ActiveBattle;

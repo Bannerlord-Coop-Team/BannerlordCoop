@@ -285,12 +285,15 @@ internal class ServerSiegeEntryHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(request.PartyId, out var party) ||
             !objectManager.TryGetObjectWithLogging<Settlement>(request.SettlementId, out var settlement)) return;
 
-        objectManager.TryGetObject<SiegeEvent>(request.SiegeId, out var siege);
-        if (!IsCampOpenToAttack(settlement, siege) || !breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false))
+        var campOpen = objectManager.TryGetObjectWithLogging<SiegeEvent>(request.SiegeId, out var siege) &&
+            IsCampOpenToAttack(settlement, siege);
+        var canJoinDefenders = breakOut.CanJoinDefenders(party, settlement, alreadyEntered: false);
+        if (!campOpen || !canJoinDefenders)
         {
-            Logger.Warning("Rejecting camp attack by {PartyId} at {SettlementId}. Leader in battle={LeaderBusy}, settlement in battle={SettlementBusy}",
-                request.PartyId, request.SettlementId, settlement.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent != null,
-                settlement.Party?.MapEvent != null);
+            Logger.Warning("Rejecting camp attack by {PartyId} at {SettlementId}. Camp open={CampOpen}, " +
+                "can join defenders={CanJoinDefenders}, leader in battle={LeaderBusy}, settlement in battle={SettlementBusy}",
+                request.PartyId, request.SettlementId, campOpen, canJoinDefenders,
+                settlement.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent != null, settlement.Party?.MapEvent != null);
             network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.SiegeChanged));
             return;
         }
