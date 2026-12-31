@@ -290,18 +290,15 @@ internal class BattleMissionStartHandler : IHandler
                     }
                 }
 
-                operation = "make map event sides mission-ready";
-                if (hideoutRaid == null)
-                    reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
-                else if (isNewMissionClaim)
-                {
-                    // Native hideout priorities read MainParty, which is absent on a dedicated server.
-                    using var context = new BarterPlayerContext(hideoutPlayerHero, attackerMobileParty);
-                    reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
-                }
-
                 if (isNewMissionClaim)
+                {
+                    // Repeating MakeReadyForMission would replace the troop seeds already in the reserve ledger.
+                    operation = "make map event sides mission-ready";
+                    // Native hideout priorities read MainParty, which is absent on a dedicated server.
+                    using var context = hideoutRaid == null ? null : new BarterPlayerContext(hideoutPlayerHero, attackerMobileParty);
+                    reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                     missionInitiators.TryRemove(payload.What.MapEventId, out _);
+                }
 
                 string initiatingPartyId;
                 if (hideoutRaid != null)

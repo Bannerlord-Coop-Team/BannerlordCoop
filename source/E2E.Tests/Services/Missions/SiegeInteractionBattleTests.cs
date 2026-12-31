@@ -191,6 +191,39 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void SiegeAmbush_StartAfterHostlessReset_PreservesDefenderSeedsAndPriorities()
+    {
+        var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true, includeAiParties: true);
+        SeedSiegeMissionSnapshot(battle.MapEventId, isSallyOut: true);
+        var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+        var builder = Server.Resolve<IBattleTroopReserveBuilder>();
+        (int Seed, int Order)[] ReadDefenders() => builder.GetOwnedReserves(mapEvent, "defender", isHost: true)
+            .Single(side => side.Side == BattleSideEnum.Defender).Parties.SelectMany(party => party.Entries)
+            .Select(entry => (entry.Seed, entry.SupplyOrder)).ToArray();
+
+        (int Seed, int Order)[] original = null!;
+        Server.Call(() =>
+        {
+            builder.PrepareMissionReserves(mapEvent, Server.GetRegisteredObject<MobileParty>(battle.AttackerPlayerPartyId));
+            original = ReadDefenders();
+            Assert.Equal(DefenderPlayerTroops + DefenderAiTroops, original.Length);
+            Assert.All(original, entry => Assert.True(entry.Order > 0));
+        });
+
+        var defender = Clients.ElementAt(1);
+        EnterBattle(Clients.First(), battle.MapEventId);
+        EnterBattle(defender, battle.MapEventId, missionReady: false);
+        DepartBattle("attacker", battle.MapEventId);
+        Assert.Empty(Server.Resolve<IBattleTroopLedger>().GetParties(battle.MapEventId));
+
+        defender.Call(() => defender.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId)),
+            MapEventDisabledMethods);
+        Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.MapEventId == battle.MapEventId);
+        Server.Call(() => Assert.Equal(original, ReadDefenders()));
+    }
+
+    [Fact]
     public void SiegeAmbush_StartRequestBroadcastsSiegeMissionToParticipants()
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true,
