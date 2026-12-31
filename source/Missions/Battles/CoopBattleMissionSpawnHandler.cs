@@ -162,6 +162,9 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         var playerPartyId = LocalSupplier.PlayerPartyId;
         Logger.Error("[BattleSync] Local player origin missing from battle reserves (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}); ending invalid mission",
             _playerSide, playerPartyId, sizing.DefenderPopulated, sizing.AttackerPopulated);
+        var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
+        if (relief != null)
+            Mission.GetMissionBehavior<CoopBattleController>()?.SiegeDeployment.ReportRefused(relief);
         _messageBroker.Publish(this, new ShowLocalizedInformation(InvalidPlayerReserveMessage));
 
         base.Mission.EndMission();

@@ -24,6 +24,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -73,6 +74,7 @@ public class CoopBattleController : CoopMissionController
     /// <summary>The per-battle parts a naval battle builds its ship services on.</summary>
     public BattleContext Context { get; }
 
+    internal SiegeDeploymentCoordinator SiegeDeployment { get; }
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
     private readonly IOwnedFormationReplicator formationReplicator;
@@ -207,6 +209,9 @@ public class CoopBattleController : CoopMissionController
             playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
+        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
+            missionContext, troopWithdrawal, partyWithdrawal);
+        SiegeDeployment = new SiegeDeploymentCoordinator(Context, relayNetwork);
         puppetSpawner = new PuppetSpawner(
             messageBroker,
             objectManager,
@@ -223,7 +228,8 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver,
-            puppetDeathApplier);
+            puppetDeathApplier,
+            SiegeDeployment);
         visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
         damageRouter = new BattleDamageRouter(
             network,
@@ -247,8 +253,6 @@ public class CoopBattleController : CoopMissionController
 
         hostRegistryRef = hostRegistry;
         ResultCommitter = resultCommitter;
-        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
-            missionContext, troopWithdrawal, partyWithdrawal);
         SiegeEngineStateReporter = new SiegeEngineStateReporter(objectManager, session, hostRegistry, relayNetwork);
         messageBroker.Subscribe<NetworkBattleResultSnapshot>(Handle_BattleResultSnapshot);
         messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
@@ -570,6 +574,8 @@ public class CoopBattleController : CoopMissionController
 
     internal bool HasRetainedPlayerAgent(Agent agent) => puppetSpawner.HasRetainedPlayerAgent(agent);
 
+    internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.PendingAttackerPositions();
+
     // The local player just finished their own deployment (Start Battle): the coordinator announces it to the
     // mesh (and marks the battle live if we are the host); on the FIRST commit we reveal the withheld own-party
     // troops at their deployed positions (requirement #4) — inline, on this same game-thread call, before the
@@ -578,6 +584,7 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnDeploymentFinished();
 
+        Mission?.GetMissionBehavior<SiegeReliefDeployment>()?.Commit();
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
         if (Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops))

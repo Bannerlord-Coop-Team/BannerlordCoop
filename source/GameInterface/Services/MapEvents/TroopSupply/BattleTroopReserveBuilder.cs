@@ -106,6 +106,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -119,13 +120,14 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, ISiegeDeploymentRoster siegeDeployment, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.siegeDeployment = siegeDeployment;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -224,7 +226,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 isReceiverPlayerParty: IsPartyRegisteredToController(party, controllerId),
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
-                playerOwnedPartiesBefore: playerOwnedPartiesBefore);
+                playerOwnedPartiesBefore: playerOwnedPartiesBefore,
+                deployOutside: siegeDeployment.DeploysOutside(mapEventId, party.Party));
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else

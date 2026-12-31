@@ -697,6 +697,9 @@ Continue at your own risk. -->
     <string id="str_coop_siege_no_longer_besieging" text="あなたの部隊はもうこの居住地を包囲していません。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="攻撃を指揮できるのは攻城戦の指揮官のみです。" /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="現在の攻城戦が終わるまでお待ちください。" /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="戦闘はすでに始まっています。攻城軍の陣地を襲撃し、城壁の外で守備隊に加わってください。" /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="城壁の外に安全な場所が見つかりませんでした。キャンペーンマップに戻ります。" /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="他のプレイヤーの待機時間が切れました。キャンペーンマップに戻ります。" /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="クランリーダーを任命" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="あなたの家系には条件を満たす跡継ぎがいません。{HERO}は自分のキャラクターのまま、あなたのクランを率いることになります。あなたの旅は終わり、再参加時に新しいキャラクターを作成します。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="新しいクランリーダーを任命" /> <!-- Appoint a New Clan Leader -->

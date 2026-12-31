@@ -116,6 +116,29 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void RetainedHero_WithAnOutsideReserve_StaysPendingUntilPeersReplay()
+    {
+        WithGrant(spawnedByHost: false, puppetSpawnedFirst: false, scenario =>
+        {
+            var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
+            Assert.True(relief.EnterOutside);
+            Assert.False(scenario.Controller.SiegeDeployment.HasReplays);
+
+            // The grant and the old holder's spawn arrive before its end-of-replay marker.
+            scenario.Broker.Publish(this, scenario.Grant);
+            scenario.Broker.Publish(this, new NetworkSpawnBattleAgents(new[] { scenario.Grant.Previous }));
+            scenario.Spawner.DrainPendingPuppets();
+
+            Assert.Empty(scenario.Mission.Agents);
+            var pending = Assert.Single(scenario.Spawner.GetPendingPuppets());
+            Assert.Equal(scenario.Grant.Previous.AgentId, pending.Spawn.AgentId);
+            Assert.Equal("returner", pending.Spawn.OwnerControllerId);
+            Assert.Equal(SiegeEntryResult.Waiting, scenario.Controller.SiegeDeployment.TryEnter(relief, deadlinePassed: false));
+            Assert.Equal(SiegeEntryResult.ReplayTimeout, scenario.Controller.SiegeDeployment.TryEnter(relief, deadlinePassed: true));
+        }, deployOutside: true);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -171,7 +194,8 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
         CoopBattleMissionSpawnHandler SpawnHandler, CoopTroopSupplier Supplier, IPuppetSpawner Spawner,
         IMessageBroker Broker, NetworkRetainedPlayerHero Grant, Hero Hero);
 
-    private void WithGrant(bool spawnedByHost, bool puppetSpawnedFirst, Action<GrantScenario> verify)
+    private void WithGrant(bool spawnedByHost, bool puppetSpawnedFirst, Action<GrantScenario> verify,
+        bool deployOutside = false)
     {
         using var fixture = new MissionEngineFixture();
         var (battleId, partyIds) = SetupCoopBattle("holder", "returner");
@@ -198,7 +222,8 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Defender,
                 returner.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[] { new PartyReserve(eventPartyId, 1,
-                new[] { new TroopReserveEntry(1141, characterId, 0) }, isReceiverPlayerParty: true) }, 1, 1, 1000, 8);
+                new[] { new TroopReserveEntry(1141, characterId, 0) }, isReceiverPlayerParty: true,
+                deployOutside: deployOutside) }, 1, 1, 1000, 8);
             var enemySupplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker,
                 returner.ObjectManager, new BattleAgentBudget());
             var broker = returner.Resolve<IMessageBroker>();
@@ -207,8 +232,12 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             Assert.True(controller.Session.TryBegin(battleId));
             returner.Resolve<IBattleHostRegistry>().Set(battleId,
                 new BattleHostAssignment("holder", new[] { "returner" }, 1));
+            var behaviors = new List<MissionBehavior> { controller, spawnHandler, mission.DeploymentController };
+            if (deployOutside)
+                behaviors.Add(new SiegeReliefDeployment(supplier, enemySupplier, BattleSideEnum.Defender, isLateJoin: true,
+                    controller.PendingAttackerPositions));
             typeof(Mission).GetField("<MissionBehaviors>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(mission.Shell, new List<MissionBehavior> { controller, spawnHandler, mission.DeploymentController });
+                .SetValue(mission.Shell, behaviors);
             var spawner = (IPuppetSpawner)typeof(CoopBattleController)
                 .GetField("puppetSpawner", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
             var previous = new BattleAgentSpawnData(Guid.NewGuid(), characterId, default, BattleSideEnum.Defender,

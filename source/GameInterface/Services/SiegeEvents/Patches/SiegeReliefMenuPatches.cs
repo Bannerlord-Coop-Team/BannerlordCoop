@@ -1,40 +1,39 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.BesiegerCamps.Extensions;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
+using Serilog;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Localization;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
-/// <summary>Disables the relief options during a player's siege battle, and sends attacks on a player's camp to the server.</summary>
+/// <summary>Checks relief options during a battle and routes camp attacks to the ongoing fight or the server.</summary>
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<SiegeReliefMenuPatches>();
+
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.attack_besieger_side_on_condition))]
     [HarmonyPostfix]
-    private static void AttackConditionPostfix(MenuCallbackArgs args, bool __result) => DisableDuringBattle(args, __result);
+    private static void AttackConditionPostfix(MenuCallbackArgs args, bool __result)
+    {
+        if (__result) SiegeEntryFlowPatches.CheckActiveBattle(args, breakIn: false);
+    }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_to_help_defender_side_on_condition))]
     [HarmonyPostfix]
-    private static void BreakInConditionPostfix(MenuCallbackArgs args, bool __result) => DisableDuringBattle(args, __result);
-
-    private static void DisableDuringBattle(MenuCallbackArgs args, bool __result)
+    private static void BreakInConditionPostfix(MenuCallbackArgs args, bool __result)
     {
-        if (!__result || !args.IsEnabled) return;
-        var settlement = Settlement.CurrentSettlement;
-        var camp = settlement?.SiegeEvent?.BesiegerCamp;
-        var battle = camp?.LeaderParty?.MapEvent ?? settlement?.Party?.MapEvent;
-        if (battle == null || !battle.ContainsPlayerParty()) return;
-
-        args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=str_coop_siege_relief_busy}Wait for the current siege battle to finish.");
+        if (__result) SiegeEntryFlowPatches.CheckActiveBattle(args, breakIn: true);
     }
 
     // The same consequence also handles ordinary field and village encounters.
@@ -48,7 +47,14 @@ internal class SiegeReliefMenuPatches
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
         if (camp == null)
         {
+            Logger.Warning("Cannot attack the camp at {Settlement}: the siege camp is gone", settlement?.StringId);
             MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
+            return false;
+        }
+        var battle = SiegeEntryFlowPatches.ActiveBattle;
+        if (battle != null && battle.ContainsPlayerParty())
+        {
+            SiegeEntryFlowPatches.JoinBattle(battle, battle.CampSide().GetOppositeSide());
             return false;
         }
         if (!camp.HasPlayer()) return true;

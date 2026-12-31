@@ -697,6 +697,9 @@ Continue at your own risk. -->
     <string id="str_coop_siege_no_longer_besieging" text="당신의 부대는 더 이상 이 정착지를 포위하고 있지 않습니다." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="공성전 지휘관만 공격을 명령할 수 있습니다." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="현재 공성전이 끝날 때까지 기다리십시오." /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="전투가 시작되었습니다. 공성 진영을 공격하여 성벽 밖에서 수비군에 합류하십시오." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="성벽 밖에서 안전한 위치를 찾지 못했습니다. 캠페인 지도로 돌아갑니다." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="다른 플레이어를 기다리는 시간이 초과되었습니다. 캠페인 지도로 돌아갑니다." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="클랜 지도자 임명" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="당신의 가문에 자격 있는 후계자가 없습니다. {HERO}이(가) 자신의 캐릭터를 유지한 채 클랜을 이끌게 됩니다. 당신의 여정은 끝나며, 다시 참여할 때 새 캐릭터를 만들게 됩니다." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="새 클랜 지도자 임명" /> <!-- Appoint a New Clan Leader -->

@@ -674,6 +674,9 @@
     <string id="str_coop_siege_no_longer_besieging" text="Your party is no longer besieging the settlement." />
     <string id="str_coop_siege_only_leader_commands_assault" text="Only the siege leader can command the assault." />
     <string id="str_coop_siege_relief_busy" text="Wait for the current siege battle to finish." />
+    <string id="str_coop_siege_relief_join" text="The battle has started. Assault the siege camp to join the defenders outside." />
+    <string id="str_coop_siege_relief_no_exterior" text="No safe position was found outside the walls. Returning to the campaign map." />
+    <string id="str_coop_siege_relief_replay_timeout" text="Timed out waiting for the other players. Returning to the campaign map." />
     <string id="str_coop_succession_appoint_button" text="Appoint Clan Leader" />
     <string id="str_coop_succession_appoint_description" text="Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin." />
     <string id="str_coop_succession_appoint_title" text="Appoint a New Clan Leader" />

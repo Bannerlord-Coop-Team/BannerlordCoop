@@ -697,6 +697,9 @@ Continue at your own risk. -->
     <string id="str_coop_siege_no_longer_besieging" text="Seu grupo não está mais sitiando o assentamento." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Apenas o líder do cerco pode comandar o ataque." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="Aguarde o fim da batalha de cerco atual." /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="A batalha começou. Ataque o acampamento de cerco para se juntar aos defensores do lado de fora." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="Nenhuma posição segura foi encontrada fora das muralhas. Retornando ao mapa da campanha." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="Tempo de espera pelos outros jogadores esgotado. Voltando ao mapa da campanha." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="Nomear Líder do Clã" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Sua linhagem não tem herdeiro elegível. {HERO} manterá o próprio personagem e assumirá a liderança do seu clã. Sua jornada terminará, e você criará um novo personagem ao voltar." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Nomear um Novo Líder do Clã" /> <!-- Appoint a New Clan Leader -->
