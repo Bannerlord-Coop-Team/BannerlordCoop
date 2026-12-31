@@ -32,6 +32,7 @@ using Serilog;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.ScreenSystem;
 
@@ -59,7 +60,8 @@ namespace Coop.Core
         private volatile bool coopStarting;
         private volatile bool hostedSession;
         private volatile bool clientConnectedOnce;
-        private readonly SessionPasswordInquiry passwordInquiry = new SessionPasswordInquiry();
+        private readonly SessionPasswordInquiry passwordInquiry =
+            new SessionPasswordInquiry(data => InformationManager.ShowTextInquiry(data));
         private int coopStartGeneration;
         // Bumped when a new host attempt starts, so a prior attempt's deferred exit handling drops out.
         private volatile int hostSessionGeneration;
@@ -326,7 +328,7 @@ namespace Coop.Core
             if (joinInfo.PasswordRequired)
             {
                 var prompt = new TextObject("{=str_coop_session_password_required}This server requires a password.");
-                passwordInquiry.Show(prompt, password =>
+                passwordInquiry.Show(JoinIntent.PlayerSteam, prompt, password =>
                 {
                     joinInfo.Password = password;
                     StartResolvedJoin(joinInfo);
@@ -449,7 +451,7 @@ namespace Coop.Core
             using (GameThread.ActivateCancellation(CancellationToken.None))
             {
                 if (ScreenManager.TopScreen is CoopConnectionUI) ScreenManager.PopScreen();
-                passwordInquiry.Show(retry.Prompt, password =>
+                passwordInquiry.Show(JoinIntent.PlayerDirect, retry.Prompt, password =>
                 {
                     if (container == null && GameStateQuery.IsAtMainMenu)
                         messageBroker.Publish(this, retry.WithPassword(password));

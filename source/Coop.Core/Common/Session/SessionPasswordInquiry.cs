@@ -9,14 +9,22 @@ namespace Coop.Core.Common.Session;
 /// <summary>Shares one password inquiry between Direct joins and Steam lobbies across session changes.</summary>
 internal sealed class SessionPasswordInquiry
 {
+    private readonly Action<TextInquiryData> showInquiry;
     private volatile TextInquiryData pending;
+    private JoinIntent pendingIntent;
+
+    public SessionPasswordInquiry(Action<TextInquiryData> showInquiry)
+    {
+        this.showInquiry = showInquiry;
+    }
 
     // Starting a client or host invalidates callbacks from the previous menu.
     public void Invalidate() => pending = null;
 
-    public void Show(TextObject prompt, Action<string> join, Action cancel = null)
+    public void Show(JoinIntent intent, TextObject prompt, Action<string> join, Action cancel = null)
     {
-        if (pending != null) return;
+        // An incoming Steam invite can supersede a Direct prompt before a new client starts.
+        if (pending != null && pendingIntent == intent) return;
 
         TextInquiryData inquiry = null;
         inquiry = new TextInquiryData(
@@ -40,7 +48,8 @@ internal sealed class SessionPasswordInquiry
             },
             shouldInputBeObfuscated: true,
             textCondition: PasswordInputValidator.ValidatePasswordInput);
+        pendingIntent = intent;
         pending = inquiry;
-        InformationManager.ShowTextInquiry(inquiry);
+        showInquiry(inquiry);
     }
 }
