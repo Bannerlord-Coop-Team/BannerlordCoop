@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="대화 중에는 버그를 신고할 수 없습니다." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="친구 초대" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="갇혔어요" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="부대를 포로 상태, 전투, 공성 진지, 정착지 또는 따라가는 군대에서 강제로 빼내시겠습니까?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="부대를 전투, 공성 캠프, 정착지 또는 따라가는 군대에서 강제로 이탈시키겠습니까? 아직 누군가에게 붙잡혀 있다면 포로로 남습니다." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="클라이언트에서는 캠페인 설정을 관리할 수 없습니다. 호스트가 관리합니다." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="정착지 안에서는 일일 골드 변동이 비활성화됨 (모드 설정)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="은신처 전투의 동기화가 끝나지 않았습니다. 다시 참여해 보십시오." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -693,6 +693,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="요새 소대가 준비되었습니다. 다른 플레이어를 기다리는 중입니다." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 공격하여 {SECONDS}초 안에 소대를 최대 {TROOP_COUNT}명 선택하십시오." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 요새에 더 이상 자리가 없어 결과를 보게 됩니다." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="당신의 부대는 더 이상 이 정착지를 포위하고 있지 않습니다." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="공성전 지휘관만 공격을 명령할 수 있습니다." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="현재 공성전이 끝날 때까지 기다리십시오." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_siege_relief_join" text="전투가 시작되었습니다. 공성 진영을 공격하여 성벽 밖에서 수비군에 합류하십시오." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
@@ -715,12 +716,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="일시 정지됨" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="교역이나 평화에 대해 이야기합시다." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="포로 상태를 복구하지 못했습니다: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="로컬 조우를 초기화하지 못했습니다: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="멈춰 있던 게임 메뉴에서 나왔습니다." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="게임 메뉴에서 나가지 못했습니다: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[갇힘 해제] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="아직 포로 상태입니다." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="적대적 행동을 시작할 수 없습니다: 마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="자원자를 강제 모집할 수 없습니다: 마을의 가구수가 너무 적습니다." /> <!-- Unable to force volunteers: the village hearth is too low. -->

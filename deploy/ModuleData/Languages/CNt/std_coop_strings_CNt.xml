@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="對話期間無法回報錯誤。" /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="邀請好友" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="我卡住了" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="強制讓您的部隊脫離任何俘虜狀態、戰鬥、圍城營地、定居點或所跟隨的軍團？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="強制讓你的部隊脫離戰鬥、圍城營地、定居點或所跟隨的軍團？如果仍有人關押你，你將繼續被俘。" /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="用戶端無法管理戰役選項；由主機負責管理。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="定居點內的每日金幣變化已停用（模組設定）" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="藏身處戰鬥尚未完成同步。請再次嘗試加入。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -693,6 +693,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="您的堡壘戰士兵已準備就緒。正在等待其他玩家。" /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="城牆已被攻佔。守軍已退守堡壘。請在{SECONDS}秒內按下「攻擊」，選擇最多{TROOP_COUNT}名士兵。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="城牆已被攻佔。守軍已退守堡壘。堡壘中已沒有您的位置，您將會看到結果。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="你的部隊已不再圍攻該定居點。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="只有圍城指揮官能下令突擊。" /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="請等待目前的攻城戰結束。" /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_siege_relief_join" text="戰鬥已經開始。突襲圍城營地，在城外加入守軍。" /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
@@ -715,12 +716,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="暫停" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="地圖時間：{MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="我們來談談貿易或議和吧。" /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="正在等待伺服器解除俘虜狀態；本機狀態將由釋放流程恢復。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="恢復俘虜狀態失敗：{ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="已清除本機的定居點/遭遇狀態。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="清除本機遭遇失敗：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="已退出卡住的遊戲選單。" /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="退出遊戲選單失敗：{ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[脫困] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="你仍是俘虜。" /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="無法進行敵對行動：村莊正從最近的敵對行動中恢復。" /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="無法進行敵對行動。" /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="無法強制徵兵：村莊戶數過低。" /> <!-- Unable to force volunteers: the village hearth is too low. -->

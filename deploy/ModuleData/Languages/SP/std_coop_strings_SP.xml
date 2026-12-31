@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="No se pueden informar errores durante las conversaciones." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="Invitar amigos" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="Estoy atascado" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="¿Forzar la salida de tu grupo de cualquier cautiverio, batalla, campamento de asedio, asentamiento o ejército al que siga?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="¿Forzar a tu grupo a salir de una batalla, campamento de asedio, asentamiento o ejército al que siga? Si aún te retienen, seguirás en cautiverio." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="La gestión de las opciones de campaña está desactivada en los clientes; la hace el anfitrión." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="Cambio diario de oro desactivado en asentamientos (configuración del mod)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="La batalla del escondite no terminó de sincronizarse. Intenta unirte de nuevo." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -693,6 +693,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="Tus tropas para la fortaleza están listas. Esperando a los demás jugadores." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Murallas tomadas. Los defensores se replegaron a la fortaleza. Ataca para elegir hasta {TROOP_COUNT} tropas en {SECONDS} segundos." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Murallas tomadas. Los defensores se replegaron a la fortaleza. Ya no queda lugar para ti en la fortaleza; verás el resultado." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Tu grupo ya no está asediando el asentamiento." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Solo el líder del asedio puede ordenar el asalto." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="Espera a que termine la batalla de asedio actual." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_siege_relief_join" text="La batalla ha comenzado. Ataca el campamento de asedio para unirte a los defensores fuera de las murallas." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
@@ -715,12 +716,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="En pausa" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Tiempo del mapa: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Hablemos de comercio o de paz." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="Esperando la liberación del cautiverio por parte del servidor; el estado local se restaurará con el proceso de liberación." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="No se pudo restablecer el estado de cautiverio: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Se borró el estado local del asentamiento o encuentro." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="No se pudo borrar el encuentro local: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Se salió del menú de juego atascado." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="No se pudo salir del menú de juego: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Desatascar] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="Sigues en cautiverio." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="No se puede iniciar la acción hostil: la aldea se está recuperando de una acción hostil reciente." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="No se puede iniciar la acción hostil." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="No se pueden reclutar voluntarios a la fuerza: los hogares de la aldea son demasiado pocos." /> <!-- Unable to force volunteers: the village hearth is too low. -->
