@@ -182,14 +182,44 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
         .Append(AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_encounter_on_init)));
 
-    private (EnvironmentInstance relief, string reliefId, string besiegerId, string mapEventId) AttackCampDuringWallsAssault()
+    [Fact]
+    public void SiegeOptions_DuringWallsAssault_OfferTheCampAttackAndCloseTheBreakIn()
+    {
+        var (relief, _, _) = PrepareWallsAssault();
+        relief.Call(() =>
+        {
+            EnsureEncounterModel();
+            Campaign.Current.Models.TroopSacrificeModel = new FixedTroopSacrificeModel(0);
+            var behavior = Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>();
+            var menu = Campaign.Current.CurrentMenuContext;
+            var attack = new MenuCallbackArgs(menu, null);
+            var breakIn = new MenuCallbackArgs(menu, null);
+            Assert.True(behavior.attack_besieger_side_on_condition(attack));
+            Assert.True(attack.IsEnabled);
+            Assert.True(behavior.break_in_to_help_defender_side_on_condition(breakIn));
+            Assert.False(breakIn.IsEnabled);
+            Assert.Equal("str_coop_siege_relief_join", breakIn.Tooltip?.GetID());
+
+            Settlement.CurrentSettlement.CurrentSiegeState = Settlement.SiegeState.InTheLordsHall;
+            attack = new MenuCallbackArgs(menu, null);
+            breakIn = new MenuCallbackArgs(menu, null);
+            Assert.True(behavior.attack_besieger_side_on_condition(attack));
+            Assert.False(attack.IsEnabled);
+            Assert.Same(JoinEncounterConditionPatch.SiegeBusyTooltip, attack.Tooltip);
+            Assert.True(behavior.break_in_to_help_defender_side_on_condition(breakIn));
+            Assert.False(breakIn.IsEnabled);
+            Assert.Same(JoinEncounterConditionPatch.SiegeBusyTooltip, breakIn.Tooltip);
+        }, MapEventDisabledMethods);
+    }
+
+    private (EnvironmentInstance relief, string reliefId, string besiegerId) PrepareWallsAssault()
     {
         var (relief, besieger, reliefId, besiegerId) = CreateTwoPlayerParties();
         TestEnvironment.ConnectRegisteredPlayer(relief, "PlayerOne");
         TestEnvironment.ConnectRegisteredPlayer(besieger, "PlayerTwo");
         SetMainParty(besieger, besiegerId);
         var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerId));
-        PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, besiegerId);
+        PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, besiegerId, menuClient: relief);
         EnableHeadlessEncounterFinish(relief);
         var encounter = PrepareClientSiegeEncounter(relief, reliefId, siege.SettlementId, enterSettlement: false);
         PrepareSiegeStrategiesMenu(relief, "join_siege_event");
@@ -206,12 +236,21 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(leader, town.Party);
         }, SiegeAssaultDisabledMethods);
 
-        relief.NetworkSentMessages.Clear();
         relief.Call(() =>
         {
             encounter._encounteredParty = relief.GetRegisteredObject<Settlement>(siege.SettlementId).Party;
             Assert.True(PlayerEncounter.EncounteredBattle?.IsSiegeAssault);
             Assert.True(PlayerEncounter.EncounteredBattle.ContainsPlayerParty());
+        }, MapEventDisabledMethods);
+        return (relief, reliefId, besiegerId);
+    }
+
+    private (EnvironmentInstance relief, string reliefId, string besiegerId, string mapEventId) AttackCampDuringWallsAssault()
+    {
+        var (relief, reliefId, besiegerId) = PrepareWallsAssault();
+        relief.NetworkSentMessages.Clear();
+        relief.Call(() =>
+        {
             var behavior = Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>();
             behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(Campaign.Current.CurrentMenuContext, null));
             Assert.Equal("join_siege_event", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
@@ -233,8 +272,10 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         return (relief, reliefId, besiegerId, join.MapEventId);
     }
 
-    [Fact]
-    public void JoinContinuingSiege_DuringACampAssault_JoinsTheCampAsDefender()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JoinContinuingSiege_DuringACampAssault_JoinsTheCampAsDefender(bool keepAlreadyFought)
     {
         var (relief, besieger, reliefId, besiegerId) = CreateTwoPlayerParties();
         TestEnvironment.ConnectRegisteredPlayer(relief, "PlayerOne");
@@ -243,6 +284,17 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         var (_, aiMobileId, aiId) = CreateAiPartyWithRegisteredLeader();
         var siege = CreateSyncedSiege(aiMobileId);
         PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, aiId);
+        if (keepAlreadyFought)
+        {
+            foreach (var instance in Clients.Prepend(Server))
+            {
+                instance.Call(() =>
+                {
+                    var town = instance.GetRegisteredObject<Settlement>(siege.SettlementId);
+                    town.CurrentSiegeState = Settlement.SiegeState.InTheLordsHall;
+                });
+            }
+        }
         Server.Call(() =>
         {
             EnsureEncounterModel();
@@ -271,6 +323,8 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         {
             joinEncounter._encounteredParty = besieger.GetRegisteredObject<Settlement>(siege.SettlementId).Party;
             Assert.True(PlayerEncounter.EncounteredBattle.ContainsPlayerParty());
+            if (keepAlreadyFought)
+                Assert.Equal(Settlement.SiegeState.InTheLordsHall, PlayerEncounter.EncounteredBattle.MapEventSettlement.CurrentSiegeState);
             var behavior = Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>();
             behavior.game_menu_join_siege_event_on_consequence(new MenuCallbackArgs(Campaign.Current.CurrentMenuContext, null));
         }, WithoutNetworkDelivery());
@@ -1110,20 +1164,21 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
     private void PrepareBreakInDefenderEligibility(
         string playerPartyId,
         string settlementId,
-        string siegeLeaderPartyId)
+        string siegeLeaderPartyId,
+        EnvironmentInstance? menuClient = null)
     {
         var defenderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         var attackerClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         var townId = TestEnvironment.CreateRegisteredObject<Town>();
 
-        Server.Call(() =>
+        void SetEligibility(EnvironmentInstance instance)
         {
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(playerPartyId, out var playerParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(siegeLeaderPartyId, out var siegeLeaderParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(defenderClanId, out var defenderClan));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(attackerClanId, out var attackerClan));
-            Assert.True(Server.ObjectManager.TryGetObject<Town>(townId, out var town));
+            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(playerPartyId, out var playerParty));
+            Assert.True(instance.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(siegeLeaderPartyId, out var siegeLeaderParty));
+            Assert.True(instance.ObjectManager.TryGetObject<Clan>(defenderClanId, out var defenderClan));
+            Assert.True(instance.ObjectManager.TryGetObject<Clan>(attackerClanId, out var attackerClan));
+            Assert.True(instance.ObjectManager.TryGetObject<Town>(townId, out var town));
             Assert.NotNull(playerParty.MobileParty);
             Assert.NotNull(siegeLeaderParty.MobileParty);
 
@@ -1146,7 +1201,9 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             Assert.True(settlement.SiegeEvent.CanPartyJoinSide(
                 playerParty,
                 BattleSideEnum.Defender));
-        }, MapEventDisabledMethods);
+        }
+
+        Server.Call(() => SetEligibility(Server), MapEventDisabledMethods);
 
         foreach (var instance in Clients.Prepend(Server))
         {
@@ -1164,8 +1221,17 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
                 Assert.NotNull(playerParty.MobileParty);
                 using (new AllowedThread())
                 {
-                    settlement.Town = town;
-                    settlement.SetSettlementComponent(town);
+                    if (instance == menuClient)
+                    {
+                        SetEligibility(instance);
+                        var camp = settlement.SiegeEvent.BesiegerCamp;
+                        camp._faction = camp.LeaderParty.MapFaction;
+                    }
+                    else
+                    {
+                        settlement.Town = town;
+                        settlement.SetSettlementComponent(town);
+                    }
                     playerParty.MobileParty._currentSettlement = null;
                 }
             });

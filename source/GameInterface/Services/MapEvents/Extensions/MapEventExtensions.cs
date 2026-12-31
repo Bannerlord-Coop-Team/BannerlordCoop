@@ -33,7 +33,7 @@ public static class MapEventExtensions
     }
 
     public static bool IsClosedToNewParties(this MapEvent mapEvent) =>
-        mapEvent.IsSiegeAmbush || mapEvent.MapEventSettlement?.CurrentSiegeState == Settlement.SiegeState.InTheLordsHall;
+        mapEvent.IsSiegeAmbush || mapEvent.IsSiegeKeepStage();
 
     /// <summary>Only the walls and land battles around the camp admit parties from the map.</summary>
     public static bool CanJoinSiegeFromMap(this MapEvent mapEvent)
