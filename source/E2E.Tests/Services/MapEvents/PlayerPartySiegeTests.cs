@@ -133,6 +133,48 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         });
     }
 
+    [Theory]
+    [InlineData(BattleSideEnum.Defender)]
+    [InlineData(BattleSideEnum.Attacker)]
+    public void StartBattle_AgainstAiAtSiegeCamp_KeepsTheStartingEncounter(BattleSideEnum playerSide)
+    {
+        var (client, _, playerId, _) = CreateTwoPlayerParties();
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        SetMainParty(client, playerId);
+        var (_, aiMobileId, aiId) = CreateAiPartyWithRegisteredLeader();
+        var playerAttacks = playerSide == BattleSideEnum.Attacker;
+        var reliefId = playerAttacks ? playerId : aiId;
+        var siege = CreateSyncedSiege(playerAttacks ? aiMobileId : GetMobilePartyId(Server, playerId));
+        PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, siege.LeaderPartyId);
+        Server.Call(EnsureEncounterModel);
+
+        using var finishes = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
+        client.Call(() =>
+        {
+            var relief = client.GetRegisteredObject<PartyBase>(reliefId);
+            var besieger = client.GetRegisteredObject<PartyBase>(siege.LeaderPartyId);
+            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            Campaign.Current.PlayerEncounter = encounter;
+            encounter.SetupFields(relief, besieger);
+
+            var battle = PlayerEncounter.StartBattle();
+
+            Assert.Equal(0, finishes.CountFor(client));
+            Assert.Same(encounter, PlayerEncounter.Current);
+            Assert.NotNull(battle);
+            Assert.IsType<SiegeOutsideEventComponent>(battle.Component);
+            Assert.Same(relief, battle.AttackerSide.LeaderParty);
+            Assert.Same(besieger, battle.DefenderSide.LeaderParty);
+            Assert.Same(battle, encounter._mapEvent);
+        }, MapEventDisabledMethods);
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCreateMapEvent>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.Equal(MapEventCreationOutcome.Created, reply.Outcome);
+    }
+
     private (EnvironmentInstance relief, EnvironmentInstance besieger, string reliefId, string besiegerId,
         string leaderId, NetworkRequestCampAssault request) StartCampAttack(string? secondBesieger = null)
     {

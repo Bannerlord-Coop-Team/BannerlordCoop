@@ -887,18 +887,8 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         bool attacksCamp = mapEvent.Component is SiegeOutsideEventComponent;
         if (!mapEvent.IsSallyOut && !attacksCamp) return;
 
-        if (BindsOwnEncounter(mapEvent, MobileParty.MainParty.Party)) return;
-
         if (AdoptMainPartyBattleAsEncounter(mapEvent))
             SwitchOrActivateMenu("encounter");
-    }
-
-    // A native StartBattle binds its own encounter. The server starts attacks on a player's camp.
-    private static bool BindsOwnEncounter(MapEvent mapEvent, PartyBase mainParty)
-    {
-        if (mapEvent.AttackerSide.LeaderParty != mainParty) return false;
-        if (mapEvent.Component is not SiegeOutsideEventComponent) return true;
-        return !mapEvent.DefenderSide.Parties.Any(p => p.Party.MobileParty.IsPlayerParty());
     }
 
     // Binds the main party's replicated battle as its PlayerEncounter. Returns true only for a new bind, so callers
