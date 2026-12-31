@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network;
+using Common.Network.Messages;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -27,7 +28,7 @@ namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
 /// A client that refuses to open a field battle tells the server, which releases that player's pending join so the
-/// battle's conclusion does not wait for the reservation to expire.
+/// battle's conclusion does not wait for the reservation to expire. After more than one start it releases nothing.
 /// </summary>
 public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
 {
@@ -95,7 +96,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             completionTracker.Object,
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+            Mock.Of<IServerMapEventFinalizer>(),
+            Mock.Of<IBattleMissionClaim>());
 
         var hostPeer = RegisterPlayer(HostControllerId, port: 52200);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
@@ -121,10 +123,60 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     }
 
     [Fact]
-    public void RefusedOpenReleasesEveryJoinTheSenderHoldsForThatBattle()
+    public void RefusedOpenKeepsANewerStartOfTheSender()
+    {
+        var peer = RegisterPlayer(JoinerControllerId, port: 52210);
+        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId);
+
+        broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+
+        AssertHeld();
+    }
+
+    [Fact]
+    public void RefusedStartFromTheMissionBefore_KeepsANewerStartOfTheSender()
+    {
+        var peer = RegisterPlayer(JoinerControllerId, port: 52211);
+        Assert.True(missionManager.TryEnterMission(peer, JoinerControllerId, MapEventId, out _));
+        Reserve(peer, MapEventId, JoinerControllerId);
+        Assert.True(missionManager.TryLeaveMission(peer, JoinerControllerId, MapEventId, out _));
+        Reserve(peer, MapEventId, JoinerControllerId);
+
+        broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+
+        AssertHeld();
+    }
+
+    [Fact]
+    public void RefusedOpenAfterAReconnect_ReleasesTheOnlyStartOnTheNewConnection()
+    {
+        var otherPeer = RegisterPlayer("other-player", port: 52212);
+        Reserve(otherPeer, MapEventId, "other-player");
+        var firstPeer = RegisterPlayer(JoinerControllerId, port: 52213);
+        Reserve(firstPeer, MapEventId, JoinerControllerId);
+        broker.Publish(this, new PlayerDisconnected(firstPeer, default));
+        var newPeer = CreatePeer(52214);
+        Assert.True(playerManager.TryGetPlayer(JoinerControllerId, out var joiner));
+        Assert.True(playerManager.TrySetPeer(joiner, newPeer));
+        Reserve(newPeer, MapEventId, JoinerControllerId);
+
+        broker.Publish(newPeer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+        AssertHeld();
+        broker.Publish(this, new BattleJoinCancelled(MapEventId, "other-player"));
+        Drain();
+
+        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+    }
+
+    [Fact]
+    public void RefusedOpenReleasesTheSendersMenuJoinToo()
     {
         var peer = RegisterPlayer(JoinerControllerId, port: 52202);
-        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId, entersMission: false);
         Reserve(peer, MapEventId, JoinerControllerId);
 
         broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
@@ -201,9 +253,9 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
         return peer;
     }
 
-    private void Reserve(NetPeer peer, string mapEventId, string controllerId)
+    private void Reserve(NetPeer peer, string mapEventId, string controllerId, bool entersMission = true)
     {
-        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
+        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission));
         Drain();
     }
 

@@ -266,6 +266,39 @@ public class MissionReadyElectionTests : MissionTestEnvironment
         }
     }
 
+    /// <summary>
+    /// BR-010: a party joins the battle while a teammate still loads. The teammate gets only their own side, because an empty
+    /// enemy side would size their battle without enemies. When the host leaves and they get in, the enemies are theirs.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-010")]
+    public void PartyJoinsWhileATeammateLoads_SendsNoEmptySide_AndTheEnemiesOnceTheTeammateHosts()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("host-ctrl", "enemy-ctrl", "loading-ctrl");
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var teammate = clients[2];
+        ConnectPlayerWithTroops(host, "host-ctrl", partyIds[0]);
+        ConnectPlayerWithTroops(teammate, "loading-ctrl", partyIds[2]);
+        EnterBattle(host, mapEventId);
+
+        var enemyPartyId = AddUnownedParty(mapEventId, BattleSideEnum.Defender, troopCount: 20);
+
+        var whileLoading = teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
+            .Where(message => message.MapEventId == mapEventId);
+        Assert.Equal((int)BattleSideEnum.Attacker, Assert.Single(whileLoading).Side);
+
+        DepartBattle("host-ctrl", mapEventId, isInstanceEmpty: true);
+        EnterBattle(teammate, mapEventId);
+
+        AssertHost(Server, mapEventId, "loading-ctrl");
+        var enemies = teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
+            .Last(message => message.MapEventId == mapEventId && message.Side == (int)BattleSideEnum.Defender);
+        var enemyReserve = Assert.Single(enemies.Parties, party => party.PartyId == enemyPartyId);
+        Assert.Equal(20, enemyReserve.Entries.Length);
+        Assert.Equal(0, enemyReserve.SuppliedCount);
+    }
+
     /// <summary>A current host's reserve refresh carries both sides so migration recovery can observe one
     /// complete snapshot even when every party it owns is on only one side.</summary>
     [Fact]

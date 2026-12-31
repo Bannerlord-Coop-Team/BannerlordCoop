@@ -308,6 +308,7 @@ internal class BattleMissionStartHandler : IHandler
                     initiatingPartyId = hideoutRaid.InitiatingPartyId;
                 else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
                     initiatingPartyId = payload.What.AttackerPartyId;
+                string woundedEntryPartyId = hideoutRaid != null ? initiatingPartyId : payload.What.AttackerPartyId;
 
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
@@ -315,7 +316,7 @@ internal class BattleMissionStartHandler : IHandler
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
+                        initiatingPartyId, woundedEntryPartyId,
                         isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
@@ -332,7 +333,7 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent);
                         siegeMissionSnapshots[payload.What.MapEventId] = snapshot;
                     }
-                    // Wounded non-initiators were removed above; the client-side eligibility check remains a fallback.
+                    // Wounded players who stay in the menu get no start; the client-side eligibility check remains a fallback.
                     missionStartMessage = new NetworkStartSiegeMission(
                         snapshot.MapEventId,
                         snapshot.WallLevel,
@@ -340,7 +341,7 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.AttackerEngines,
                         snapshot.DefenderEngines,
                         snapshot.SettlementId,
-                        woundedEntryPartyId: payload.What.AttackerPartyId,
+                        woundedEntryPartyId,
                         isSallyOut: snapshot.IsSallyOut,
                         isLordsHall: isLordsHall);
                 }
@@ -355,11 +356,11 @@ internal class BattleMissionStartHandler : IHandler
                             GetAtmosphereOnCampaign(mapEvent)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
+                        initiatingPartyId, woundedEntryPartyId);
                 }
 
                 operation = "snapshot mission participants";
-                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
+                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent, woundedEntryPartyId);
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -418,7 +419,7 @@ internal class BattleMissionStartHandler : IHandler
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
     // and a ship-less player in a naval battle is left out.
-    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
+    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent, string woundedEntryPartyId)
     {
         var participants = new List<MissionParticipant>();
         foreach (var player in playerManager.Players)
@@ -443,6 +444,11 @@ internal class BattleMissionStartHandler : IHandler
 
             // Walls players without a keep place watch for the result instead.
             if (keepRoster.IsLocked(mapEvent) && !keepRoster.IsAdmitted(mapEvent, party))
+                continue;
+
+            // A wounded player other than the wounded-entry party stays in the menu, so the battle must not wait for them.
+            bool isWounded = objectManager.TryGetObject<Hero>(player.HeroId, out var hero) && hero.IsWounded;
+            if (!ShouldOpenBattleMission(isWounded, player.MobilePartyId, woundedEntryPartyId))
                 continue;
 
             participants.Add(new MissionParticipant(

@@ -1,4 +1,5 @@
 ﻿using Coop.Api.Messaging;
+using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -6,7 +7,9 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -285,6 +288,46 @@ public class MissionTestEnvironment : E2ETestEnvironment
         foreach (var client in Clients)
             Register(client);
     }
+
+    /// <summary>Connects a registered player and gives their party troops on the server, which sends a mission start only
+    /// once both sides have some to field.</summary>
+    protected void ConnectPlayerWithTroops(EnvironmentInstance client, string controllerId, string partyId)
+    {
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            using (new AllowedThread())
+                Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.AddToCounts(troop, 5);
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>Adds a party no player owns to the battle and returns its map event party id.</summary>
+    protected string AddUnownedParty(string mapEventId, BattleSideEnum side, int troopCount)
+    {
+        var partyId = CreateRegisteredObject<MobileParty>();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        string? mapEventPartyId = null;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            party.MemberRoster.Clear();
+            party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), troopCount);
+
+            var mapEventSide = Server.GetRegisteredObject<MapEvent>(mapEventId).GetMapEventSide(side);
+            party.MapEventSide = mapEventSide;
+            var mapEventParty = mapEventSide.Parties.Last(entry => entry.Party == party);
+            mapEventParty.Update();
+            Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out mapEventPartyId));
+        }, MapEventDisabledMethods);
+        return mapEventPartyId!;
+    }
+
+    /// <summary>The player asks the server to open the battle's mission, as Attack in the encounter menu does.</summary>
+    protected void RequestMissionStart(EnvironmentInstance client, string mapEventId, string partyId) =>
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), MapEventDisabledMethods);
 
     /// <summary>
     /// Simulates <paramref name="client"/> joining the battle. Publishes <see cref="PlayerEnteredBattle"/>

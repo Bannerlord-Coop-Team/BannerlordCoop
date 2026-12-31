@@ -73,7 +73,8 @@ public class ServerBattleCompletionHandlerSiegeKeepTests : IDisposable
             new BattleCompletionTracker(),
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+            Mock.Of<IServerMapEventFinalizer>(),
+            Mock.Of<IBattleMissionClaim>());
     }
 
     public void Dispose() => handler.Dispose();

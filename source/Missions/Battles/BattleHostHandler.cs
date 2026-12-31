@@ -871,10 +871,14 @@ internal class BattleHostHandler : IHandler
             if (!playerManager.TryGetPeer(player.ControllerId, out var peer))
                 continue;
 
-            if (player.ControllerId == assignment.HostControllerId)
+            bool isHost = player.ControllerId == assignment.HostControllerId;
+            if (isHost)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: true);
+            // Only mission-ready players are host or successor. One still loading must not hear of an empty side, or they
+            // start without enemies if the host leaves first.
+            bool isMissionReady = isHost || assignment.SuccessorControllerIds.Contains(player.ControllerId);
+            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
         }
     }
 
@@ -1164,11 +1168,6 @@ internal class BattleHostHandler : IHandler
 
         var controllerId = payload.What.ControllerId;
         var mapEventId = payload.What.InstanceId;
-
-        // Release before a later battle-start request can be handled on this poll thread. The reliable ordered
-        // stream guarantees the departure is published first, but the host/reserve cleanup below runs next frame.
-        if (payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
-            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
 
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>

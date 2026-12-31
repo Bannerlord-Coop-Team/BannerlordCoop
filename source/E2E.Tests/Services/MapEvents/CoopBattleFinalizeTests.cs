@@ -325,6 +325,44 @@ public class CoopBattleFinalizeTests : MapEventTestBase
     }
 
     /// <summary>
+    /// #2987: a teammate who got into the mission before the player simulation started keeps fighting; no simulation
+    /// window opens behind their battle.
+    /// </summary>
+    [Fact]
+    public void SpectatorBattleSimulationOpen_WhileInTheMission_OpensNoSimulation()
+    {
+        var setup = SetupTwoOpposingPlayersInBattle();
+        var fighter = Clients.Last();
+        SetMockPlayerEncounter(fighter, mapEventId: setup.ctx.MapEventId);
+
+        fighter.Call(() =>
+        {
+            Game.Current.GameStateManager._gameStates.Add(Game.Current.GameStateManager.CreateState<MapState>());
+            var previousMission = MissionState.Current;
+            MissionState.Current = new MissionState();
+            try
+            {
+                fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId));
+
+                Assert.False(BattleSimulationReplay.IsActiveFor(setup.ctx.MapEventId));
+                Assert.Null(PlayerEncounter.CurrentBattleSimulation);
+            }
+            finally { MissionState.Current = previousMission; }
+        }, MapEventDisabledMethods);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void SpectatorSimulation_OpensOnlyForAPlayerInTheBattleOutsideAnyMission(
+        bool isInBattle, bool hasSimulation, bool isMissionOpen, bool expected)
+    {
+        Assert.Equal(expected, BattleSimulationRunHandler.CanOpenSpectatorSimulation(isInBattle, hasSimulation, isMissionOpen));
+    }
+
+    /// <summary>
     /// The coop auto-finalize on conclusion: both allied players win — a client commits the victory
     /// <see cref="BattleState"/>, the server applies it (OnBattleWon), broadcasts the authoritative battle
     /// results (<c>NetworkCommitMapEventResults</c>) and, recognizing the conclusion (<c>MapEventConcluded</c>),
