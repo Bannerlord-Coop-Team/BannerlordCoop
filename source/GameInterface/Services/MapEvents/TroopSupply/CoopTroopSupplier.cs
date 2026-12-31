@@ -224,7 +224,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 {
                     var entries = party.Entries ?? Array.Empty<TroopReserveEntry>();
                     int supplied = Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
-                    if (!supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0) supplied = 0;
                     if (priorParties.TryGetValue(party.PartyId, out var local) && local.Supplied > supplied)
                         supplied = Math.Min(local.Supplied, entries.Length);
                     priorParties.Remove(party.PartyId); // kept — not part of the dropped set
@@ -240,6 +239,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                         PlayerOwnedPartiesBefore = party.PlayerOwnedPartiesBefore,
                         HasPlayerOwnedPartiesBefore = party.HasPlayerOwnedPartiesBefore,
                     };
+                    if (!supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0) RewindLostPreview(state);
                     // Allocate this client's own party first. Otherwise an army's AI parties can fill the
                     // render cap before the local hero is reserved, leaving deployment without a player agent.
                     if (party.IsReceiverPlayerParty)
@@ -391,11 +391,19 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             if (supplyStarted) return;
             lostPreviews = partyIds;
             foreach (var party in parties)
-                if (Array.IndexOf(partyIds, party.PartyId) >= 0) party.Supplied = 0;
+                if (Array.IndexOf(partyIds, party.PartyId) >= 0) RewindLostPreview(party);
         }
     }
 
-    /// <summary>Copy full grants including supplied counts. Use PartyReserve.Remaining() for unfielded entries.</summary>
+    // A lost preview fielded nothing, so the party starts over even below the server's confirmed pointer.
+    private static void RewindLostPreview(PartyState party)
+    {
+        party.Supplied = 0;
+        party.ServerSupplied = 0;
+        party.PendingRecovery = null;
+    }
+
+    /// <summary>Copy full grants with committed counts, so queued troops stay in PartyReserve.Remaining().</summary>
     public IEnumerable<PartyReserve> GetArmyGrants(string[] partyIds)
     {
         var result = new List<PartyReserve>();
@@ -403,7 +411,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         {
             foreach (var party in parties)
                 if (Array.IndexOf(partyIds, party.PartyId) >= 0)
-                    result.Add(new PartyReserve(party.PartyId, party.Supplied, party.Entries, party.PartyId == playerPartyId));
+                    result.Add(new PartyReserve(party.PartyId, GetCommittedSupply(party), party.Entries, party.PartyId == playerPartyId));
         }
         return result;
     }
