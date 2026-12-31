@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
+using Common.Network.Messages;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Tests.Utils;
@@ -17,8 +18,10 @@ using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Core.Server.Services.ServerLoad;
+using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Configuration;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Handlers;
@@ -52,6 +55,7 @@ public class ServerJoinAdmissionTests
 {
     private const string Password = "join-admission-test";
     private const string RestartingPopup = "The server is restarting. Try again in a few minutes.";
+    private const string FullPopup = "The server is full. Try again later.";
     private const string PasswordPopup = "The server password is incorrect.";
     private const string SaveName = "MP";
     private const string RetryingNotice = "Retrying connection to server...";
@@ -174,6 +178,38 @@ public class ServerJoinAdmissionTests
         Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
         Assert.Empty(broker.GetMessagesFromType<EndCoopMode>());
         Assert.DoesNotContain(broker.GetMessagesFromType<ShowLocalizedInformation>(), message => message.Text.ToString() == RetryingNotice);
+    }
+
+    [Fact]
+    public void FullServer_RefusesTheNextPlayerUntilSomeoneLeaves()
+    {
+        using var serverBroker = new TestMessageBroker();
+        using var serverSession = new CancellationTokenSource();
+        int port = FreeUdpPort();
+        using var server = CreateServer(serverBroker, new ServerJoinAdmission(), serverSession, maxPlayers: 1, port: port);
+        server.Start();
+        Assert.Single(serverBroker.GetMessagesFromType<ServerListening>());
+
+        using var firstBroker = new TestMessageBroker();
+        using var firstSession = new CancellationTokenSource();
+        using (StartClient(firstBroker, port, firstSession))
+        {
+            WaitUntil(() => firstBroker.GetMessagesFromType<NetworkConnected>().Any());
+
+            using var refusedBroker = new TestMessageBroker();
+            using var refusedSession = new CancellationTokenSource();
+            using var refused = StartClient(refusedBroker, port, refusedSession);
+            WaitUntil(() => refusedBroker.GetMessagesFromType<SendPopupMessage>().Any());
+
+            Assert.Equal(FullPopup, Assert.Single(refusedBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
+            Assert.Empty(refusedBroker.GetMessagesFromType<NetworkConnected>());
+        }
+        WaitUntil(() => serverBroker.GetMessagesFromType<PlayerDisconnected>().Any());
+
+        using var nextBroker = new TestMessageBroker();
+        using var nextSession = new CancellationTokenSource();
+        using var next = StartClient(nextBroker, port, nextSession);
+        WaitUntil(() => nextBroker.GetMessagesFromType<NetworkConnected>().Any());
     }
 
     // The external waker emits raw datagrams, so this pins the documented bytes against LiteNetLib's real client.
@@ -408,8 +444,8 @@ public class ServerJoinAdmissionTests
     }
 
     private static CoopServer CreateServer(TestMessageBroker broker, IServerJoinAdmission admission, CancellationTokenSource session,
-        IServerLoadProgress? loadProgress = null) => new CoopServer(
-        CreateConfig(Password).Object,
+        IServerLoadProgress? loadProgress = null, int? maxPlayers = null, int port = 0) => new CoopServer(
+        CreateLoopbackConfig(port).Object,
         broker,
         Mock.Of<IPacketManager>(),
         Mock.Of<IMessagePacketHandler>(),
@@ -425,7 +461,8 @@ public class ServerJoinAdmissionTests
         new UdpBindDiagnostics(),
         Mock.Of<ICommonSerializer>(),
         Mock.Of<IReliableMessageBatcher<NetPeer>>(),
-        session);
+        session,
+        Mock.Of<IModConfig>(config => config.Data == new ModConfigData { ModOptions = new ModOptionsData { MaxPlayers = maxPlayers } }));
 
     /// <summary>Connects a real client to a loopback server transport and pumps both until <paramref name="complete"/>.</summary>
     private static void RunLoopback(
@@ -463,11 +500,8 @@ public class ServerJoinAdmissionTests
     /// <summary>Starts a real client with its own poller, dialing loopback <paramref name="port"/> with the server password.</summary>
     private static CoopClient StartClient(TestMessageBroker broker, int port, CancellationTokenSource session)
     {
-        var config = CreateConfig(Password);
+        var config = CreateLoopbackConfig(port);
         config.SetupGet(value => value.Address).Returns(IPAddress.Loopback.ToString());
-        config.SetupGet(value => value.Port).Returns(port);
-        config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
-        config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
         var client = new CoopClient(config.Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
             Mock.Of<IReliableMessageBatcher<NetPeer>>(), session);
@@ -490,6 +524,9 @@ public class ServerJoinAdmissionTests
     private static byte[] ReceivedProgress(TestMessageBroker broker) =>
         broker.GetMessagesFromType<ServerLoadProgressReceived>().Select(message => message.Progress).ToArray();
 
+    // For servers and clients that run their own pollers.
+    private static void WaitUntil(Func<bool> complete) => WaitUntil(() => { }, complete);
+
     // Pumps the network until the condition holds or 10 seconds pass.
     private static void WaitUntil(Action pump, Func<bool> complete)
     {
@@ -501,6 +538,21 @@ public class ServerJoinAdmissionTests
         }
 
         Assert.True(complete(), "The loopback connection did not reach the expected state in time.");
+    }
+
+    private static int FreeUdpPort()
+    {
+        using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+
+    private static Mock<INetworkConfig> CreateLoopbackConfig(int port)
+    {
+        var config = CreateConfig(Password);
+        config.SetupGet(value => value.Port).Returns(port);
+        config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
+        config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
+        return config;
     }
 
     private static Mock<INetworkConfig> CreateConfig(string? token)

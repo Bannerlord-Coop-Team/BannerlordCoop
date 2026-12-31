@@ -49,6 +49,7 @@ public class ConnectionRejectPayloadTests
     [Theory]
     [InlineData(ConnectionRejectCode.IncorrectPassword)]
     [InlineData(ConnectionRejectCode.ServerRestarting)]
+    [InlineData(ConnectionRejectCode.ServerFull)]
     public void SingleByteCodes_KeepTheirExistingOneByteWireForm(ConnectionRejectCode code)
     {
         NetDataWriter written = ConnectionRejectPayload.Write(code);

@@ -37,7 +37,7 @@ public class BattleTroopWithdrawal : IBattleTroopWithdrawal
 
         healthReporter.RecordWithdrawnHealth(info.Agent);
         registry.RemoveAgent(info.AgentId);
-        casualties.Forget(info.AgentId);
+        casualties.RecordRemoval(info.AgentId);
         return true;
     }
 }

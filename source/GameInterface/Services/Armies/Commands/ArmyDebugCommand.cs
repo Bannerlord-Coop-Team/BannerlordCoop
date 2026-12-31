@@ -1,6 +1,7 @@
 ﻿using Coop.Api.Commands;
 using Common;
 using Common.Extensions;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Utils.Commands;
 using System;
@@ -324,6 +325,46 @@ public class ArmyDebugCommand
             return Succeeded(stringBuilder.ToString());
         }
     }
+
+#if DEBUG
+    /// <summary>Moves an idle ally to the army leader and merges the parties.</summary>
+    public sealed class ArmyMobilePartyAttachCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public ArmyMobilePartyAttachCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+
+        public string Prefix => "coop.debug.army";
+        public string Name => "mobile_party_attach";
+        public string Description => "Moves an idle allied party to the army leader and attaches it.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } =
+        {
+            new ExpectedArgs("army_id", "Army name or id; quote names with spaces."),
+            new ExpectedArgs("mobile_party_id", "Mobile party name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveArmy(args[0], out var army, out var error) ||
+                !resolver.TryResolveMobileParty(args[1], out var party, out error))
+                return Failed(error);
+
+            var leader = army.LeaderParty;
+            if (leader?.MapFaction is not Kingdom kingdom || leader.MapEvent != null)
+                return Failed("Choose an army that belongs to a kingdom and is outside battle.");
+            if (!party.IsIdleAlliedLord(kingdom))
+                return Failed("Choose an idle lord party in the army's kingdom.");
+
+            party.Position = leader.Position;
+            party.Army = army;
+            army.AddPartyToMergedParties(party);
+            return party.AttachedTo == leader
+                ? Succeeded($"Attached to {resolver.DisplayId(army)}")
+                : Failed("Party did not attach.");
+        }
+    }
+#endif
 
     // coop.debug.army.mobile_party_remove Army_Created_1 lord_1_3_party_1
     /// <summary>

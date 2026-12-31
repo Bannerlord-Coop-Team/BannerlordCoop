@@ -5,6 +5,15 @@ using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Utils.Commands;
+#if DEBUG
+using GameInterface.Services.Heroes.Extensions;
+using Helpers;
+using SandBox;
+using SandBox.BoardGames.MissionLogics;
+using SandBox.CampaignBehaviors;
+using SandBox.Conversation.MissionLogics;
+using TaleWorlds.Library;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,6 +37,89 @@ public class LocationDebugCommand
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
+
+#if DEBUG
+    /// <summary>Moves the player into talking range of a non-hero and uses the normal mission interaction.</summary>
+    public sealed class TalkToAgentCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.location";
+        public string Name => "talk";
+        public string Description => "Talk to the nearest active non-hero with this character id, optionally in a specific alley.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } =
+        {
+            new ExpectedArgs("character_id", "Character id from location.list_characters, e.g. gangster_1."),
+            new ExpectedArgs("alley_index", "Optional zero-based index from alley.list.", isRequired: false),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var logic = mission?.GetMissionBehavior<MissionConversationLogic>();
+            var player = mission?.MainAgent;
+            if (logic?.ConversationManager == null || player?.IsActive() != true || CampaignMission.Current?.Location == null)
+                return Failed("Enter a location with an active player.");
+            if (logic.ConversationManager.IsConversationInProgress) return Failed("A conversation is already active.");
+            if (!mission.IsAgentInteractionAllowed()) return Failed("Agent interaction is blocked.");
+
+            Alley alley = null;
+            if (args.Count > 1)
+            {
+                var alleys = Settlement.CurrentSettlement?.Alleys;
+                if (alleys == null || !int.TryParse(args[1], out var index) || index < 0 || index >= alleys.Count)
+                    return Failed("Choose an alley index from coop.debug.alley.list.");
+                alley = alleys[index];
+            }
+
+            var target = mission.Agents
+                .Where(agent => agent.IsHuman && agent.IsActive() && agent.Character is CharacterObject character &&
+                    !character.IsHero && character.StringId == args[0] &&
+                    (alley == null || agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley == alley))
+                .OrderBy(agent => agent.GetDistanceTo(player))
+                .FirstOrDefault();
+            if (target == null) return Failed($"No active non-hero matches {args[0]}.");
+
+            // OnAgentInteraction checks distance and facing before starting the conversation.
+            var facing = target.GetMovementDirection().ToVec3();
+            (player.MountAgent ?? player).TeleportToPosition(target.Position + (facing * 1.5f));
+            player.LookDirection = facing * -1f;
+            logic.OnAgentInteraction(player, target, -1);
+            var picked = $"character={target.Character.StringId} index={target.Index}";
+            return logic.ConversationManager.IsConversationInProgress
+                ? Succeeded($"Talking to {picked}")
+                : Failed($"Could not talk to {picked}");
+        }
+    }
+
+    /// <summary>Runs the lord win callback and reports which reward the game rolled.</summary>
+    public sealed class BoardGameLordWinCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public BoardGameLordWinCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+
+        public string Prefix => "coop.debug.location";
+        public string Name => "board_game_lord_win";
+        public string Description => "Finishes a Hard lord game as a win in a location with board game logic.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = { new ExpectedArgs("lord", "Opposing lord name or id.") };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var boardGame = Mission.Current?.GetMissionBehavior<MissionBoardGameLogic>();
+            if (boardGame == null || boardGame.IsGameInProgress)
+                return Failed("Enter a location with idle board game logic.");
+            if (!resolver.TryResolveHero(args[0], out var lord, out var error)) return Failed(error);
+            if (!lord.IsLord || !lord.IsAlive || lord.IsPlayerHero()) return Failed("Choose a living AI lord.");
+            var behavior = Campaign.Current.GetCampaignBehavior<BoardGameCampaignBehavior>();
+            if (behavior == null || behavior._betAmount != 0) return Failed("Need the board game behavior with no wager.");
+
+            behavior.SetDifficulty(BoardGameHelper.AIDifficulty.Hard);
+            behavior.OnPlayerBoardGameOver(lord, BoardGameHelper.BoardGameState.Win);
+            return Succeeded($"renown={behavior._renownGained} relation={behavior._relationGained} influence={behavior._influenceGained}");
+        }
+    }
+#endif
 
     public sealed class EnterLocationCoopCommand : ICoopCommand
     {

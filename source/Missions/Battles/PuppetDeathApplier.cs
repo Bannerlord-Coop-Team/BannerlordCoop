@@ -31,6 +31,9 @@ public interface IPuppetDeathApplier : IDisposable
     /// </summary>
     /// <returns>True when the agent's death was pending and is now completed, or was already applied, so its spawn record must be dropped.</returns>
     bool TryConsumeUnregisteredDeath(Guid agentId);
+
+    /// <summary>[Game thread] Whether a death has arrived, even if its spawn is still buffered.</summary>
+    bool HasDeath(Guid agentId);
 }
 
 /// <inheritdoc cref="IPuppetDeathApplier"/>
@@ -111,6 +114,8 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 pendingDeaths.Remove(death.AgentId);
         }
     }
+
+    public bool HasDeath(Guid agentId) => pendingDeaths.ContainsKey(agentId) || completedDeaths.Contains(agentId);
 
     public bool TryConsumeUnregisteredDeath(Guid agentId)
     {
@@ -293,7 +298,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private void CompleteDeath(Guid agentId)
     {
-        casualties.Forget(agentId);
+        casualties.RecordRemoval(agentId);
         completedDeaths.Add(agentId);
     }
 

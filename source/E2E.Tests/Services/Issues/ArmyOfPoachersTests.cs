@@ -247,6 +247,7 @@ public class ArmyOfPoachersTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
+        scenario.ExpireQuest(Owner);
         Owner.Call(() => quest.CompleteQuestWithTimeOut());
 
         AssertOutcome(false, -5f, -30f);
@@ -271,6 +272,7 @@ public class ArmyOfPoachersTests : IDisposable
             MakePrisoner(owner, Get<MobileParty>(Server, captorId).Party);
         });
 
+        scenario.ExpireQuest(Owner);
         WithRecordedReleases(() =>
         {
             Owner.Call(() => QuestOf(Owner).CompleteQuestWithTimeOut());

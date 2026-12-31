@@ -244,9 +244,11 @@ public class GameInterfaceModule : Module
         builder.RegisterType<PlayerCreationRollback>().As<IPlayerCreationRollback>().InstancePerDependency();
         builder.RegisterType<ServerPlayerUnstuck>().As<IServerPlayerUnstuck>().InstancePerDependency();
         builder.RegisterType<PartyNavigationRepair>().As<IPartyNavigationRepair>().InstancePerDependency();
+        builder.RegisterType<PredictedPathReconciler>().As<IPredictedPathReconciler>().InstancePerDependency();
         builder.RegisterType<MobilePartyBehaviorSnapshot>().As<IMobilePartyBehaviorSnapshot>().InstancePerDependency();
         builder.RegisterType<PartyBehaviorWireMapper>().As<IPartyBehaviorWireMapper>().InstancePerDependency();
         builder.RegisterType<PartyPositionAuthority>().As<IPartyPositionAuthority>().InstancePerDependency();
+        builder.RegisterType<PartyMovementTracer>().As<IPartyMovementTracer>().SingleInstance();
         builder.RegisterType<AlleyGarrisonData>().As<IAlleyGarrisonData>().InstancePerDependency();
         builder.RegisterType<AlleyFightOwnerTracker>().As<IAlleyFightOwnerTracker>().SingleInstance();
         builder.RegisterModule<IssuesModule>();
@@ -362,7 +364,9 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SettlementDecisionResultPresentation>().AsSelf().As<ISettlementDecisionResultPresentation>().SingleInstance();
         builder.RegisterType<KingdomDecisionVoteManager>().AsSelf().As<IKingdomDecisionVoteManager>().SingleInstance();
         builder.RegisterType<KingdomMembershipState>().AsSelf().As<IKingdomMembershipState>().SingleInstance();
-        builder.RegisterType<OfflineWarProtection>().As<IOfflineWarProtection>().InstancePerDependency();
+        builder.RegisterType<OfflineFactionProtection>().As<IOfflineFactionProtection>().InstancePerDependency();
+        // Scoped so the election's redirect and the AddDecision gate share one scope.
+        builder.RegisterType<RedirectedOfferProposerScope>().As<IRedirectedOfferProposerScope>().InstancePerLifetimeScope();
         // Single instance so the hot AI targeting patch resolves it from the container's cache.
         builder.RegisterType<OfflineSiegeAndRaidProtection>().As<IOfflineSiegeAndRaidProtection>().SingleInstance();
         builder.RegisterType<ClientClanStrengthRefresher>().As<IClientClanStrengthRefresher>().InstancePerDependency();

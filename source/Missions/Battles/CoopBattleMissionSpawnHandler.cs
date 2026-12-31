@@ -52,8 +52,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private float _heldSeconds;
     private bool _invalidBattleAbortRequested;
 
-    // Gated on by CoopBattleDeploymentMissionController: a game-thread latch, not the suppliers' network-thread
-    // IsPopulated (which could read true mid-frame before Init has actually sized).
+    // Both suppliers can be populated before joint Init runs. Deployment waits for Init to finish.
     public bool IsSized => _sized;
 
     public CoopBattleMissionSpawnHandler(CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier,
@@ -257,6 +256,10 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     // InitWithSinglePhase appends, and the sally-out controller may also have initialized phases before reserves land.
     internal void RunJointInit(BattleSizing captured)
     {
+        var contexts = _missionAgentSpawnLogic._battleSideSpawnContexts;
+        _defenderSupplier.NativeReservations = new NativeTroopReservations(contexts[(int)BattleSideEnum.Defender]);
+        _attackerSupplier.NativeReservations = new NativeTroopReservations(contexts[(int)BattleSideEnum.Attacker]);
+
         var sizing = captured.Sizing;
         var defender = captured.DefenderSnapshot;
         var attacker = captured.AttackerSnapshot;
@@ -381,14 +384,28 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return initialTarget + remaining;
     }
 
+    // CheckDeployment skips plan creation when the returning side has no initial wave.
+    internal void PrepareReturningReserve(BattleSideEnum side)
+    {
+        var team = BattleTeams.Resolve(side);
+        if (_missionAgentSpawnLogic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
+            _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+    }
+
+    internal void ReconcileReturningReserve(BattleSideEnum side)
+    {
+        var supplier = side == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
+        // Claimed origins now belong to recovery. Leave only unclaimed troops for native waves.
+        _missionAgentSpawnLogic.GetActivePhaseForSide(side).RemainingSpawnNumber = supplier.NumTroopsNotSupplied;
+    }
+
     internal static void ReconcilePhaseLifetimeQuota(MissionSpawnPhase phase, int refreshedOwnedTarget,
         int supplied, int reserved)
     {
         if (phase == null) return;
 
-        int nativeSpawned = Math.Max(0, phase.TotalSpawnNumber - phase.RemainingSpawnNumber);
-        int consumedSupply = Math.Max(0, supplied - reserved);
-        int committed = Math.Max(nativeSpawned, consumedSupply);
+        // The native total includes troops from parties that have since left this owner's reserve.
+        int committed = Math.Max(0, supplied - reserved);
         int remaining = Math.Max(0, refreshedOwnedTarget - committed);
         phase.RemainingSpawnNumber = remaining;
         phase.TotalSpawnNumber = committed + remaining;

@@ -373,6 +373,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="플레이어 제어 등록 중..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="서버가 연결을 거부했습니다." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="서버 비밀번호가 올바르지 않습니다." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="서버가 가득 찼습니다. 나중에 다시 시도하십시오." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="서버에 다시 연결하는 중..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="호스트 저장 데이터를 받았습니다." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="캐릭터를 호스트로 보내는 중..." /> <!-- Sending your character to the host... -->

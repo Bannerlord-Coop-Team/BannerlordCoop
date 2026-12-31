@@ -197,10 +197,8 @@ public sealed class MissionEngineFixture : IDisposable
         harmony.Patch(
             AccessTools.Method(typeof(Agent), nameof(Agent.MakeDead), new[] { typeof(bool), typeof(ActionIndexCache), typeof(int) }),
             prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_MakeDead))));
-        // Callers pass ActionIndexCache.act_none, whose TYPE INITIALIZER creates dozens of named actions, each
-        // resolving its index through MBAnimation.GetActionCodeWithName — a native engine call that throws
-        // headless and would poison the type for the whole process (a failed cctor is cached). Answer
-        // "unresolved" (-1) instead so the cctor completes.
+        // Tests look up named actions, and the native lookup throws headless. AgentStaticConstructorInitializer
+        // already ran the static constructors that need it.
         Prefix(typeof(MBAnimation), nameof(MBAnimation.GetActionCodeWithName), nameof(MBAnimation_GetActionCodeWithName));
         Prefix(typeof(AgentActionData), "GetActionNameWithCode", nameof(AgentActionData_GetActionNameWithCode));
         Prefix(typeof(AgentActionData), "GetCurrentActionSpeed", nameof(AgentActionData_GetCurrentActionSpeed));
@@ -1127,7 +1125,7 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
+    internal static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
     {
         const string prefix = "mock_action_";
         int gestureIndex = Array.IndexOf(MockOrderGestureNames, __0);

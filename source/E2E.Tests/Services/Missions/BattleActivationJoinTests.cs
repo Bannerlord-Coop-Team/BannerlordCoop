@@ -160,6 +160,8 @@ public class BattleActivationJoinTests : MissionTestEnvironment
 
         int spawnIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkSpawnBattleAgents);
+        int joinInfoIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
+            message => message is NetworkMissionJoinInfo);
         int deploymentIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkBattleDeploymentFinished);
         int activationIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
@@ -169,6 +171,7 @@ public class BattleActivationJoinTests : MissionTestEnvironment
             hostBattleNetwork.NetworkSentMessages.Messages[spawnIndex]);
         Assert.Equal(SpawnBatchPurpose.CatchUp, catchUp.Purpose);
         Assert.InRange(deploymentIndex, 0, int.MaxValue);
+        Assert.True(spawnIndex < joinInfoIndex);
         Assert.True(spawnIndex < activationIndex);
         Assert.True(deploymentIndex < activationIndex);
 

@@ -373,6 +373,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Регистрация управления игрока..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Сервер отклонил подключение." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Неверный пароль сервера." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="Сервер заполнен. Попробуйте снова позже." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Повторное подключение к серверу..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Данные сохранения хоста получены." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Отправка вашего персонажа хосту..." /> <!-- Sending your character to the host... -->

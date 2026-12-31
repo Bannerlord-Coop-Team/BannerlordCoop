@@ -1,9 +1,9 @@
 # Porting co-op to Bannerlord v1.5.x
 
-This page records what changed between Bannerlord v1.4.8 and v1.5.7 and how co-op adapted on the
+This page records what changed between Bannerlord v1.4.8 and v1.5.8 and how co-op adapted on the
 `bannerlord-1.5.x` branch. The branch was ported to v1.5.3, then v1.5.4, built unchanged on v1.5.5,
-was ported to v1.5.6, and then built against v1.5.7. `development` builds against the game version
-in the [CI image tag](../../.github/workflows/pull_request.yml). Use this page to review the port
+was ported to v1.5.6, then v1.5.7. `development` was then ported to v1.5.8, and builds against the
+game version in the [CI image tag](../../.github/workflows/pull_request.yml). Use this page to review the port
 and as a checklist when porting other code that runs against the game, such as the dedicated
 server. The
 epic #3836 tracks the v1.5 work that remains. Each port commit body lists its changes.
@@ -126,8 +126,8 @@ epic #3836 tracks the v1.5 work that remains. Each port commit body lists its ch
 These change synced state, so they run on the server only (`HeroDailyXpCampaignBehaviorPatches`,
 `EmptyClanPartiesCampaignBehaviorPatches` and `PartyConfigurationCampaignBehaviorPatches`):
 `HeroDailyXpCampaignBehavior` (player heroes get no daily xp, as vanilla gives none to the player),
-`EmptyClanPartiesCampaignBehavior` (clients report no empty clan parties, since that list belongs to
-the server's player clan) and `PartyConfigurationCampaignBehavior` (its resets reach clients through
+`EmptyClanPartiesCampaignBehavior` (clients hold the server's whole list and show only their own clan's
+entries) and `PartyConfigurationCampaignBehavior` (its resets reach clients through
 `PartyConfigurationCampaignBehaviorPatches.cs`, above). `BattleWreckageCampaignBehavior` is off on
 every role (below).
 
@@ -202,6 +202,23 @@ every role (below).
   opens the village center with the scene level `land_raid`, which `PoachersBattleMissionInitializer`
   now passes too.
 
+## Changes in v1.5.8
+
+- `EmptyClanPartiesCampaignBehavior` disbands a companion's empty party when they join the main party
+  (`OnHeroJoinedParty`), and once for older saves (`OnGameLoadFinished`). The server has no main party,
+  so co-op does both for each player's party: the join through a patch, the saved ones from
+  `LoadedSaveRepairer` on every load.
+- The companion rescue dialog joins through `AddHeroToPartyAction`, which raises that event, and
+  `CompanionRolesHandler` does the same.
+- `NavalDLCClanFinanceModel.AddPartyExpense` is gone. The Coastal Guard edict now raises garrison wages
+  in `NavalDLCPartyWageModel`, so co-op's `NavalDLCClanFinanceModelPatches` was removed.
+- `RepairShipAction` also restores the sails. `Ship.SailHitPoints` is AutoSynced, so clients follow.
+- `MapEventSide.HandleMapEventEndForPartyInternal` skips the main hero, whose battle death
+  `AgingCampaignBehavior.OnMapEventEnded` already applies. That listener doesn't cover co-op players, so
+  the server still kills them in `HandleMapEventEndForPartyInternal`, which needs no change.
+- `Agent` has a static constructor that reads `ActionIndexCache`, which calls the engine. Unit tests
+  stub it when `Coop.Tests` loads (`TestActionIndexInitializer`).
+
 ## Loading a v1.4.8 save (#4615)
 
 Vanilla v1.5.7 migrates a save written before v1.5.0 while it loads. The server loads the save; a
@@ -239,10 +256,8 @@ are registered later, at `CampaignReady` (`MapScreen.OnInitialize`), through
 
 ## Known gaps
 
-- Empty clan parties are keyed on the local main hero. They run on the server only and are not
-  multiplayer-aware yet.
-- War Sails v1.3.7 builds and loads on v1.5.7 (#4602), but sea play hasn't been checked live on v1.5.7
-  yet. Ferries (#4604), hits on another player's ropes (#4607) and naval incidents (#4608) stay off.
+- In War Sails, ferries (#4604), hits on another player's ropes (#4607) and naval incidents (#4608) stay
+  off.
 - v1.5 leaves a `BattleWreckage` after a field battle with a winner and at least 15 casualties: a battle
   site on land, a wreckage at sea. `BattleWreckageCampaignBehavior` is disabled on the server and on
   clients (`BattleWreckageCampaignBehaviorPatches`). Co-op's `MBObjectBasePatches.StringIdPrefix` drops
@@ -339,7 +354,7 @@ are registered later, at `CampaignReady` (`MapScreen.OnInitialize`), through
 - `CoopTroopSupplier.OnTroopScoreHit` is an empty method nothing calls, still with the v1.5.6
   parameters.
 - Not done yet: a live session with a listen-server host and two clients. CI builds and tests on the
-  `bannerlordcoop:v1.5.7` image, which every workflow on this branch pins.
+  `bannerlordcoop:v1.5.8` image, which every workflow on this branch pins.
 
 ## Porting the dedicated server
 
@@ -381,7 +396,9 @@ binds except `MobilePartyAIRobustnessPatches`, commented out on `development` to
 every patched game method between the old and new decompiles (TAOM's `tools/engine_body_diff.py`) and
 port the changes into any patch that replaces the original; then run the tests and a live session
 with the server and two clients. A version bump moves `source/Coop/Coop.csproj` `GameVersion`,
-`README.md` and `TestApplicationVersionPatch.FallbackVersion`. On Windows, run E2E in 16 shards
+`README.md`, `TestApplicationVersionPatch.FallbackVersion`, the CI image tag in
+`.github/workflows/*.yml` and `.github/scripts/run-e2e-local-docker.sh`, and the version tag in
+`Workshop/WorkshopCreate.xml` and `Workshop/WorkshopUpdate.xml`. On Windows, run E2E in 16 shards
 (`sh ../.github/scripts/run-e2e-shard.sh <n> 16` from `source`); with 8, a shard's test filter can
 exceed the command-line length limit.
 

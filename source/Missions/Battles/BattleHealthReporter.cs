@@ -165,15 +165,15 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
     {
         if (healthReported || !session.HasInstance) return;
         healthReported = true;
-        var suppliedByParty = new Dictionary<string, int>();
+        var committedByParty = new Dictionary<string, int>();
         var currentSuppliers = suppliers(session.InstanceId);
         foreach (var supplier in currentSuppliers)
         {
-            foreach (var (partyId, supplied) in supplier.GetSuppliedByParty())
+            foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
-                // Even parties with no survivors must report their supplied count.
+                // Even parties with no survivors must report their committed count.
                 HealthFor(healthByParty, partyId);
-                suppliedByParty[partyId] = supplied;
+                committedByParty[partyId] = committed;
             }
         }
 
@@ -182,7 +182,7 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
 
         foreach (var party in healthByParty)
             relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, party.Key, party.Value,
-                suppliedByParty.TryGetValue(party.Key, out var supplied) ? supplied : 0,
+                committedByParty.TryGetValue(party.Key, out var committed) ? committed : 0,
                 routedByParty.TryGetValue(party.Key, out var routed) ? routed : null));
     }
 

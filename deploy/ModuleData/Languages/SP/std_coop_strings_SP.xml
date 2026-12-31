@@ -373,6 +373,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Registrando el control del jugador..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="El servidor rechazó la conexión." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="La contraseña del servidor es incorrecta." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="El servidor está lleno. Vuelve a intentarlo más tarde." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Reintentando la conexión al servidor..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Se recibieron los datos guardados del anfitrión." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Enviando tu personaje al anfitrión..." /> <!-- Sending your character to the host... -->

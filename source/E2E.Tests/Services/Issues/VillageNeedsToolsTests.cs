@@ -534,6 +534,7 @@ public class VillageNeedsToolsTests : IDisposable
         });
         Accept();
 
+        QuestScenario.ExpireQuest(Server, ClientA, notableId);
         ClientA.Call(() =>
         {
             QuestOfHere(ClientA).CompleteQuestWithTimeOut();

@@ -156,7 +156,12 @@ internal class BattleMissionStartHandler : IHandler
             try
             {
                 if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: the battle is no longer registered",
+                        payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
+                }
 
                 operation = "validate requesting participant";
                 if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))
@@ -262,6 +267,14 @@ internal class BattleMissionStartHandler : IHandler
                 // vanilla EncounterAttackConsequence that neither the client nor the server runs.
                 operation = "apply attack hostile-action consequences";
                 ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
+                if (mapEvent.IsFinalized)
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: declaring war ended the battle",
+                        payload.What.MapEventId);
+                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
 
                 // Wounded players were never seated in the keep, and they stay in the siege to see its result.
                 if (isNewMissionClaim && !isLordsHall)

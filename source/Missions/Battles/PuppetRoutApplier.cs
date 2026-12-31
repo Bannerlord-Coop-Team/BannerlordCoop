@@ -198,7 +198,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         // PuppetDeathApplier.
         pendingRetreats.Remove(agentId);
         registry.RemoveAgent(agentId);
-        casualties.Forget(agentId);
+        casualties.RecordRemoval(agentId);
         return true;
     }
 }

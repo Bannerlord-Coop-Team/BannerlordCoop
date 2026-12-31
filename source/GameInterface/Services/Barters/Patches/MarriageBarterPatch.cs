@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Network;
 using GameInterface.Localization;
 using GameInterface.Policies;
@@ -29,6 +29,11 @@ internal static class MarriageBarterPatch
     private static string pendingProposingHeroId;
     private static MarriageConversationContext pendingContext;
     private static string pendingContextId;
+
+#if DEBUG
+    internal static BarterData AuthorizedBarter => authorizedBarter;
+    internal static bool RequestPending => requestPending;
+#endif
 
     [HarmonyPatch(nameof(BarterManager.BeginPlayerBarter))]
     [HarmonyPostfix]

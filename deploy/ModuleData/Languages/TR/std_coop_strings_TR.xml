@@ -373,6 +373,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Oyuncu kontrolü kaydediliyor..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Sunucu bağlantıyı reddetti." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Sunucu parolası yanlış." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="Sunucu dolu. Daha sonra tekrar dene." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Sunucuya yeniden bağlanılmaya çalışılıyor..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Sunucu kayıt verileri alındı." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Karakterin sunucuya gönderiliyor..." /> <!-- Sending your character to the host... -->

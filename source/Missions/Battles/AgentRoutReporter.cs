@@ -103,7 +103,7 @@ public class AgentRoutReporter : IAgentRoutReporter
             network.SendAll(new NetworkBattleAgentRouted(info.AgentId));
 
             healthReporter.RecordOwnedRout(payload.What.Agent);
-            casualties.Forget(info.AgentId);
+            casualties.RecordRemoval(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });
     }
