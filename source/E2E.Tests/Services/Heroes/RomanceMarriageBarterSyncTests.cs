@@ -1225,6 +1225,8 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var interrupted = false;
 
+        // The test bootstrap writes the state field directly, bypassing the fugitive state broadcast.
+        using var nativeState = new NativeHeroStateScope();
         Server.Call(() =>
         {
             var disband = new DisbandPartyCampaignBehavior();
@@ -1268,7 +1270,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             Assert.True(interrupted);
             Assert.True(disband.IsPartyWaitingForDisband(party));
         });
-        TestEnvironment.FlushCoalescer();
+        TestEnvironment.PumpAndFlush();
 
         foreach (var instance in Clients.Prepend(Server))
         {
@@ -1281,7 +1283,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 Assert.Same(spouse, hero.Spouse);
                 Assert.Same(hero.Clan, spouse.Clan);
                 Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(hero, spouse));
-                Assert.True(spouse.IsFugitive);
+                Assert.Equal(Hero.CharacterStates.Fugitive, spouse.HeroState);
                 Assert.Null(spouse.PartyBelongedTo);
                 Assert.False(party.MemberRoster.Contains(spouse.CharacterObject));
                 Assert.Null(party.LeaderHero);
