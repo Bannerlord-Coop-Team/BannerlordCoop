@@ -39,6 +39,8 @@ public interface IBattleAuthorityMigrator : IDisposable
     bool ApplyPlayerHandoff(NetworkRetainedPlayerHero handoff);
     bool IsPlayerHandoffIdentityValid(NetworkRetainedPlayerHero handoff);
     bool ApplyGrantedPlayerHandoff(NetworkRetainedPlayerHero handoff);
+
+    /// <summary>Attach the returning hero and leave control to deployment if it is still in progress.</summary>
     void PromoteReturnedPlayer(Agent agent);
 }
 
@@ -243,6 +245,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
             confirmedPlayerHandoffs.Add(data.AgentId);
         if (session.IsOwn(handoff.ReturningControllerId))
         {
+            coopMissionComponent.AgentMovementHandler.Interpolator.Release(info.Agent);
             PromoteReturnedPlayer(info.Agent);
             if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount))
                 coopMissionComponent.AgentMovementHandler.Interpolator.Release(mount.Agent);
@@ -269,38 +272,52 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         var mission = Mission.Current;
         if (agent == null || !agent.IsActive() || agent.Mission != mission
             || agent.Character != Hero.MainHero?.CharacterObject) return;
-        coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
         if (mission.InitialPlayerAgent == null)
             mission._initialPlayerAgent = agent;
+
         if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
         {
             agent.Controller = AgentControllerType.None;
             agent.SetIsAIPaused(true);
+            mission.MainAgent = agent;
+            return;
         }
-        else
-        {
-            if (deployment.IsCommitted && mission.GetMissionBehavior<CoopBattleMissionSpawnHandler>() != null)
-            {
-                // Assigning Player replaces MainAgent without releasing the soldier taken over while spectating.
-                var soldier = mission.MainAgent;
-                if (soldier != null && soldier != agent && soldier.IsActive() && soldier.Controller == AgentControllerType.Player)
-                {
-                    soldier.Controller = AgentControllerType.AI;
-                    AgentAiWaker.Wake(soldier);
-                }
 
-                // Team setup ran without the hero. A general commands all regular formations, a sergeant only their own.
-                var team = mission.PlayerTeam;
-                team.PlayerOrderController.Owner = agent;
-                foreach (var formation in team.FormationsIncludingEmpty)
-                    if (team.IsPlayerGeneral || (team.IsPlayerSergeant && formation.FormationIndex == agent.Formation?.FormationIndex))
-                        formation.PlayerOwner = agent;
-            }
-            agent.Controller = AgentControllerType.Player;
-            agent.SetIsAIPaused(false);
+        if (deployment.IsCommitted && mission.GetMissionBehavior<CoopBattleMissionSpawnHandler>() != null)
+        {
+            ReleaseSpectatedSoldier(mission, agent);
+            RestoreFormationOrders(mission.PlayerTeam, agent);
         }
+
+        agent.Controller = AgentControllerType.Player;
+        agent.SetIsAIPaused(false);
         mission.MainAgent = agent;
     }
+
+    // Assigning Player replaces MainAgent without releasing the soldier taken over while spectating.
+    private static void ReleaseSpectatedSoldier(Mission mission, Agent hero)
+    {
+        var soldier = mission.MainAgent;
+        if (soldier == null || soldier == hero || !soldier.IsActive() || soldier.Controller != AgentControllerType.Player)
+            return;
+
+        soldier.Controller = AgentControllerType.AI;
+        AgentAiWaker.Wake(soldier);
+    }
+
+    private static void RestoreFormationOrders(Team team, Agent hero)
+    {
+        team.PlayerOrderController.Owner = hero;
+        var heroFormation = hero.Formation?.FormationIndex;
+        foreach (var formation in team.FormationsIncludingEmpty)
+        {
+            if (CommandsFormation(team.IsPlayerGeneral, team.IsPlayerSergeant, heroFormation, formation.FormationIndex))
+                formation.PlayerOwner = hero;
+        }
+    }
+
+    internal static bool CommandsFormation(bool isGeneral, bool isSergeant, FormationClass? heroFormation,
+        FormationClass formation) => isGeneral || (isSergeant && heroFormation == formation);
 
     private void CancelProvisionalPlayerHandoff(string controllerId)
     {
