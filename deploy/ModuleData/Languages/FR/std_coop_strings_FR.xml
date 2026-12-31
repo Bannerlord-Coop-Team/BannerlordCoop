@@ -682,6 +682,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Démarrage du serveur coop ; vous le rejoindrez automatiquement dès qu'il sera prêt" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Impossible d'établir la connexion Steam avec l'hôte, et l'hôte n'a partagé aucune adresse publique de secours" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="Le siège a changé avant que votre infiltration n'aboutisse. {LOST} soldats ont déjà été perdus pour y parvenir." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="La situation du siège a changé. Choisissez à nouveau comment aider les défenseurs." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Rapprochez-vous du camp des assiégeants et réessayez." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="L'assaut du donjon n'a pas commencé. Appuyez sur Attaquer pour réessayer." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="L'assaut du donjon commence." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="La bataille du donjon a commencé. Vous en verrez le résultat." /> <!-- The keep battle has started. You will see the result. -->
@@ -694,7 +696,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Les murs sont pris. Les défenseurs se sont repliés dans le donjon. Il n'y a plus de place pour vous dans le donjon, vous en verrez le résultat." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
     <string id="str_coop_siege_no_longer_besieging" text="Votre groupe n’assiège plus la colonie." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Seul le chef du siège peut commander l'assaut." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="Indisponible tant qu'un joueur participe à ce siège." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="Attendez la fin de la bataille de siège en cours." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="Nommer le chef de clan" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Votre lignée n'a aucun héritier éligible. {HERO} conservera son personnage et prendra la tête de votre clan. Votre aventure prendra fin, et vous créerez un nouveau personnage en revenant." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Nommer un nouveau chef de clan" /> <!-- Appoint a New Clan Leader -->

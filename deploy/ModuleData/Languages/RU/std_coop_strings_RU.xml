@@ -682,6 +682,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Запуск кооперативного сервера; вы подключитесь к нему автоматически, как только он заработает" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Не удалось установить соединение с хостом через Steam, а хост не указал публичный адрес для резервного подключения" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="Осада изменилась до того, как ваш прорыв состоялся. По пути уже потеряно воинов: {LOST}." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="Обстановка изменилась. Заново выберите, как помочь защитникам." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Подойдите ближе к осадному лагерю и попробуйте снова." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="Штурм цитадели не начался. Нажмите «Атака», чтобы попробовать снова." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="Начинается штурм цитадели." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="Бой в цитадели начался. Вы увидите его результат." /> <!-- The keep battle has started. You will see the result. -->
@@ -694,7 +696,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Стены взяты. Защитники отступили в цитадель. В цитадели не осталось места для вас — вы увидите результат." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
     <string id="str_coop_siege_no_longer_besieging" text="Ваш отряд больше не осаждает это поселение." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Только руководитель осады может командовать штурмом." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="Недоступно, пока в этой осаде участвует игрок." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="Дождитесь окончания текущего осадного боя." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="Назначить главу клана" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="В вашем роду нет подходящего наследника. {HERO} сохранит своего персонажа и возглавит ваш клан. Ваш путь завершится, и при повторном подключении вы создадите нового персонажа." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Назначить нового главу клана" /> <!-- Appoint a New Clan Leader -->

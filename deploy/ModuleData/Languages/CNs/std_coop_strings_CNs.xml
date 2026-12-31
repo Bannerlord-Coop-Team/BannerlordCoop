@@ -682,6 +682,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="正在启动合作服务器；服务器启动后你将自动加入" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="无法建立与主机的 Steam 连接，且主机未共享可作为备用的公网地址" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="在你的潜入完成之前，围城局势已发生变化。你在途中已损失了{LOST}名士兵。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="围城局势已变。请重新选择如何帮助守军。" /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="请靠近围城营地后重试。" /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="主楼攻势未能开始。请按“攻入敌阵”重试。" /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="主楼攻势即将开始。" /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="主楼战斗已经开始。你将看到战斗结果。" /> <!-- The keep battle has started. You will see the result. -->
@@ -694,7 +696,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="城墙已被攻占，守军退守主楼。主楼中已没有你的位置，你将看到战斗结果。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
     <string id="str_coop_siege_no_longer_besieging" text="你的部队已不再围攻该定居点。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="只有围城指挥官才能下令发起攻城。" /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="有玩家参与此次围城时不可用。" /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="请等待当前攻城战结束。" /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="任命家族领袖" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="你的血脉中没有符合条件的继承人。{HERO}将保留其角色并接管你的家族。你的旅程将就此结束，重新加入时你将创建一个新角色。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="任命新的家族领袖" /> <!-- Appoint a New Clan Leader -->

@@ -682,6 +682,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Co-op sunucusu başlatılıyor; hazır olduğunda otomatik olarak katılacaksın" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Sunucuyla Steam bağlantısı kurulamadı ve sunucu yedek olarak kullanılabilecek genel bir adres paylaşmadı" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="İçeri sızma girişimin gerçekleşmeden kuşatma değişti. Oraya varırken zaten {LOST} asker kaybedildi." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="Kuşatmanın durumu değişti. Savunmacılara nasıl yardım edeceğini tekrar seç." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Kuşatma kampına yaklaş ve tekrar dene." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="İç kale saldırısı başlamadı. Tekrar denemek için Saldır'a bas." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="İç kale saldırısı başlıyor." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="İç kale savaşı başladı. Sonucu göreceksin." /> <!-- The keep battle has started. You will see the result. -->
@@ -694,7 +696,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Surlar ele geçirildi. Savunmacılar iç kaleye çekildi. İç kalede sana yer kalmadı, sonucu göreceksin." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
     <string id="str_coop_siege_no_longer_besieging" text="Birliğin artık yerleşim yerini kuşatmıyor." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Saldırıyı yalnızca kuşatma lideri yönetebilir." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="Bu kuşatmada bir oyuncu yer alırken kullanılamaz." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="Devam eden kuşatma savaşının bitmesini bekle." /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="Klan Lideri Ata" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Soyunun uygun bir varisi yok. {HERO} kendi karakterini koruyarak klanının liderliğini üstlenecek. Yolculuğun sona erecek ve yeniden katıldığında yeni bir karakter oluşturacaksın." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Yeni Bir Klan Lideri Ata" /> <!-- Appoint a New Clan Leader -->

@@ -6,6 +6,7 @@ using Common.Network.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -111,6 +112,15 @@ internal class ServerSiegeBreakInHandler : IHandler
 
             Logger.Warning("Rejecting break in request {RequestId} for party {PartyId} and settlement {SettlementId}: {Reason}",
                 request.RequestId, request.PartyId, request.SettlementId, reason);
+            return rejected;
+        }
+
+        // Do not charge a stale acceptance when the camp has already gone into battle.
+        // Breaking through a port blockade shares this consequence but is independent of the land battle.
+        if (!party.IsCurrentlyAtSea && siege.BesiegerCamp?.LeaderParty?.MapEvent is { } battle && battle.ContainsPlayerParty())
+        {
+            Logger.Warning("Rejecting break in request {RequestId} for party {PartyId} at {SettlementId} because the camp is in battle",
+                request.RequestId, request.PartyId, request.SettlementId);
             return rejected;
         }
 
