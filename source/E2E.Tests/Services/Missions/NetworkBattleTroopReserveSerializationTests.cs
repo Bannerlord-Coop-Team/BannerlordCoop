@@ -52,8 +52,10 @@ public class NetworkBattleTroopReserveSerializationTests
         Assert.Empty(emptyReserve.Parties);
 
         var flush = RoundTrip(new NetworkBattleSupplyProgress(
-            "rt_battle", new[] { new SupplyProgressEntry("party", 2) }, isFlush: true));
+            "rt_battle", new[] { new SupplyProgressEntry("party", 2) }, isFlush: true,
+            allocationRevision: reserve.AllocationRevision));
         Assert.True(flush.IsFlush);
+        Assert.Equal(reserve.AllocationRevision, flush.AllocationRevision);
         Assert.Equal(2, flush.Entries.Single().SuppliedCount);
 
         var legacyReport = RoundTrip(new NetworkBattleSupplyProgress(

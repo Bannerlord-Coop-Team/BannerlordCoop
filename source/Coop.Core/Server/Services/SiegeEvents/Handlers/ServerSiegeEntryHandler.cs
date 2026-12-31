@@ -265,41 +265,46 @@ internal class ServerSiegeEntryHandler : IHandler
     private void HandleAssault(MessagePayload<NetworkRequestSiegeAssault> payload)
     {
         var obj = payload.What;
+        var peer = payload.Who as NetPeer;
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out _)) return;
+            if (!playerManager.IsSenderControllingParty(peer, obj.PartyId)) return;
+            if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
 
             var camp = settlement.SiegeEvent?.BesiegerCamp;
-            if (camp == null)
+            if (camp == null || !ReferenceEquals(party.BesiegerCamp, camp))
             {
-                Logger.Error("Party {PartyId} tried to assault {SettlementId} which is not under siege", obj.PartyId, obj.SettlementId);
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not in its besieger camp", obj.PartyId, obj.SettlementId);
+                network.Send(peer, new NetworkSiegeAssaultDenied(SiegeAssaultDeniedReason.NotInCamp));
                 return;
             }
 
-            // Create the assault authoritatively with patches LIVE so the map event registers + replicates and
-            // SiegeAssaultPromptPatches fires SiegeAssaultStarted (broadcasting the attacker/defender prompts). The
-            // camp leader is the authoritative attacker, matching vanilla lead_assault_on_consequence.
-            if (settlement.Party.MapEvent == null)
+            if (settlement.Party.MapEvent != null)
             {
-                // SiegeEntryFlowPatches only reroutes the assault menu consequence, so the vanilla
-                // preparation-complete on_condition is bypassed; enforce it authoritatively here.
-                if (!camp.IsPreparationComplete)
-                {
-                    Logger.Warning("Party {PartyId} tried to assault {SettlementId} before siege preparations completed", obj.PartyId, obj.SettlementId);
-                    return;
-                }
-
-                StartBattleAction.ApplyStartAssaultAgainstWalls(camp.LeaderParty, settlement);
+                // A repeat click can catch a besieger up to an assault that's already running.
+                if (settlement.Party.MapEvent.IsSiegeAssault && objectManager.TryGetId(camp.LeaderParty, out var leaderId))
+                    network.SendAll(new NetworkPromptSiegeAssault(leaderId, obj.SettlementId));
                 return;
             }
 
-            // Assault already live (e.g. a repeat click): re-broadcast the prompt so a besieger still catching up enters it.
-            if (settlement.Party.MapEvent.IsSiegeAssault && objectManager.TryGetId(camp.LeaderParty, out var leaderId))
+            if (!ReferenceEquals(camp.LeaderParty, party))
             {
-                network.SendAll(new NetworkPromptSiegeAssault(leaderId, obj.SettlementId));
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} while not leading its besieger camp", obj.PartyId, obj.SettlementId);
+                network.Send(peer, new NetworkSiegeAssaultDenied(SiegeAssaultDeniedReason.NotCampLeader));
+                return;
             }
+
+            // The client reroutes the menu consequence, so check preparations on the server too.
+            if (!camp.IsPreparationComplete)
+            {
+                Logger.Warning("Party {PartyId} tried to assault {SettlementId} before siege preparations completed", obj.PartyId, obj.SettlementId);
+                return;
+            }
+
+            // Keep patches live so the map event registers, replicates and prompts both sides.
+            StartBattleAction.ApplyStartAssaultAgainstWalls(party, settlement);
         });
     }
 

@@ -70,6 +70,7 @@ internal class BattleTroopReserveHandler : IHandler
             entries[i] = new SupplyProgressEntry(dropped[i].PartyId, dropped[i].Committed);
 
         // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkBattleSupplyProgress(message.MapEventId, entries, isFlush: true));
+        network.SendAll(new NetworkBattleSupplyProgress(message.MapEventId, entries,
+            isFlush: true, allocationRevision: message.AllocationRevision));
     }
 }

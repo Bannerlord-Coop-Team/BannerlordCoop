@@ -4,6 +4,7 @@ using Common.Util;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
@@ -890,6 +891,71 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         }
         finally
         {
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-033")]
+    public void LateFlush_DoesNotGrantTheNextReturnAtTheOldPointer(bool cancelFirstReturn)
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "defender", "ally");
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var defender = clients[1];
+        var ally = clients[2];
+        GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
+        var defenderId = GetMapEventPartyId(mapEventId, partyIds[1]);
+        foreach (var client in clients) EnterBattle(client, mapEventId);
+        DepartBattle("defender", mapEventId);
+        DepartBattle("ally", mapEventId);
+
+        var router = host.Resolve<TestNetworkRouter>();
+        CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        try
+        {
+            var supplier = new CoopTroopSupplier(mapEventId, BattleSideEnum.Defender, null, new BattleAgentBudget());
+            CoopTroopSupplierRegistry.Register(supplier);
+            RequestOwnedReserves(host, mapEventId, "host");
+            supplier.SupplyTroops(3);
+
+            // Only the host's replies stall. The ally's entry grant covers the attacker side only.
+            router.PauseLink(host.NetPeer, Server.NetPeer);
+            int allyBaseline = FeedBaseline(ally, mapEventId);
+            var handler = Server.Resolve<BattleHostHandler>();
+            var deadline = handler.FlushAckDeadline;
+            if (!cancelFirstReturn) handler.FlushAckDeadline = TimeSpan.Zero;
+            EnterBattle(ally, mapEventId, missionReady: false);
+            handler.FlushAckDeadline = deadline;
+            Assert.Empty(FeedsSince(ally, mapEventId, allyBaseline));
+            if (cancelFirstReturn)
+                DepartBattle("ally", mapEventId);
+            else
+            {
+                Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()));
+                Assert.Single(FeedsSince(ally, mapEventId, allyBaseline));
+            }
+
+            // Let the old replies reach the server before the host receives the defender's refresh.
+            router.PauseLink(Server.NetPeer, host.NetPeer);
+            int baseline = FeedBaseline(defender, mapEventId);
+            EnterBattle(defender, mapEventId);
+            router.ResumeLink(host.NetPeer, Server.NetPeer);
+            Server.Call(() => router.RunUntilIdle());
+            Assert.Empty(FeedsSince(defender, mapEventId, baseline));
+
+            router.ResumeLink(Server.NetPeer, host.NetPeer);
+            host.Call(() => router.RunUntilIdle());
+            var grant = Assert.Single(FeedsSince(defender, mapEventId, baseline),
+                feed => feed.Side == (int)BattleSideEnum.Defender);
+            Assert.Equal(3, Assert.Single(grant.Parties, party => party.PartyId == defenderId).SuppliedCount);
+        }
+        finally
+        {
+            router.ResumeLink(host.NetPeer, Server.NetPeer);
+            router.ResumeLink(Server.NetPeer, host.NetPeer);
             CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         }
     }
