@@ -3,6 +3,7 @@ using Common;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace GameInterface.Utils.Commands;
 
@@ -59,6 +60,10 @@ internal static class CommandHelpers
         error = $"Missing required argument: {argName}.\n\n{usage}";
         return false;
     }
+
+    public static bool TryParseFiniteFloat(string text, out float value) =>
+        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+        !float.IsNaN(value) && !float.IsInfinity(value);
 
     public static bool TryGetObjectManager(out IObjectManager objectManager, out string error)
     {

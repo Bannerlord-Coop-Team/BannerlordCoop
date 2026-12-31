@@ -122,6 +122,31 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Fact]
+    public void AttackMissionStart_MapEventRemovedBeforeQueueDrains_RejectsRequesterWithoutClaimingBattle()
+    {
+        var client = Clients.First();
+        var (_, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        var request = new NetworkBattleStartRequest(Guid.NewGuid().ToString(), (int)BattleStartMode.Mission,
+            battle.MapEventId, partyId);
+
+        Server.SimulateMessage(client.NetPeer, request, markGameThread: false);
+        Assert.Empty(client.InternalMessages.GetMessages<NetworkBattleStartReply>());
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            Assert.True(Server.ObjectManager.Remove(mapEvent));
+        });
+        Server.PumpGameThread();
+
+        var reply = Assert.Single(client.InternalMessages.GetMessages<NetworkBattleStartReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.False(reply.Accepted);
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
+    }
+
+    [Fact]
     public void AttackMissionStart_DeclarationEndsBattle_RejectsStartAndReleasesBothClients()
     {
         var battle = CreateServerMapEvent();
@@ -332,7 +357,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         return new BattleMissionStartHandler(broker, Server.ObjectManager, Server.Resolve<IPlayerManager>(),
             Server.Resolve<IRetreatedMapEventPartyTracker>(),
             Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
-            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<ISiegeDeploymentRoster>());
     }
 
     private void PrepareAttackMission(string mapEventId, string heroId)
@@ -421,7 +446,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 missionInitializerResolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
             try
             {
@@ -484,11 +509,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(BattleSideEnum.Defender, false)]
-    [InlineData(BattleSideEnum.Attacker, false)]
-    [InlineData(BattleSideEnum.Defender, true)]
+    [InlineData(BattleSideEnum.Defender, false, false)]
+    [InlineData(BattleSideEnum.Attacker, false, true)]
+    [InlineData(BattleSideEnum.Defender, true, true)]
     public void SiegeMissionStart_InitializesEncounterBeforeOpeningMission(
-        BattleSideEnum localSide, bool hasCurrentEncounter)
+        BattleSideEnum localSide, bool hasCurrentEncounter, bool isLateJoin)
     {
         var mapEvent = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId, localSide);
@@ -536,7 +561,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
                 launcher.Setup(l => l.OpenCoopSiegeBattle(It.IsAny<MissionInitializerRecord>(),
                         It.IsAny<float[]>(), It.IsAny<List<MissionSiegeWeapon>>(),
-                        It.IsAny<List<MissionSiegeWeapon>>(), false))
+                        It.IsAny<List<MissionSiegeWeapon>>(), false, isLateJoin))
                     .Returns(() =>
                     {
                         Assert.Same(battle, PlayerEncounter.Battle);
@@ -551,11 +576,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 using var messageBroker = new MessageBroker();
                 using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
                     client.Resolve<IPlayerManager>(), client.Resolve<IRetreatedMapEventPartyTracker>(), client.Resolve<INetwork>(),
-                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
-                    settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId));
+                    settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId, isLateJoin: isLateJoin));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 Assert.True(opened);
@@ -635,7 +660,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     client.Resolve<INetwork>(),
                     client.Resolve<IMapEventLogger>(),
                     missionInitializerResolver,
-                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId,

@@ -51,7 +51,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
     private const int MaxRefusedFinalizeAttempts = 5;
 
-    internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    internal TimeSpan JoinReservationTimeout { get; set; } = BattleDeploymentConfig.JoinReservationTimeout;
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>How long a kept host's battle waits for its remaining members before its report concludes it alone.</summary>
     internal TimeSpan KeptHostReportTimeout { get; set; } = TimeSpan.FromMinutes(2);

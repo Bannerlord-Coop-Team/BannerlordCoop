@@ -31,7 +31,7 @@ public class BattleMissionStartHandlerTests
             null!,
             null!,
             null!,
-            null!, null!, Mock.Of<ISiegeKeepRoster>());
+            null!, null!, Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
         var initial = new MissionInitializerRecord("battle_terrain_026")
         {
