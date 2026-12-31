@@ -1802,4 +1802,34 @@
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_903d7c33"
+    name="{=!}Rddhke"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.khuzait"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_K5"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Hello, my lord. What can I do for you?"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_khuzait" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.empire_jewelled_helmet" />
+        <equipment slot="Cape" id="Item.noble_pauldron_with_scarf" />
+        <equipment slot="Body" id="Item.aserai_full_scale_armor_on_chain" />
+        <equipment slot="Gloves" id="Item.strapped_leather_bracers" />
+        <equipment slot="Leg" id="Item.strapped_mail_chausses" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
 </NPCCharacters>
