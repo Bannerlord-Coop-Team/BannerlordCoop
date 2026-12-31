@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using Common.Network;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using Missions;
@@ -115,6 +116,6 @@ public class BattleAuthorityMigratorTests
             missionContext.Object,
             reinforcementFielder ?? Mock.Of<IReinforcementFielder>(),
             partyWithdrawal ?? Mock.Of<IBattlePartyWithdrawal>(),
-            Mock.Of<IBattlePlayerPartyResolver>());
+            Mock.Of<IBattlePlayerPartyResolver>(), Mock.Of<IBattleReturnTracker>());
     }
 }

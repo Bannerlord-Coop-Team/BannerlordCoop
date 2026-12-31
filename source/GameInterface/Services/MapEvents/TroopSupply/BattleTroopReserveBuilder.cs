@@ -40,13 +40,17 @@ public readonly struct SideReserve
     /// </summary>
     public readonly int PlayerOwnedPartyCount;
 
+    /// <summary>On the host, the controller that will field each party outside its scope.</summary>
+    public readonly Dictionary<string, string> RemoteOwners;
+
     public SideReserve(BattleSideEnum side, PartyReserve[] parties, int totalTroops = 0,
-        int playerOwnedPartyCount = 0)
+        int playerOwnedPartyCount = 0, Dictionary<string, string> remoteOwners = null)
     {
         Side = side;
         Parties = parties;
         TotalTroops = totalTroops;
         PlayerOwnedPartyCount = playerOwnedPartyCount;
+        RemoteOwners = remoteOwners;
     }
 }
 
@@ -160,6 +164,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
         var attacker = new List<PartyReserve>();
         var defender = new List<PartyReserve>();
+        var attackerOwners = isHost ? new Dictionary<string, string>() : null;
+        var defenderOwners = isHost ? new Dictionary<string, string>() : null;
         int attackerTotal = 0;
         int defenderTotal = 0;
         int attackerPlayerParties = 0;
@@ -200,7 +206,15 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             }
 
             if (!IsOwnedByRequester(owningController, controllerId, isHost))
+            {
+                // One return can also hand back another player's party if they reconnected before entering.
+                if (isHost)
+                {
+                    var owners = partySide == BattleSideEnum.Attacker ? attackerOwners : defenderOwners;
+                    owners[partyId] = owningController;
+                }
                 continue;
+            }
 
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
@@ -226,8 +240,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         // Return both sides (empty parties = "owns nothing here") so every supplier becomes populated.
         return new[]
         {
-            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties),
-            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties),
+            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties, attackerOwners),
+            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties, defenderOwners),
         };
     }
 

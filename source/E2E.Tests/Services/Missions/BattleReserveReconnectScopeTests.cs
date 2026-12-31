@@ -1,11 +1,15 @@
 ﻿using System.Linq;
+using Common;
+using Common.Util;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Handlers;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
@@ -17,6 +21,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -216,6 +221,8 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
             var hostFeeds = FeedsSince(host, mapEventId, hostBaseline);
             Assert.True(hostFeeds.Length > 0,
                 "the host's reserve scope must be refreshed when the dropped owner returns — otherwise two suppliers hold the same party");
+            var shrink = Assert.Single(hostFeeds, feed => feed.FlushRequested && feed.Side == (int)BattleSideEnum.Defender);
+            Assert.Equal("returner-ctrl", shrink.RemoteOwners[returnerMepId]);
             var hostDefender = LatestSideParties(hostFeeds, BattleSideEnum.Defender);
             Assert.NotNull(hostDefender);
             Assert.DoesNotContain(returnerMepId, hostDefender);
@@ -240,41 +247,44 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
     [Trait("Requirement", "BR-033")]
     public void OfflinePlayerEnteringForTheFirstTime_ReclaimsItsReserveFromTheHost()
     {
-        var (mapEventId, partyIds) = SetupCoopBattle("host-ctrl", "offline-ctrl");
+        var (mapEventId, partyIds) = SetupCoopBattle("offline-ctrl", "host-ctrl", "peer-ctrl");
         var clients = Clients.ToArray();
-        var host = clients[0];
-        var returning = clients[1];
+        var returning = clients[0];
+        var host = clients[1];
 
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
-            var returningMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
+            GiveRoster(mapEventId, partyIds[0], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[2], ReturnerTroopCount);
+            var returningMepId = GetMapEventPartyId(mapEventId, partyIds[0]);
+            var peerMepId = GetMapEventPartyId(mapEventId, partyIds[2]);
 
-            // The second player is registered in the MapEvent but offline and has never entered this mission.
-            // The first host therefore adopts that player's reserve during election.
+            // Both attackers are offline at election. Only one enters after they reconnect.
             EnterBattle(host, mapEventId);
-            var adopted = host.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
-                .Where(message => message.MapEventId == mapEventId)
-                .SelectMany(message => message.Parties)
-                .LastOrDefault(party => party.PartyId == returningMepId);
-            Assert.NotNull(adopted);
+            var adopted = LatestSideParties(FeedsSince(host, mapEventId, 0), BattleSideEnum.Attacker);
+            Assert.Contains(returningMepId, adopted);
+            Assert.Contains(peerMepId, adopted);
 
             int hostBaseline = FeedBaseline(host, mapEventId);
             int returnerBaseline = FeedBaseline(returning, mapEventId);
-            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("offline-ctrl", returning.NetPeer));
+            Server.Call(() =>
+            {
+                var players = Server.Resolve<IPlayerManager>();
+                players.BindRegisteredPeer("offline-ctrl", returning.NetPeer);
+                players.BindRegisteredPeer("peer-ctrl", clients[2].NetPeer);
+            });
 
             EnterBattle(returning, mapEventId);
 
-            var hostFeeds = FeedsSince(host, mapEventId, hostBaseline);
-            var hostDefender = LatestSideParties(hostFeeds, BattleSideEnum.Defender);
-            Assert.NotNull(hostDefender);
-            Assert.DoesNotContain(returningMepId, hostDefender);
+            var shrink = Assert.Single(FeedsSince(host, mapEventId, hostBaseline),
+                feed => feed.FlushRequested && feed.Side == (int)BattleSideEnum.Attacker);
+            Assert.Empty(shrink.Parties);
+            Assert.Equal("offline-ctrl", shrink.RemoteOwners[returningMepId]);
+            Assert.Equal("peer-ctrl", shrink.RemoteOwners[peerMepId]);
 
             var returnerFeeds = FeedsSince(returning, mapEventId, returnerBaseline);
-            var returnerDefender = LatestSideParties(returnerFeeds, BattleSideEnum.Defender);
-            Assert.NotNull(returnerDefender);
-            Assert.Contains(returningMepId, returnerDefender);
+            Assert.Equal(returningMepId, Assert.Single(LatestSideParties(returnerFeeds, BattleSideEnum.Attacker)));
         }
         finally
         {
@@ -647,6 +657,70 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         hostDefenderSupplier.SupplyTroops(suppliedLocally - reportedToLedger);
 
         return (mapEventId, returnerMepId, hostDefenderSupplier);
+    }
+
+    [Fact]
+    public void LastDefenderFallsDuringReturn_DeploymentAloneDoesNotEndTheWait()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, _, _) = SetupHostAheadOfLedger(reportedToLedger: 1, suppliedLocally: 3);
+        var host = Clients.First();
+        var returner = Clients.Skip(1).First();
+        BattleSpawnGate.BeginBattle(mapEventId);
+        try
+        {
+            EnterBattle(returner, mapEventId, missionReady: false);
+            host.Call(() =>
+            {
+                var mission = CreateConnectedMission(fixture, host, mapEventId);
+                mission.PlayerTeam = mission.AttackerTeam;
+                mission.MainAgent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                    .Team(mission.AddTeam(BattleSideEnum.Attacker)).Controller(AgentControllerType.Player));
+                mission.Shell.MissionTimeTracker = new MissionTimeTracker();
+                var controller = host.Resolve<CoopBattleController>();
+                controller.Session.TryBegin(mapEventId);
+                controller.Deployment.OnLocalDeploymentFinished();
+                var end = AttachBattleEndLogic(mission, controller);
+                var logic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
+                var team = mission.AddTeam(BattleSideEnum.Defender);
+                var defender = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team));
+                mission.Shell.MissionTimeTracker.Tick(30f);
+                controller.OnPreDisplayMissionTick(0.016f);
+                Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
+                Assert.False(DefendersDepleted());
+
+                Assert.True(AgentMirror.TryGet(defender, out var last));
+                last.IsActive = false;
+                mission.Shell.MissionTimeTracker.Tick(30f);
+                controller.OnPreDisplayMissionTick(0.016f);
+                Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
+                Assert.False(DefendersDepleted());
+
+                var broker = host.Resolve<IMessageBroker>();
+                broker.Publish(returner, new NetworkBattleDeploymentFinished("returner-ctrl"));
+                GameThread.Run(() => { }, blocking: true);
+                Assert.False(DefendersDepleted());
+
+                broker.Publish(Server, new MissionPeerLeft("returner-ctrl", mapEventId));
+                GameThread.Run(() => { }, blocking: true);
+                mission.Shell.MissionTimeTracker.Tick(1f);
+                controller.OnPreDisplayMissionTick(0.016f);
+                Assert.True(end._enemySideNotYetRetreatingTime.ElapsedSeconds > 0f);
+                Assert.True(DefendersDepleted());
+
+                bool DefendersDepleted()
+                {
+                    bool depleted = false;
+                    Assert.False(CoopBattleDepletionPatch.Prefix(logic, BattleSideEnum.Defender, ref depleted));
+                    return depleted;
+                }
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        }
     }
 
     /// <summary>

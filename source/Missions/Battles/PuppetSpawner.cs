@@ -61,6 +61,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IBattleAgentBudget agentBudget;
+    private readonly IBattleReturnTracker returnTracker;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IPuppetRoutApplier puppetRoutApplier;
@@ -102,6 +103,7 @@ public class PuppetSpawner : IPuppetSpawner
         IAgentFormationAssigner formationAssigner,
         IBattleAgentBudget agentBudget,
         IMissionWeaponDataMapper missionWeaponDataMapper,
+        IBattleReturnTracker returnTracker,
         IPuppetRoutApplier puppetRoutApplier = null,
         IBattleAgentSpawnBatchCodec spawnBatchCodec = null,
         IBattleAuthorityMigrator authorityMigrator = null,
@@ -119,6 +121,7 @@ public class PuppetSpawner : IPuppetSpawner
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.agentBudget = agentBudget;
+        this.returnTracker = returnTracker;
         this.missionWeaponDataMapper = missionWeaponDataMapper;
         this.spawnBatchCodec = spawnBatchCodec ?? new BattleAgentSpawnBatchCodec();
         this.puppetRoutApplier = puppetRoutApplier;
@@ -407,7 +410,7 @@ public class PuppetSpawner : IPuppetSpawner
             return;
         }
 
-        SpawnBatch(agents, refreshFormation: true, isFreshCatchUp: message.Purpose == SpawnBatchPurpose.CatchUp);
+        SpawnBatch(agents, message.Purpose);
         PrunePendingAuthorities();
         Logger.Information(
             "[BattleTraffic] Applied spawn transfer {TransferId} batch {BatchIndex}/{BatchCount} on the game thread",
@@ -416,26 +419,17 @@ public class PuppetSpawner : IPuppetSpawner
             Math.Max(1, message.BatchCount));
     }
 
-    private void SpawnBatch(BattleAgentSpawnData[] batch, bool refreshFormation, bool isFreshCatchUp)
+    private void SpawnBatch(BattleAgentSpawnData[] batch, SpawnBatchPurpose? purpose = null)
     {
         // Count live agents once per drain. Recounting for every buffered puppet stalls large catch-ups.
         int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
         spawningBatch = batch;
         try
         {
-            foreach (var data in refreshFormation ? PlayerHeroesFirst(batch) : batch)
+            foreach (var data in purpose.HasValue ? PlayerHeroesFirst(batch) : batch)
             {
                 if (data == null || data.AgentId == Guid.Empty) continue;
-                try
-                {
-                    if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation, isFreshCatchUp))
-                        lock (pendingPuppetLock) pendingPuppets.Add(data);
-                }
-                catch (Exception e)
-                {
-                    DiscardPendingFormations(data.AgentId);
-                    Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}, dropping it", data.AgentId);
-                }
+                SpawnOrBufferPuppet(data, ref slotsAvailable, purpose);
             }
         }
         finally
@@ -503,7 +497,8 @@ public class PuppetSpawner : IPuppetSpawner
         string mountControllerId = pendingMountAuthority?.ControllerId ?? data.MountOwnerControllerId ?? data.OwnerControllerId;
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
-        bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
+        // A handoff arriving after leaderless deployment has no FinishDeployment left to release the hero.
+        bool retainedPlayerBootstrap = !deployment.IsCommitted && IsRetainedPlayerBootstrap(data);
         if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
@@ -581,9 +576,14 @@ public class PuppetSpawner : IPuppetSpawner
         buildData.Banner(origin.Banner);
         buildData.TroopOrigin(origin);
         buildData.MissionEquipment(missionEquipment);
-        buildData.Controller(isOwnHero ? AgentControllerType.Player
-            : isOwnAgent ? AgentControllerType.AI
-            : AgentControllerType.None);
+        // BuildAgent needs Player to set InitialPlayerAgent before deployment. Afterward, keep
+        // the spectator's soldier as MainAgent until PromoteReturnedPlayer can release it.
+        bool returningHero = isOwnHero && handoff != null;
+        bool lateHandoff = returningHero && deployment.IsCommitted;
+        var controllerType = AgentControllerType.None;
+        if (isOwnHero && !lateHandoff) controllerType = AgentControllerType.Player;
+        else if (isOwnAgent && !isOwnHero) controllerType = AgentControllerType.AI;
+        buildData.Controller(controllerType);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
 
@@ -626,15 +626,12 @@ public class PuppetSpawner : IPuppetSpawner
         else
             formationAssigner.Assign(agent, retainedFormation
                 ?? (crewShip?.Formation != null ? (int)crewShip.Formation.FormationIndex : data.FormationIndex));
-        if (retainedPlayerBootstrap)
-        {
-            // BuildAgent has established InitialPlayerAgent; native deployment still owns its activation.
-            agent.Controller = AgentControllerType.None;
-            agent.SetIsAIPaused(true);
-        }
 
-        // Adopt our own hero as the controllable main agent of this mission.
-        if (isOwnHero)
+        if (returningHero)
+        {
+            authorityMigrator.PromoteReturnedPlayer(agent);
+        }
+        else if (isOwnHero)
         {
             Mission.Current.MainAgent = agent;
         }
@@ -1102,7 +1099,7 @@ public class PuppetSpawner : IPuppetSpawner
             }
         }
 
-        SpawnBatch(pending, refreshFormation: false, isFreshCatchUp: false);
+        SpawnBatch(pending);
         ApplyPendingFormations();
         PrunePendingAuthorities();
     }
@@ -1112,6 +1109,35 @@ public class PuppetSpawner : IPuppetSpawner
         if (warnedSiegeWait.Add(agentId))
             Logger.Warning("[BattleSync] Returned hero {AgentId} waiting for {Reason}", agentId, reason);
         return false;
+    }
+
+    private void SpawnOrBufferPuppet(BattleAgentSpawnData data, ref int slotsAvailable, SpawnBatchPurpose? purpose)
+    {
+        bool buffered = false;
+        // One bad record must not abort the batch, and buffering it again would throw every tick.
+        try
+        {
+            buffered = !TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: purpose.HasValue,
+                isFreshCatchUp: purpose == SpawnBatchPurpose.CatchUp);
+            if (buffered)
+                lock (pendingPuppetLock) pendingPuppets.Add(data);
+        }
+        catch (Exception e)
+        {
+            DiscardPendingFormations(data.AgentId);
+            Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}; dropping it", data.AgentId);
+        }
+
+        if (!session.IsLocalHost) return;
+        if (buffered)
+        {
+            returnTracker.BufferReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed);
+            return;
+        }
+
+        // A death can finish a retry without fielding the troop.
+        bool fielded = coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _);
+        returnTracker.ResolveReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed, fielded);
     }
 
     private void PrunePendingAuthorities()
