@@ -37,6 +37,7 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -1126,6 +1127,9 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             Assert.NotNull(playerParty.MobileParty);
             Assert.NotNull(siegeLeaderParty.MobileParty);
 
+            // Two zero ids make the reverse lookup use a different key for the same war.
+            defenderClan.Id = new MBGUID(1);
+            attackerClan.Id = new MBGUID(2);
             playerParty.LeaderHero.Clan = defenderClan;
             playerParty.MobileParty.ActualClan = defenderClan;
             // CanPartyJoinSide checks the war stance of every besieger.
