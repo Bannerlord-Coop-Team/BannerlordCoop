@@ -11,6 +11,21 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
 
+/// <summary>The last committed pointer and remaining troop seeds when a party changes hands.</summary>
+public readonly struct DroppedParty
+{
+    public readonly string PartyId;
+    public readonly int Committed;
+    public readonly int[] UnfieldedSeeds;
+
+    public DroppedParty(string partyId, int committed, int[] unfieldedSeeds)
+    {
+        PartyId = partyId;
+        Committed = committed;
+        UnfieldedSeeds = unfieldedSeeds;
+    }
+}
+
 /// <summary>
 /// A coop battle's troop supplier for one side: instead of pulling from the local <c>MapEventSide</c> pool
 /// (as the native <c>PartyGroupTroopSupplier</c> does), it serves troops the SERVER committed — fed in over
@@ -189,14 +204,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// A party's pointer never rewinds: if we have already supplied further than a (possibly stale) resend
     /// carries, we keep our local pointer — see the monotonic resume below.
     /// <para>
-    /// Returns the committed supply for each dropped party. Capturing it under the same lock as the
-    /// replacement keeps the flush in sync with the last troop committed before the party changed hands.
+    /// Capture each dropped party's committed pointer and unfielded seeds under the same lock so the flush
+    /// and the returning owner start at the same troop.
     /// </para>
     /// </summary>
-    public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
+    public IReadOnlyList<DroppedParty> SetReserve(IReadOnlyList<PartyReserve> reserve,
         int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0)
     {
-        var dropped = new List<(string PartyId, int Committed)>();
+        var dropped = new List<DroppedParty>();
         lock (gate)
         {
             sideTotalTroops = Math.Max(0, sideTotal);
@@ -265,9 +280,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             populated = true;
             reserveRevision++;
 
-            // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
+            // The native queue still counts as unfielded. Capture the tail before removing its origins.
             foreach (var prior in priorParties.Values)
-                dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
+            {
+                int committed = GetCommittedSupply(prior);
+                var seeds = new int[prior.Entries.Length - committed];
+                for (int i = 0; i < seeds.Length; i++)
+                    seeds[i] = prior.Entries[committed + i].Seed;
+                dropped.Add(new DroppedParty(prior.PartyId, committed, seeds));
+            }
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }

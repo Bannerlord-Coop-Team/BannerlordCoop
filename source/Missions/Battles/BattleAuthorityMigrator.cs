@@ -61,6 +61,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private readonly IReinforcementFielder reinforcementFielder;
     private readonly IBattlePartyWithdrawal partyWithdrawal;
     private readonly IBattlePlayerPartyResolver playerParties;
+    private readonly IBattleReturnTracker returnTracker;
     private readonly Action<IReadOnlyCollection<Guid>> authorityChanged;
 
     // [Game thread] Hosts whose own party withdrew, read when the promotion lands so the adoption leaves those troops to the
@@ -84,6 +85,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         IReinforcementFielder reinforcementFielder,
         IBattlePartyWithdrawal partyWithdrawal,
         IBattlePlayerPartyResolver playerParties,
+        IBattleReturnTracker returnTracker,
         Action<IReadOnlyCollection<Guid>> authorityChanged = null)
     {
         this.relayNetwork = relayNetwork;
@@ -98,6 +100,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         this.reinforcementFielder = reinforcementFielder;
         this.partyWithdrawal = partyWithdrawal;
         this.playerParties = playerParties;
+        this.returnTracker = returnTracker;
         this.authorityChanged = authorityChanged;
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_PeerEntered);
@@ -323,6 +326,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     {
         GameThread.RunSafe(() =>
         {
+            returnTracker.EndReturn(session.InstanceId, controllerId);
             if (!playerHandoffs.TryGetValue(controllerId, out var handoff)) return;
             playerHandoffs.Remove(controllerId);
             confirmedPlayerHandoffs.Remove(handoff.Previous.AgentId);

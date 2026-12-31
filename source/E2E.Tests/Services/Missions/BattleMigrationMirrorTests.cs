@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Coop.Api.Messaging;
 using Common.Network;
@@ -113,7 +113,7 @@ public class BattleMigrationMirrorTests : MissionTestEnvironment
                 Mock.Of<IObjectManager>(), Mock.Of<IPlayerManager>(), missionComponent.Object, session.Object,
                 Mock.Of<IBattleDeploymentCoordinator>(), Mock.Of<IAgentFormationAssigner>(), Mock.Of<IMissionContext>(),
                 Mock.Of<IReinforcementFielder>(), Mock.Of<IBattlePartyWithdrawal>(),
-                Mock.Of<IBattlePlayerPartyResolver>());
+                Mock.Of<IBattlePlayerPartyResolver>(), newHost.Resolve<IBattleReturnTracker>());
 
             migrator.ApplyLateSpawnedPuppet(npc, npcId, null!, Guid.Empty);
 

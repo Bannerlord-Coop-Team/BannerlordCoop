@@ -26,11 +26,13 @@ internal class BattleTroopReserveHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
+    private readonly IBattleReturnTracker returnTracker;
 
-    public BattleTroopReserveHandler(IMessageBroker messageBroker, INetwork network)
+    public BattleTroopReserveHandler(IMessageBroker messageBroker, INetwork network, IBattleReturnTracker returnTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
+        this.returnTracker = returnTracker;
         messageBroker.Subscribe<NetworkBattleTroopReserve>(Handle_NetworkBattleTroopReserve);
     }
 
@@ -47,7 +49,7 @@ internal class BattleTroopReserveHandler : IHandler
         var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
         if (supplier == null)
         {
-            SendFlushAck(message, Array.Empty<(string PartyId, int Committed)>());
+            SendFlushAck(message, Array.Empty<DroppedParty>());
             return;
         }
 
@@ -56,11 +58,12 @@ internal class BattleTroopReserveHandler : IHandler
         {
             var dropped = supplier.SetReserve(message.Parties, message.SideTotalTroops,
                 message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision);
+            returnTracker.ApplyReserve(message, dropped);
             SendFlushAck(message, dropped);
         });
     }
 
-    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<(string PartyId, int Committed)> dropped)
+    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<DroppedParty> dropped)
     {
         if (!message.FlushRequested)
             return; // legacy shrink — REPLACE only, no ack (today's behavior)

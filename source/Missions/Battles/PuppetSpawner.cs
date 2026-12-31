@@ -60,6 +60,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IBattleAgentBudget agentBudget;
+    private readonly IBattleReturnTracker returnTracker;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IPuppetRoutApplier puppetRoutApplier;
@@ -98,6 +99,7 @@ public class PuppetSpawner : IPuppetSpawner
         IAgentFormationAssigner formationAssigner,
         IBattleAgentBudget agentBudget,
         IMissionWeaponDataMapper missionWeaponDataMapper,
+        IBattleReturnTracker returnTracker,
         IPuppetRoutApplier puppetRoutApplier = null,
         IBattleAgentSpawnBatchCodec spawnBatchCodec = null,
         IBattleAuthorityMigrator authorityMigrator = null,
@@ -113,6 +115,7 @@ public class PuppetSpawner : IPuppetSpawner
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.agentBudget = agentBudget;
+        this.returnTracker = returnTracker;
         this.missionWeaponDataMapper = missionWeaponDataMapper;
         this.spawnBatchCodec = spawnBatchCodec ?? new BattleAgentSpawnBatchCodec();
         this.puppetRoutApplier = puppetRoutApplier;
@@ -394,26 +397,10 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
-        bool isFreshCatchUp = message.Purpose == SpawnBatchPurpose.CatchUp;
         foreach (BattleAgentSpawnData data in PlayerHeroesFirst(agents))
         {
             if (data == null || data.AgentId == Guid.Empty) continue;
-
-            try
-            {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
-                {
-                    lock (pendingPuppetLock)
-                    {
-                        pendingPuppets.Add(data);
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                DiscardPendingFormations(data.AgentId);
-                Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}; dropping it", data.AgentId);
-            }
+            SpawnOrBufferPuppet(data, ref slotsAvailable, message.Purpose);
         }
 
         PrunePendingAuthorities();
@@ -1080,22 +1067,38 @@ public class PuppetSpawner : IPuppetSpawner
         int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
 
         foreach (var data in pending)
-        {
-            // Per-puppet guard: one bad record must not abort the whole drain (and re-throw every tick). On
-            // failure, drop it rather than re-buffering, so it can't spin a per-tick exception loop.
-            try
-            {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable))
-                    lock (pendingPuppetLock) pendingPuppets.Add(data);
-            }
-            catch (Exception e)
-            {
-                DiscardPendingFormations(data.AgentId);
-                Logger.Error(e, "[BattleSync] Failed to spawn buffered puppet {AgentId}; dropping it", data.AgentId);
-            }
-        }
+            SpawnOrBufferPuppet(data, ref slotsAvailable);
         ApplyPendingFormations();
         PrunePendingAuthorities();
+    }
+
+    private void SpawnOrBufferPuppet(BattleAgentSpawnData data, ref int slotsAvailable, SpawnBatchPurpose? purpose = null)
+    {
+        bool buffered = false;
+        // One bad record must not abort the batch, and buffering it again would throw every tick.
+        try
+        {
+            buffered = !TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: purpose.HasValue,
+                isFreshCatchUp: purpose == SpawnBatchPurpose.CatchUp);
+            if (buffered)
+                lock (pendingPuppetLock) pendingPuppets.Add(data);
+        }
+        catch (Exception e)
+        {
+            DiscardPendingFormations(data.AgentId);
+            Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}; dropping it", data.AgentId);
+        }
+
+        if (!session.IsLocalHost) return;
+        if (buffered)
+        {
+            returnTracker.BufferReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed);
+            return;
+        }
+
+        // A death can finish a retry without fielding the troop.
+        bool fielded = coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _);
+        returnTracker.ResolveReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed, fielded);
     }
 
     private void PrunePendingAuthorities()
