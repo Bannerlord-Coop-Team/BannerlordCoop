@@ -1,4 +1,5 @@
 ﻿using Coop.Api.Messaging;
+using Coop.Core.Server.Services.Instances;
 using Common.Util;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
@@ -92,49 +93,61 @@ public class SiegeKeepStageTests : MapEventTestBase
         }, keep.DisabledMethods);
     }
 
-    [Fact]
-    public void Keep_SeatedPlayerLeavingTheWallsCanRetryUntilTheyEnterTheKeep()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Keep_SeatedPlayerLeavingTheWallsCanRetryUntilTheyEnterTheKeep(bool leaderAlreadyEntered)
     {
-        var keep = OpenKeepStage(DefenderTroops, startWallsFirst: true);
+        var keep = OpenKeepStage(DefenderTroops, startWallsFirst: true, openStage: false);
+        var mapEventId = keep.Battle.MapEventId;
+        var leader = Clients.First();
+        var joiner = Clients.Last();
         Server.Call(() =>
         {
-            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberEntered("keep-joiner", keep.Battle.MapEventId, isFirstMember: true));
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("keep-joiner", mapEventId, 1));
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new AuthoritativeSiegeKeepRequested(mapEventId, 1));
             ((SiegeKeepStage)Server.Resolve<ISiegeKeepStage>()).UtcNow = () => DateTime.UtcNow.AddSeconds(91);
-            Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
-        });
+            broker.Publish(this, new CampaignTick());
+        }, keep.DisabledMethods);
         Assert.Equal(2, LockedSeats());
         StartKeepMission(keep, expectedStarts: 2);
-        var joiner = Clients.Last();
+        var opening = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+        joiner.InternalMessages.Clear();
         Server.Call(() =>
         {
             Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("keep-joiner", out var player));
             bool Request(string id)
             {
                 Server.SimulateMessage(joiner.NetPeer, new NetworkBattleStartRequest(id,
-                    (int)BattleStartMode.Mission, keep.Battle.MapEventId, player.MobilePartyId));
+                    (int)BattleStartMode.Mission, mapEventId, player.MobilePartyId));
                 return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
                     reply => reply.RequestId == id).Accepted;
             }
 
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new MissionMemberEntered("keep-leader", keep.Battle.MapEventId, isFirstMember: true));
-            broker.Publish(this, new MissionMemberDeparted(
-                "keep-joiner", keep.Battle.MapEventId, wasRetreat: true, isInstanceEmpty: false, withdraws: true));
-            Assert.True(Request("missed-keep"));
+            // The last walls departure can briefly empty the shared instance while the leader is loading.
+            void EnterKeep() => Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
+            if (leaderAlreadyEntered) EnterKeep();
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
+            if (!leaderAlreadyEntered) EnterKeep();
 
-            broker.Publish(this, new MissionMemberEntered("keep-joiner", keep.Battle.MapEventId, isFirstMember: false));
+            Assert.True(Request("missed-keep"));
+            var retry = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+            Assert.True(retry.IsLordsHall);
+            Assert.False(retry.IsLateJoin);
+            Assert.Equal(opening.WoundedEntryPartyId, retry.WoundedEntryPartyId);
+            Assert.Equal(opening.WallHitPointRatios, retry.WallHitPointRatios);
+
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("keep-joiner", mapEventId, 2));
+            Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+            Assert.Equal(new[] { "keep-joiner", "keep-leader" }, members.OrderBy(id => id));
             Assert.True(Request("already-entered"));
-            broker.Publish(this, new MissionMemberDeparted(
-                "keep-joiner", keep.Battle.MapEventId, wasRetreat: true, isInstanceEmpty: false, withdraws: true));
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
             Assert.False(Request("return"));
         }, keep.DisabledMethods);
 
-        var opening = Assert.Single(Clients.First().InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
-        var starts = joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>().Where(start => start.IsLordsHall).ToArray();
-        Assert.Equal(2, starts.Length);
-        Assert.False(starts[1].IsLateJoin);
-        Assert.Equal(opening.WoundedEntryPartyId, starts[1].WoundedEntryPartyId);
-        Assert.Equal(opening.WallHitPointRatios, starts[1].WallHitPointRatios);
+        Assert.Single(leader.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+        Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>());
     }
 
     // A walls member's early pull-back apply reaches the server before the results, which must not move the map event
