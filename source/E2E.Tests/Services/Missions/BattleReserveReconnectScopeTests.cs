@@ -685,14 +685,16 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
                 var team = mission.AddTeam(BattleSideEnum.Defender);
                 var defender = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team));
                 mission.Shell.MissionTimeTracker.Tick(30f);
-                Assert.False(DefendersDepleted());
+                controller.OnPreDisplayMissionTick(0.016f);
                 Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
+                Assert.False(DefendersDepleted());
 
                 Assert.True(AgentMirror.TryGet(defender, out var last));
                 last.IsActive = false;
                 mission.Shell.MissionTimeTracker.Tick(30f);
-                Assert.False(DefendersDepleted());
+                controller.OnPreDisplayMissionTick(0.016f);
                 Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
+                Assert.False(DefendersDepleted());
 
                 var broker = host.Resolve<IMessageBroker>();
                 broker.Publish(returner, new NetworkBattleDeploymentFinished("returner-ctrl"));
@@ -701,6 +703,9 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
 
                 broker.Publish(Server, new MissionPeerLeft("returner-ctrl", mapEventId));
                 GameThread.Run(() => { }, blocking: true);
+                mission.Shell.MissionTimeTracker.Tick(1f);
+                controller.OnPreDisplayMissionTick(0.016f);
+                Assert.True(end._enemySideNotYetRetreatingTime.ElapsedSeconds > 0f);
                 Assert.True(DefendersDepleted());
 
                 bool DefendersDepleted()

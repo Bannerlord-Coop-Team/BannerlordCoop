@@ -392,6 +392,20 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnPreDisplayMissionTick(dt);
         damageRouter.Tick(dt);
+
+        // Mission runs every pre-display tick before BattleEndLogic.OnMissionTick checks for retreat.
+        if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
+        var playerTeam = Mission?.PlayerTeam;
+        if (playerTeam == null) return;
+        var playerSide = playerTeam.Side;
+        bool playerPending = returnTracker.HasPendingReturn(Session.InstanceId, playerSide);
+        bool enemyPending = returnTracker.HasPendingReturn(Session.InstanceId, playerSide.GetOppositeSide());
+        if (!playerPending && !enemyPending) return;
+
+        var end = ManagedBattleEndLogic();
+        if (end == null) return;
+        if (playerPending) end._playerSideNotYetRetreatingTime = MissionTime.Now;
+        if (enemyPending) end._enemySideNotYetRetreatingTime = MissionTime.Now;
     }
 
     // Whether the battle is live and both sides fielded here, a side whose reserve was abandoned excepted.

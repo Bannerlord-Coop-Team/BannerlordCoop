@@ -34,6 +34,8 @@ internal class CoopBattleDepletionPatch
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return true;
         if (side != BattleSideEnum.Attacker && side != BattleSideEnum.Defender) return true;
 
+        if (!ContainerProvider.TryResolve<IBattleReturnTracker>(out var tracker)) return true;
+
         var mission = Mission.Current;
         if (mission == null) { __result = false; return false; }
 
@@ -47,27 +49,12 @@ internal class CoopBattleDepletionPatch
 
         var had = SideHadAgents.GetValue(__instance, _ => new bool[2]);
         if (active > 0) had[(int)side] = true;
-        if (ContainerProvider.TryResolve<IBattleReturnTracker>(out var tracker)
-            && tracker.HasPendingReturn(BattleSpawnGate.ActiveMapEventId, side))
-        {
-            // The last soldiers can be fleeing while the returner still has troops to field.
-            var end = mission.GetMissionBehavior<BattleEndLogic>();
-            if (end != null)
-            {
-                if (side == mission.PlayerTeam.Side) end._playerSideNotYetRetreatingTime = MissionTime.Now;
-                else end._enemySideNotYetRetreatingTime = MissionTime.Now;
-            }
+        bool returnPending = tracker.HasPendingReturn(BattleSpawnGate.ActiveMapEventId, side);
+        if (active > 0 || returnPending)
             __result = false;
-        }
         else
-        {
-            // No live agents: depleted only if this side had agents at some point (otherwise it just hasn't
-            // spawned/arrived yet — e.g. the enemy puppets on a non-host before the catch-up burst lands),
-            // or if the spawn handler deliberately crossed its reserve timeout for this exact side. The latter
-            // is latched only after the full hold deadline; BattleEndLogic itself remains disabled until the
-            // other side fields and deployment activates.
-            __result = active == 0 && (had[(int)side] || BattleSpawnGate.IsMissingReserveSideAccepted(side));
-        }
+            // A side that never fielded may still be arriving unless its reserve timed out.
+            __result = had[(int)side] || BattleSpawnGate.IsMissingReserveSideAccepted(side);
         return false; // skip the native count-based check
     }
 }
