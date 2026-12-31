@@ -7,6 +7,7 @@ using GameInterface.Localization;
 using GameInterface.Services.BugReporting;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements.Interfaces;
@@ -27,7 +28,7 @@ namespace GameInterface.Services.MobileParties.Handlers;
 /// <summary>
 /// Dedicated recovery flow behind coop.unstuck. The client forwards
 /// <see cref="PlayerUnstuckRequested"/> to the server as <see cref="NetworkRequestPlayerUnstuck"/>;
-/// the server force-applies every applicable exit (captivity, map event, follower army, siege camp,
+/// the server force-applies every applicable exit (broken captivity, map event, follower army, siege camp,
 /// settlement, unusable map spot) for the requesting connection's registered player through
 /// <see cref="IServerPlayerUnstuck"/>, with each step guarded independently, so one broken exit flow
 /// cannot block the others; the
@@ -43,6 +44,7 @@ internal class PlayerUnstuckHandler : IHandler
     private readonly INetwork network;
     private readonly IBugReportService bugReportService;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerCaptivityInterface playerCaptivityInterface;
     private readonly IPlayerManager playerManager;
     private readonly ISettlementInterface settlementInterface;
     private readonly IServerPlayerUnstuck serverPlayerUnstuck;
@@ -52,6 +54,7 @@ internal class PlayerUnstuckHandler : IHandler
         INetwork network,
         IBugReportService bugReportService,
         IObjectManager objectManager,
+        IPlayerCaptivityInterface playerCaptivityInterface,
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IServerPlayerUnstuck serverPlayerUnstuck)
@@ -60,6 +63,7 @@ internal class PlayerUnstuckHandler : IHandler
         this.network = network;
         this.bugReportService = bugReportService;
         this.objectManager = objectManager;
+        this.playerCaptivityInterface = playerCaptivityInterface;
         this.playerManager = playerManager;
         this.settlementInterface = settlementInterface;
         this.serverPlayerUnstuck = serverPlayerUnstuck;
@@ -156,8 +160,7 @@ internal class PlayerUnstuckHandler : IHandler
     // Operator runs call the service directly, so only network requests reach it.
     private void ApplyServerUnstuck(Player player)
     {
-        // Self-unstuck still escapes captivity (#2980).
-        serverPlayerUnstuck.Apply(player, includeCaptivity: true);
+        serverPlayerUnstuck.Apply(player, forceCaptivityRelease: false);
     }
 
     /// <summary>
@@ -169,27 +172,32 @@ internal class PlayerUnstuckHandler : IHandler
         if (ModInformation.IsServer) return;
 
         var data = payload.What;
-        var serverActions = data.Actions ?? Array.Empty<string>();
-
-        GameThread.RunSafe(() => ApplyLocalCleanup(data.PartyId, serverActions), context: nameof(PlayerUnstuckHandler));
+        GameThread.RunSafe(() => ApplyLocalCleanup(data), context: nameof(PlayerUnstuckHandler));
     }
 
-    private void ApplyLocalCleanup(string partyId, string[] serverActions)
+    private void ApplyLocalCleanup(NetworkPlayerUnstuckResult data)
     {
         var mainParty = MobileParty.MainParty;
         if (mainParty == null) return;
 
         // Only the stuck player's client applies local cleanup.
-        if (!objectManager.TryGetId(mainParty, out var mainPartyId) || mainPartyId != partyId) return;
+        if (!objectManager.TryGetId(mainParty, out var mainPartyId) || mainPartyId != data.PartyId) return;
 
-        var actions = new List<string>(serverActions);
-
-        if (Hero.MainHero?.IsPrisoner == true)
+        var actions = new List<string>(data.Actions ?? Array.Empty<string>());
+        var hero = Hero.MainHero;
+        if (data.Captivity != UnstuckCaptivity.Unknown)
         {
-            // The captivity release flow owns the menus and the party restore; racing it here would
-            // fight the release that the server just started.
-            actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}" +
-                "Awaiting the server captivity release; local state is restored by the release flow.").ToString());
+            var repairFailed = new TextObject("{=str_coop_unstuck_captivity_repair_failed}Failed to restore captivity status: {ERROR}");
+            TryStep(actions, "captivity repair", repairFailed, () =>
+            {
+                RepairCaptivity(hero, data);
+                return null;
+            });
+        }
+
+        if (hero?.IsPrisoner == true || data.Captivity == UnstuckCaptivity.Held)
+        {
+            actions.Add(new TextObject("{=str_coop_unstuck_still_captive}You are still a prisoner.").ToString());
         }
         else if (PlayerEncounter.Current != null || mainParty.CurrentSettlement != null || GetLocalEncounterSettlementSafe() != null)
         {
@@ -213,15 +221,32 @@ internal class PlayerUnstuckHandler : IHandler
             });
         }
 
-        messageBroker.Publish(this, new PlayerUnstuckCompleted(partyId, actions.ToArray()));
+        messageBroker.Publish(this, new PlayerUnstuckCompleted(data.PartyId, actions.ToArray()));
         ShowReport(actions);
+    }
+
+    private void RepairCaptivity(Hero hero, NetworkPlayerUnstuckResult data)
+    {
+        if (hero == null || !objectManager.TryGetId(hero, out var heroId) || heroId != data.HeroId) return;
+
+        if (data.Captivity == UnstuckCaptivity.Free)
+        {
+            playerCaptivityInterface.SetCaptor(hero, null);
+            return;
+        }
+
+        if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.CaptorPartyId, out var captor))
+            throw new InvalidOperationException($"Captor {data.CaptorPartyId} was not found.");
+
+        playerCaptivityInterface.SetCaptor(hero, captor);
     }
 
     private static void TryStep(List<string> actions, string step, TextObject failedText, Func<TextObject> apply)
     {
         try
         {
-            actions.Add(apply().ToString());
+            var line = apply();
+            if (line != null) actions.Add(line.ToString());
         }
         catch (Exception e)
         {

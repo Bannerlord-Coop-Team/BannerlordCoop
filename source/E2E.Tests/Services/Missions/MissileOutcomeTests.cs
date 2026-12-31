@@ -1311,10 +1311,10 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             DeathDrops = instance.Resolve<IDeathDropTracker>();
             clock.SetupGet(c => c.UtcNow).Returns(() => DateTime.UtcNow);
             Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner,
-                instance.Resolve<IControllerIdProvider>(), DeathDrops, clock.Object);
+                instance.Resolve<IControllerIdProvider>(), instance.Resolve<IMissionWeaponMatcher>(), DeathDrops, clock.Object);
             // The controller id lets this client ask the host for a resync, as the production handler can.
-            pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>(),
-                instance.Resolve<IControllerIdProvider>());
+            pickups = new WeaponPickupHandler(agents, Items, Network, instance.Resolve<IMissionWeaponMatcher>(),
+                Broker, instance.Resolve<IObjectManager>(), instance.Resolve<IControllerIdProvider>());
             var controller = ObjectHelper.SkipConstructor<CoopBattleController>();
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.MissileHandler).Returns(Handler);

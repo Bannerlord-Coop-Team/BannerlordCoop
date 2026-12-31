@@ -22,6 +22,7 @@ using GameInterface.Services.CampaignService.Interfaces;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Voice;
 using GameInterface.Services.Villages;
+using GameInterface.Services.Weather;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapTracking;
@@ -31,6 +32,7 @@ using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
+using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
@@ -139,6 +141,7 @@ internal abstract class TestComponentBase
         RegisterMock<ITimeControlInterface>(builder);
         RegisterMock<ITroopRosterInterface>(builder);
         RegisterMock<IMapTimeTrackerInterface>(builder);
+        RegisterMock<IWeatherGrid>(builder);
         RegisterMock<IJoinCampaignBaselineSender>(builder);
         RegisterMock<IJoinCampaignKingdomBaseLineSender>(builder);
         RegisterMock<ILoadingInterface>(builder);
@@ -171,6 +174,7 @@ internal abstract class TestComponentBase
         RegisterMock<IBattleHostRegistry>(builder);
         RegisterMock<IBattleHostRetentionPolicy>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
+        RegisterMock<IBattleTroopResolver>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.

@@ -46,7 +46,6 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     // Latched once the sides are sized jointly; both are held at zero until then.
     private bool _sized;
-    private long _appliedAllocationRevision;
 
     // Time spent holding both sides while a reserve is in flight (only accrues on the held path).
     private float _heldSeconds;
@@ -54,6 +53,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     // Both suppliers can be populated before joint Init runs. Deployment waits for Init to finish.
     public bool IsSized => _sized;
+    internal long AppliedAllocationRevision { get; private set; }
 
     public CoopBattleMissionSpawnHandler(CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier,
         IMessageBroker messageBroker, BattleSideEnum playerSide, bool isSallyOut = false)
@@ -296,7 +296,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         // restore it — else SetupTeams's first side spawns both at once and the per-side freeze misses one.
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Defender, spawnTroops: false);
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Attacker, spawnTroops: false);
-        _appliedAllocationRevision = captured.Revision;
+        AppliedAllocationRevision = captured.Revision;
 
         // An ally can reclaim its party during Init, before deployment tries to reserve the initial quota.
         ReconcileRefreshedAllocation();
@@ -321,10 +321,10 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     // A refresh arrives one side at a time, and Revision stays 0 until both suppliers hold the same one, so a
     // half-arrived refresh is skipped. Each side keeps its initial quota only until its first spawn.
-    private void ReconcileRefreshedAllocation()
+    internal void ReconcileRefreshedAllocation()
     {
         var captured = ReadSizing();
-        if (captured.Revision <= _appliedAllocationRevision || !captured.Sizing.HasValidBattleSize)
+        if (captured.Revision <= AppliedAllocationRevision || !captured.Sizing.HasValidBattleSize)
             return;
 
         var defenderSnapshot = captured.DefenderSnapshot;
@@ -351,7 +351,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         ReconcileSideQuota(BattleSideEnum.Defender, defenderSnapshot, defenderLifetimeTarget, defenderInitial, initialPending);
         ReconcileSideQuota(BattleSideEnum.Attacker, attackerSnapshot, attackerLifetimeTarget, attackerInitial, initialPending);
 
-        _appliedAllocationRevision = captured.Revision;
+        AppliedAllocationRevision = captured.Revision;
         Logger.Information("[BattleSync] Reconciled refreshed native quotas: Defender={Def}, Attacker={Atk}",
             _missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber,
             _missionAgentSpawnLogic.AttackerActivePhase.TotalSpawnNumber);
