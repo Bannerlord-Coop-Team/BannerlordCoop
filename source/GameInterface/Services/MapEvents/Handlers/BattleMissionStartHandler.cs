@@ -246,35 +246,15 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 // The first keep start can share the walls claim.
-                bool keepAlreadyOpen = siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var openMission) && openMission.IsLordsHall;
+                siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var openMission);
+                bool keepAlreadyOpen = siegeDeployment.IsKeepOpen(payload.What.MapEventId);
                 bool openingKeep = isLordsHall && !keepAlreadyOpen;
                 bool isLateJoin = !isNewMissionClaim && !openingKeep;
                 if (isLateJoin && openMission != null && siegeDeployment.WasInvited(
                     payload.What.MapEventId, controllerId, mapEvent.FindMapEventParty(attackerMobileParty.Party), out bool entered))
                 {
-                    if (entered)
-                    {
-                        Logger.Debug("Ignoring duplicate siege start for {Controller} already in {MapEventId}", controllerId, payload.What.MapEventId);
-                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
-                        return;
-                    }
-
-                    // A client still on the walls scoreboard drops the first keep start. Refresh only
-                    // its membership and reservation, without preparing either side's troops again.
-                    var retry = GetMissionParticipants(payload.What.MapEventId, mapEvent, requester);
-                    if (retry.Count != 1)
-                    {
-                        Logger.Warning("Cannot resend siege start for {MapEventId}: missing participant {Controller}", payload.What.MapEventId, controllerId);
-                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
-                        return;
-                    }
-
-                    Logger.Information("Resending siege start for {MapEventId} to {Controller} awaiting entry. Keep={Keep}",
-                        payload.What.MapEventId, controllerId, isLordsHall);
-                    ReserveMissionParticipants(payload.What.MapEventId, retry);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
-                    startAccepted = true;
-                    SendMissionStart(retry, openMission);
+                    operation = "resend siege start";
+                    ResendSiegeStart(requester, payload.What, mapEvent, openMission, controllerId, entered, ref startAccepted);
                     return;
                 }
 
@@ -375,12 +355,9 @@ internal class BattleMissionStartHandler : IHandler
                         openMission = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent, payload.What.AttackerPartyId);
                         siegeMissionSnapshots[payload.What.MapEventId] = openMission;
                     }
-                    missionStartMessage = isLateJoin
-                        ? new NetworkStartSiegeMission(openMission.MapEventId, openMission.WallLevel,
-                            openMission.WallHitPointRatios, openMission.AttackerEngines, openMission.DefenderEngines,
-                            openMission.SettlementId, payload.What.AttackerPartyId, openMission.IsSallyOut,
-                            openMission.IsLordsHall, isLateJoin: true)
-                        : openMission;
+                    missionStartMessage = openMission;
+                    if (isLateJoin)
+                        missionStartMessage = openMission with { WoundedEntryPartyId = payload.What.AttackerPartyId, IsLateJoin = true };
                 }
                 else
                 {
@@ -440,6 +417,34 @@ internal class BattleMissionStartHandler : IHandler
         }, context: nameof(Handle_NetworkBattleStartRequest));
     }
 
+    private void ResendSiegeStart(NetPeer requester, NetworkBattleStartRequest request, MapEvent mapEvent,
+        NetworkStartSiegeMission openMission, string controllerId, bool entered, ref bool startAccepted)
+    {
+        if (entered)
+        {
+            Logger.Debug("Ignoring duplicate siege start for {Controller} already in {MapEventId}", controllerId, request.MapEventId);
+            network.Send(requester, new NetworkBattleStartReply(request.RequestId, true));
+            return;
+        }
+
+        // A client still on the walls scoreboard drops the first keep start. Refresh only
+        // its membership and reservation, without preparing either side's troops again.
+        var retry = GetMissionParticipants(request.MapEventId, mapEvent).Where(p => p.Peer == requester).ToList();
+        if (retry.Count != 1)
+        {
+            Logger.Warning("Cannot resend siege start for {MapEventId}: missing participant {Controller}", request.MapEventId, controllerId);
+            network.Send(requester, new NetworkBattleStartReply(request.RequestId, false));
+            return;
+        }
+
+        Logger.Information("Resending siege start for {MapEventId} to {Controller} awaiting entry. Keep={Keep}",
+            request.MapEventId, controllerId, openMission.IsLordsHall);
+        ReserveMissionParticipants(request.MapEventId, retry);
+        network.Send(requester, new NetworkBattleStartReply(request.RequestId, true));
+        startAccepted = true;
+        SendMissionStart(retry, openMission);
+    }
+
     private bool TryGetRequestingParticipant(
         NetPeer requester,
         NetworkBattleStartRequest request,
@@ -463,14 +468,13 @@ internal class BattleMissionStartHandler : IHandler
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
     // and a ship-less player in a naval battle is left out.
-    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent, NetPeer onlyPeer = null)
+    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
     {
         var participants = new List<MissionParticipant>();
         foreach (var player in playerManager.Players)
         {
             if (retentionPolicy.RefusesEntry(mapEventId, player.ControllerId) ||
                 !playerManager.TryGetPeer(player.ControllerId, out var peer) ||
-                (onlyPeer != null && onlyPeer != peer) ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) ||
                 mapEvent.FindMapEventParty(party.Party, out var side) is not MapEventParty mapEventParty ||
                 !objectManager.TryGetIdWithLogging(side, out var sideId) ||

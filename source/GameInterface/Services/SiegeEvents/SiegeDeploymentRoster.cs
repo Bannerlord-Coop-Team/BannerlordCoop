@@ -13,8 +13,12 @@ public interface ISiegeDeploymentRoster : IGameAbstraction
     void RecordStart(string id, MapEvent battle, IEnumerable<(string Controller, MapEventParty Member)> participants);
     void Enter(string id, string controller);
     bool WasInvited(string id, string controller, MapEventParty member, out bool entered);
+    bool IsKeepOpen(string id);
+    /// <summary>Moves an invited party outside if it missed the opening and someone else has entered.</summary>
     void RecordStartSent(string id, string controller);
+    /// <summary>After the keep opens, a player who has yet to enter it is still leaving the walls.</summary>
     bool IsWallsDeparture(string id, string controller);
+    /// <summary>Removes the invitation so the party deploys outside if it rejoins the walls battle.</summary>
     void Depart(string id, string controller);
     bool DeploysOutside(string id, PartyBase party);
     void Forget(string id);
@@ -83,6 +87,12 @@ internal sealed class SiegeDeploymentRoster : ISiegeDeploymentRoster
             entered = opening.Entered.Contains(controller);
             return true;
         }
+    }
+
+    public bool IsKeepOpen(string id)
+    {
+        lock (gate)
+            return openings.TryGetValue(id, out var opening) && opening.IsKeep;
     }
 
     public void RecordStartSent(string id, string controller)
