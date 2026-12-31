@@ -111,7 +111,29 @@ public class SiegeKeepStageTests : MapEventTestBase
             broker.Publish(this, new CampaignTick());
         }, keep.DisabledMethods);
         Assert.Equal(2, LockedSeats());
-        StartKeepMission(keep, expectedStarts: 2);
+        if (leaderAlreadyEntered)
+        {
+            StartKeepMission(keep, expectedStarts: 2);
+            Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
+        }
+        else
+        {
+            // Both messages arrive before the next frame. The walls empty while the keep leader is loading.
+            Server.SimulateMessage(leader.NetPeer, new NetworkBattleStartRequest("keep-start",
+                (int)BattleStartMode.Mission, mapEventId, keep.Battle.AttackerPartyId), markGameThread: false);
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId), markGameThread: false);
+            Assert.DoesNotContain(Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+            var membership = Server.Resolve<IMissionManager>();
+            Assert.True(membership.TryGetControllers(mapEventId, out var walls));
+            Assert.Equal("keep-joiner", Assert.Single(walls));
+
+            Server.Call(() => Server.PumpGameThread(), MissionStartMethods(keep));
+            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+                reply => reply.RequestId == "keep-start").Accepted);
+            Assert.False(membership.TryGetControllers(mapEventId, out _));
+            Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
+        }
         var opening = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
         joiner.InternalMessages.Clear();
         Server.Call(() =>
@@ -124,12 +146,6 @@ public class SiegeKeepStageTests : MapEventTestBase
                 return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
                     reply => reply.RequestId == id).Accepted;
             }
-
-            // The last walls departure can briefly empty the shared instance while the leader is loading.
-            void EnterKeep() => Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
-            if (leaderAlreadyEntered) EnterKeep();
-            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
-            if (!leaderAlreadyEntered) EnterKeep();
 
             Assert.True(Request("missed-keep"));
             var retry = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>());
@@ -453,13 +469,13 @@ public class SiegeKeepStageTests : MapEventTestBase
             .Count(start => start.IsLordsHall));
     }
 
+    private static IEnumerable<MethodBase> MissionStartMethods(KeepStage keep) => keep.DisabledMethods
+        .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)));
+
     private void StartMission(KeepStage keep, string requestId)
     {
-        var spawnSettings = keep.DisabledMethods
-            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
-            .ToList();
         Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, new NetworkBattleStartRequest(requestId,
-            (int)BattleStartMode.Mission, keep.Battle.MapEventId, keep.Battle.AttackerPartyId)), spawnSettings);
+            (int)BattleStartMode.Mission, keep.Battle.MapEventId, keep.Battle.AttackerPartyId)), MissionStartMethods(keep));
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
             reply => reply.RequestId == requestId).Accepted);
     }
