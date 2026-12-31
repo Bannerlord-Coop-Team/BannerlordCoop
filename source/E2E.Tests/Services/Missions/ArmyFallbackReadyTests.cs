@@ -121,7 +121,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
                 Assert.True(leader.ObjectManager.TryGetObject<Hero>(heroes[0], out var hero));
                 Game.Current.PlayerTroop = hero.CharacterObject;
                 Assert.False(own.WasPlayerHeroSupplied());
-                Assert.All(own.GetCommittedSupplyByParty(), party => Assert.Equal(0, party.committed));
+                Assert.Equal(0, Assert.Single(own.GetCommittedSupplyByParty()).committed);
                 Assert.Same(Hero.MainHero.CharacterObject, Assert.Single(own.SupplyTroops(1)).Troop);
                 returning.OnMissionTick(0f);
             });

@@ -117,11 +117,11 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             supplier.SetReserve(new[] { new PartyReserve(partyId, suppliedCount: 2, entries: Entries(characterId, count: 5)) },
                 sideTotal: 10, playerOwnedParties: 1, authoritativeBattleSize: 12);
             supplier.ClaimRecoveryTroops(partyId, new Dictionary<string, int> { [characterId] = 3 },
-                seed => seed < 502, new HashSet<int>());
+                seed => seed < 503, new HashSet<int>());
 
             // The army splits later waves from this grant, so queued troops still need a slot.
             var grant = Assert.Single(supplier.GetArmyGrants(new[] { partyId }));
-            Assert.Equal(new[] { 502, 503, 504 }, grant.Remaining().Entries.Select(entry => entry.Seed));
+            Assert.Equal(new[] { 503, 504 }, grant.Remaining().Entries.Select(entry => entry.Seed));
         });
     }
 
