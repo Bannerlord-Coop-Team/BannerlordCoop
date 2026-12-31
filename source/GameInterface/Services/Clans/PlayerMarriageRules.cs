@@ -47,8 +47,8 @@ public class PlayerMarriageRules : IPlayerMarriageRules
         var member = leader == firstHero ? secondHero : firstHero;
         if (member.Clan != leader.Clan)
         {
-            if (Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(leader, member) != leader.Clan)
-                return false;
+            var clan = Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(leader, member);
+            if (clan != leader.Clan && clan != member.Clan) return false;
             clanJoinRules.Apply(member, leader.Clan);
         }
 
