@@ -691,6 +691,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="Le tue truppe per la fortezza sono pronte. In attesa degli altri giocatori." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Mura conquistate. I difensori si sono ritirati nella fortezza. Attacca per scegliere fino a {TROOP_COUNT} truppe entro {SECONDS} secondi." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Mura conquistate. I difensori si sono ritirati nella fortezza. Nella fortezza non c'è più posto per te, vedrai il risultato." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Il tuo gruppo non sta più assediando l'insediamento." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Solo il comandante dell'assedio può ordinare l'assalto." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_player_involved" text="Non disponibile mentre un giocatore è coinvolto in questo assedio." /> <!-- Not available while a player is involved in this siege. -->
     <string id="str_coop_succession_appoint_button" text="Nomina capo del clan" /> <!-- Appoint Clan Leader -->
