@@ -1,9 +1,10 @@
-using Common;
+﻿using Common;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages.RomanceFlow;
+using GameInterface.Services.Heroes.RomanceFlow;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -57,9 +58,13 @@ internal class MarriageActionPatches
 {
     [HarmonyPatch(nameof(MarriageAction.Apply))]
     [HarmonyPrefix]
-    private static bool ApplyPrefix()
+    private static bool ApplyPrefix(Hero firstHero, Hero secondHero, bool showNotification)
     {
-        if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed()) return true;
+        if (ModInformation.IsClient) return CallOriginalPolicy.IsOriginalAllowed();
+        if (!ContainerProvider.TryResolve<IMarriageCompletion>(out var completion)) return true;
+
+        if (completion.TryPrepare(firstHero, secondHero, out var marry, showNotification))
+            marry();
         return false;
     }
 }

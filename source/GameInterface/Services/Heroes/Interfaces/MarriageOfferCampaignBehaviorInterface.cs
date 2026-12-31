@@ -158,7 +158,11 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         bool married = MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
         if (married)
         {
-            MarryHeroesViaOffer(playerClanHero, otherClanHero);
+            if (!MarryHeroesViaOffer(playerClanHero, otherClanHero))
+            {
+                network.SendAll(new NetworkMarriageOfferCanceled(playerHeroId, playerClanHeroId, otherClanHeroId));
+                return;
+            }
         }
         else
         {
@@ -320,11 +324,16 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         network.SendAll(new NetworkMarriageOfferSent(playerHeroId, playerClanHeroId, otherClanHeroId));
     }
 
-    private void MarryHeroesViaOffer(Hero playerClanHero, Hero otherClanHero)
+    private bool MarryHeroesViaOffer(Hero playerClanHero, Hero otherClanHero)
     {
-        // Vanilla gives this relation to the main hero, so give it to the player leading the offered hero's clan
-        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerClanHero.Clan.Leader, otherClanHero.Clan.Leader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+        var playerLeader = playerClanHero.Clan.Leader;
+        var otherLeader = otherClanHero.Clan.Leader;
         MarriageAction.Apply(playerClanHero, otherClanHero);
+        if (playerClanHero.Spouse != otherClanHero) return false;
+
+        // The bonus belongs to the leaders of the two original clans.
+        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+        return true;
     }
 
     private void RemoveEngagement(Dictionary<Hero, Hero> waitingOffers, Hero playerClanHero)

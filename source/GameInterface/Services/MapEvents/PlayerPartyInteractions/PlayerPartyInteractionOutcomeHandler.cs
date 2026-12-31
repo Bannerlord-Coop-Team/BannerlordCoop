@@ -6,6 +6,7 @@ using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Heroes.RomanceFlow;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -100,6 +101,7 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IClanJoinRules clanJoinRules;
     private readonly IClanLeaveRules clanLeaveRules;
     private readonly IPlayerMarriageRules playerMarriageRules;
+    private readonly IMarriageCompletion marriageCompletion;
     private readonly IPlayerDivorceRules playerDivorceRules;
     private readonly IPlayerMapTracking mapTracking;
     private readonly IKingdomClanLimit kingdomClanLimit;
@@ -112,6 +114,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
+        IMarriageCompletion marriageCompletion,
         IPlayerDivorceRules playerDivorceRules,
         IPlayerMapTracking mapTracking,
         IKingdomClanLimit kingdomClanLimit,
@@ -123,6 +126,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.clanJoinRules = clanJoinRules;
         this.clanLeaveRules = clanLeaveRules;
         this.playerMarriageRules = playerMarriageRules;
+        this.marriageCompletion = marriageCompletion;
         this.playerDivorceRules = playerDivorceRules;
         this.mapTracking = mapTracking;
         this.kingdomClanLimit = kingdomClanLimit;
@@ -569,7 +573,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         }
 
         // Check marriages before applying anything, otherwise a hero offered as a troop has already moved party and fails the check.
-        var marriages = new List<(Hero Hero, Hero Spouse)>();
+        var marriages = new List<(Hero Hero, Hero Spouse, Action Marry)>();
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return PlayerPartyTradeRefusedReason.MarriageUnavailable;
 
@@ -599,14 +603,9 @@ internal class PlayerPartyInteractionOutcomeHandler
             executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
         }
 
-        foreach (var (hero, spouse) in marriages)
-        {
-            // GetClanAfterMarriage keeps the clan of a first hero who IsHumanPlayerCharacter, so the npc always joins the player's clan.
-            if (spouse.IsPlayerHero())
-                MarriageAction.Apply(spouse, hero);
-            else
-                MarriageAction.Apply(hero, spouse);
-        }
+        foreach (var marriage in marriages)
+            marriage.Marry();
+
         return PlayerPartyTradeRefusedReason.None;
     }
 
@@ -632,7 +631,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         return PlayerPartyTradeRefusedReason.None;
     }
 
-    private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse)> marriages)
+    private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse, Action Marry)> marriages)
     {
         foreach (var offer in offeredMarriages)
         {
@@ -652,7 +651,10 @@ internal class PlayerPartyInteractionOutcomeHandler
                 return false;
             }
 
-            marriages.Add((hero, spouse));
+            // Resolve the destination for every pair before trading anything, keeping the player first.
+            if (spouse.IsPlayerHero()) (hero, spouse) = (spouse, hero);
+            if (!marriageCompletion.TryPrepare(hero, spouse, out var marry)) return false;
+            marriages.Add((hero, spouse, marry));
         }
 
         return true;
