@@ -108,7 +108,7 @@ internal class PopupMessageHandler : IHandler
         return screens.Any(screen => screen is GauntletInitialScreen);
     }
 
-    private static void ShowPopup(string text)
+    internal static void ShowPopup(string text)
     {
         string title = new TextObject("{=str_coop_notice_title}Notice").ToString();
         string ok = SharedTexts.Ok.ToString();
