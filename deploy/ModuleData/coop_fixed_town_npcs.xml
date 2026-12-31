@@ -1862,4 +1862,34 @@
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_a19dff66"
+    name="{=!}Mors Messor"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.empire"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_EW6"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="How curious... you can see me. That rarely happens. Pay me no mind, traveller. Build your kingdoms, make your memories. Every road has an end, every soul... an inevitable reunion. Until then, I shall be waiting."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_empire" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.assassin_hood" />
+        <equipment slot="Cape" id="Item.brass_scale_shoulders" />
+        <equipment slot="Body" id="Item.assassin_armor" />
+        <equipment slot="Gloves" id="Item.guarded_padded_vambrace" />
+        <equipment slot="Leg" id="Item.assassin_boot" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
 </NPCCharacters>
