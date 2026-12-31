@@ -24,7 +24,7 @@ public sealed class UiWidget
     internal object Layer;
     internal object NotificationScene;
     internal bool ContentTruncated;
-    internal bool IsSupportedButton;
+    internal bool SupportsClick;
     internal string FullText;
     internal string FullValue;
     public int Parent { get; set; }

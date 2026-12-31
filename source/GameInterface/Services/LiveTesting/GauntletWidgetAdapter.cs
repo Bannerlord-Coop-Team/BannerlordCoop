@@ -32,7 +32,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     public const int MaximumLayers = 128;
     public const int MaximumRoots = 128;
 
-    // Vanilla subclasses whose click ends in ButtonWidget.HandleClick; any other subclass stays rejected.
+    // Vanilla types whose click ends in ButtonWidget.HandleClick, besides quest rows; any other subclass stays rejected.
     private static readonly HashSet<Type> SupportedButtons = new HashSet<Type>
     {
         typeof(ButtonWidget),
@@ -169,7 +169,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             NotificationScene = widget is SceneWidget scene && CanContinueScene(scene) ? scene.Scene : null,
             Id = Limit(widget.Id), Type = Limit(widget.GetType().Name), Redacted = redacted,
             Text = Limit(label), Value = Limit(value),
-            IsSupportedButton = SupportsClick(widget), FullText = label, FullValue = value,
+            SupportsClick = SupportsClick(widget), FullText = label, FullValue = value,
             ContentTruncated = label?.Length > 128 || value?.Length > 128,
             X = widget.GlobalPosition.X, Y = widget.GlobalPosition.Y, Width = widget.Size.X, Height = widget.Size.Y,
             Visible = visible && InsideClips(widget, point), Enabled = enabled,
