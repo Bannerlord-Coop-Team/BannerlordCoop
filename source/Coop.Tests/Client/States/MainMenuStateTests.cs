@@ -15,6 +15,7 @@ using GameInterface.Services.UI.JoinCancel;
 using GameInterface.Services.UI.Messages;
 using Moq;
 using System;
+using System.Threading;
 using TaleWorlds.Localization;
 using Xunit;
 using Xunit.Abstractions;
@@ -179,9 +180,25 @@ namespace Coop.Tests.Client.States
         {
             var state = StartDialing();
 
-            state.Handle_CancelJoinAttempt(Payload(new CancelJoinAttempt()));
-            state.Dispose();
-            DrainGameThread();
+            using var gameThreadBlocked = new ManualResetEventSlim(false);
+            using var releaseGameThread = new ManualResetEventSlim(false);
+            try
+            {
+                GameThread.Run(() =>
+                {
+                    gameThreadBlocked.Set();
+                    releaseGameThread.Wait();
+                });
+                Assert.True(gameThreadBlocked.Wait(TimeSpan.FromSeconds(5)));
+
+                state.Handle_CancelJoinAttempt(Payload(new CancelJoinAttempt()));
+                state.Dispose();
+            }
+            finally
+            {
+                releaseGameThread.Set();
+                DrainGameThread();
+            }
 
             Assert.Empty(clientComponent.TestMessageBroker.GetMessagesFromType<EndCoopMode>());
         }

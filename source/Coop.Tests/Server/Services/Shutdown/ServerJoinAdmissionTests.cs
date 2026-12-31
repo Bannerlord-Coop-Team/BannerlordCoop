@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using Autofac;
+using Common;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
@@ -6,6 +7,7 @@ using Common.Network.Messages;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Tests.Utils;
+using Coop.Core;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Configuration;
@@ -34,6 +36,7 @@ using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Save.Messages;
+using GameInterface.Services.UI.Messages;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Moq;
@@ -97,25 +100,38 @@ public class ServerJoinAdmissionTests
     }
 
     [Theory]
-    [InlineData("", true, "This server needs a password. Ask its owner.")]
-    [InlineData("wrong", false, PasswordPopup)]
-    public void DirectPasswordReject_OffersTheSameDestinationWithoutASecondPopup(
-        string suppliedPassword, bool enableSteamInvites, string expectedPrompt)
+    [InlineData("", "This server needs a password. Ask its owner.")]
+    [InlineData("wrong", PasswordPopup)]
+    public void DirectPasswordReject_AsksForThePasswordWithoutASecondPopup(string suppliedPassword, string expectedPrompt)
     {
         using var broker = new TestMessageBroker();
-        using var cancellation = new CancellationTokenSource();
-        using var server = CreateServer(new TestMessageBroker(), new ServerJoinAdmission(), cancellation);
-
-        int port = RunLoopback(broker, server.OnConnectionRequest, suppliedPassword,
-            () => broker.GetMessagesFromType<EndCoopMode>().Any(),
-            intent: JoinIntent.PlayerDirect, enableSteamInvites: enableSteamInvites);
+        RunLoopback(broker, joinsOpen: true, suppliedPassword,
+            () => broker.GetMessagesFromType<EndCoopMode>().Any(), intent: JoinIntent.PlayerDirect);
 
         Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
-        var retry = Assert.IsType<DirectJoinRetry>(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordRetry);
-        Assert.Equal(expectedPrompt, retry.Prompt.ToString());
-        var join = retry.WithPassword(Password);
-        Assert.Equal(IPAddress.Loopback, join.Address);
-        Assert.Equal(port, join.Port);
+        Assert.Equal(expectedPrompt, Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordPrompt?.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectRetry_KeepsTheDestinationAndInvitesAfterTeardown(bool enableSteamInvites)
+    {
+        var builder = new ContainerBuilder();
+        var config = new NetworkConfig { Address = "::1", Port = 4300, Token = "wrong" };
+        var advertisement = new SessionAdvertisementConfig { EnableSteamInvites = enableSteamInvites };
+        builder.RegisterInstance(config).As<INetworkConfig>();
+        builder.RegisterInstance(advertisement);
+
+        Func<string, AttemptJoin> retry;
+        using (var session = builder.Build())
+        {
+            retry = CoopartiveMultiplayerExperience.CaptureDirectJoin(session);
+        }
+
+        var join = retry(Password);
+        Assert.Equal(IPAddress.IPv6Loopback, join.Address);
+        Assert.Equal(4300, join.Port);
         Assert.Equal(enableSteamInvites, join.EnableSteamInvites);
         Assert.Equal(Password, join.Password);
     }
@@ -148,7 +164,7 @@ public class ServerJoinAdmissionTests
 
         RunLoopback(broker, joinsOpen, suppliedPassword, () => !shown.IsEmpty, session, intent);
 
-        Assert.Null(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordRetry);
+        Assert.Null(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordPrompt);
         Assert.Equal(expected, Assert.Single(shown));
         GC.KeepAlive(tearDown);
     }
@@ -496,22 +512,20 @@ public class ServerJoinAdmissionTests
         Mock.Of<IModConfig>(config => config.Data == new ModConfigData { ModOptions = new ModOptionsData { MaxPlayers = maxPlayers } }));
 
     /// <summary>Connects a real client to a loopback server transport and pumps both until <paramref name="complete"/>.</summary>
-    private static int RunLoopback(
+    private static void RunLoopback(
         TestMessageBroker broker,
         Action<ConnectionRequest> onConnectionRequest,
         string suppliedPassword,
         Func<bool> complete,
         CancellationTokenSource? session = null,
-        JoinIntent intent = JoinIntent.AutoConnect,
-        bool enableSteamInvites = false)
+        JoinIntent intent = JoinIntent.AutoConnect)
     {
         using var ownSession = new CancellationTokenSource();
         var cancellation = session ?? ownSession;
         using var client = new CoopClient(CreateConfig(suppliedPassword).Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
             Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation,
-            joinAttempt: JoinAttemptPresentation.For(intent),
-            advertisementConfig: new SessionAdvertisementConfig { EnableSteamInvites = enableSteamInvites });
+            joinAttempt: JoinAttemptPresentation.For(intent));
         var serverListener = new EventBasedNetListener();
         serverListener.ConnectionRequestEvent += request => onConnectionRequest(request);
         var serverTransport = new NetManager(serverListener);
@@ -524,7 +538,6 @@ public class ServerJoinAdmissionTests
             clientTransport.Connect(IPAddress.Loopback.ToString(), serverTransport.LocalPort, suppliedPassword);
 
             PumpUntil(serverTransport, clientTransport, cancellation.Token, complete);
-            return serverTransport.LocalPort;
         }
         finally
         {

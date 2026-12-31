@@ -6,7 +6,6 @@ using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Coop.Core.Client.Messages;
-using Coop.Core.Common.Configuration;
 using Coop.Core.Common.Network;
 using Coop.Core.Common.Session;
 using Coop.Core.Common.Services.Connection.Messages;
@@ -49,7 +48,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
     private readonly bool promptForPassword;
-    private readonly bool enableSteamInvites;
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
@@ -64,15 +62,13 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         CancellationTokenSource sessionCancellation,
         // Optional so the tests that build this client directly don't need a recorder.
         IBattleBenchmarkRecorder battleBenchmark = null,
-        JoinAttemptPresentation joinAttempt = null,
-        SessionAdvertisementConfig advertisementConfig = null)
+        JoinAttemptPresentation joinAttempt = null)
         : base(config, serializer, reliableMessageBatcher, sessionCancellation, battleBenchmark)
     {
         this.messageBroker = messageBroker;
         this.packetManager = packetManager;
         this.messagePacketHandler = messagePacketHandler;
         promptForPassword = joinAttempt?.Intent == JoinIntent.PlayerDirect;
-        enableSteamInvites = advertisementConfig?.EnableSteamInvites == true;
     }
 
     public override void OnConnectionRequest(ConnectionRequest request)
@@ -156,13 +152,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             {
                 if (promptForPassword && rejectCode == ConnectionRejectCode.IncorrectPassword)
                 {
-                    var prompt = string.IsNullOrEmpty(Config.Token)
-                        ? new TextObject("{=str_coop_connection_password_needed}This server needs a password. Ask its owner.")
-                        : GetRejectMessage(rejectCode);
-                    messageBroker.Publish(this, new EndCoopMode
-                    {
-                        PasswordRetry = new DirectJoinRetry(peer.Address, peer.Port, enableSteamInvites, prompt),
-                    });
+                    messageBroker.Publish(this, new EndCoopMode { PasswordPrompt = GetPasswordPrompt() });
                     return;
                 }
 
@@ -217,6 +207,14 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             Logger.Warning(ex, "Server sent a malformed disconnect reason");
             return null;
         }
+    }
+
+    private TextObject GetPasswordPrompt()
+    {
+        if (string.IsNullOrEmpty(Config.Token))
+            return new TextObject("{=str_coop_connection_password_needed}This server needs a password. Ask its owner.");
+
+        return GetRejectMessage(ConnectionRejectCode.IncorrectPassword);
     }
 
     private static TextObject GetRejectMessage(ConnectionRejectCode rejectCode)

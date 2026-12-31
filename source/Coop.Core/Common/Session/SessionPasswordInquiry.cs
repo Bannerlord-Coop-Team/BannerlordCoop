@@ -31,8 +31,10 @@ internal sealed class SessionPasswordInquiry
 
     public void Show(JoinIntent intent, TextObject prompt, Action<string> join, Action cancel = null)
     {
-        // An incoming Steam invite can supersede a Direct prompt before a new client starts.
+        // Keep the open prompt for a repeated request of the same kind.
         if (pending != null && pendingIntent == intent) return;
+
+        // An incoming Steam invite can supersede a Direct prompt before a new client starts.
         Invalidate();
 
         TextInquiryData inquiry = null;
