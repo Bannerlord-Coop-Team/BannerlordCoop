@@ -61,7 +61,7 @@ namespace Coop.Core
         private volatile bool hostedSession;
         private volatile bool clientConnectedOnce;
         private readonly SessionPasswordInquiry passwordInquiry =
-            new SessionPasswordInquiry(data => InformationManager.ShowTextInquiry(data));
+            new SessionPasswordInquiry(data => InformationManager.ShowTextInquiry(data), InformationManager.HideInquiry);
         private int coopStartGeneration;
         // Bumped when a new host attempt starts, so a prior attempt's deferred exit handling drops out.
         private volatile int hostSessionGeneration;

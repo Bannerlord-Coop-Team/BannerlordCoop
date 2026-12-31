@@ -10,21 +10,30 @@ namespace Coop.Core.Common.Session;
 internal sealed class SessionPasswordInquiry
 {
     private readonly Action<TextInquiryData> showInquiry;
+    private readonly Action hideInquiry;
     private volatile TextInquiryData pending;
     private JoinIntent pendingIntent;
 
-    public SessionPasswordInquiry(Action<TextInquiryData> showInquiry)
+    public SessionPasswordInquiry(Action<TextInquiryData> showInquiry, Action hideInquiry)
     {
         this.showInquiry = showInquiry;
+        this.hideInquiry = hideInquiry;
     }
 
-    // Starting a client or host invalidates callbacks from the previous menu.
-    public void Invalidate() => pending = null;
+    // Starting a client or host ends the previous menu's prompt, otherwise it stays up with dead buttons.
+    public void Invalidate()
+    {
+        if (pending == null) return;
+
+        pending = null;
+        hideInquiry();
+    }
 
     public void Show(JoinIntent intent, TextObject prompt, Action<string> join, Action cancel = null)
     {
         // An incoming Steam invite can supersede a Direct prompt before a new client starts.
         if (pending != null && pendingIntent == intent) return;
+        Invalidate();
 
         TextInquiryData inquiry = null;
         inquiry = new TextInquiryData(

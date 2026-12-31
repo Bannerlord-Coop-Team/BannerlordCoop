@@ -175,6 +175,18 @@ namespace Coop.Tests.Client.States
         }
 
         [Fact]
+        public void CancelJoinAttempt_QueuedBehindARejection_DoesNotEndCoopAgain()
+        {
+            var state = StartDialing();
+
+            state.Handle_CancelJoinAttempt(Payload(new CancelJoinAttempt()));
+            state.Dispose();
+            DrainGameThread();
+
+            Assert.Empty(clientComponent.TestMessageBroker.GetMessagesFromType<EndCoopMode>());
+        }
+
+        [Fact]
         public void Dispose_WhileDialing_TakesTheWholeScreenDown()
         {
             // Container teardown after a rejected or failed start disposes this state with no
