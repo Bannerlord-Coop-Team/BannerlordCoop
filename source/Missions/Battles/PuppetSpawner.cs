@@ -592,14 +592,8 @@ public class PuppetSpawner : IPuppetSpawner
         var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
         if (isOwnHero && relief != null)
         {
-            if (!relief.HasPlayerReserve) return WaitForSiege(data.AgentId, "player reserve");
-            if (relief.EnterOutside)
-            {
-                if (!siegeDeployment.IsReady(relief)) return WaitForSiege(data.AgentId, "peer replays");
-                if (!siegeDeployment.TryPrepare(relief)) return WaitForSiege(data.AgentId, "exterior ground");
-                origin.DeployOutside = true;
-                relief.Place(buildData);
-            }
+            if (!siegeDeployment.TryPlaceReturnedHero(relief, origin, buildData, out var waitingFor))
+                return WaitForSiege(data.AgentId, waitingFor);
             warnedSiegeWait.Remove(data.AgentId);
         }
 

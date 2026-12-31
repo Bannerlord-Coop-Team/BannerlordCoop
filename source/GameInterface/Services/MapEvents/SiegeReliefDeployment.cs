@@ -24,10 +24,10 @@ public sealed class SiegeReliefDeployment : MissionLogic
     private readonly CoopTroopSupplier attackers;
     private readonly CoopTroopSupplier player;
     private readonly bool lateJoin;
+    private readonly Func<IEnumerable<Vec2>> pendingAttackers;
     private readonly Dictionary<BattleSideEnum, Queue<Vec3>> positions = new();
     private readonly Dictionary<Agent, Vec3> deployment = new();
     private Vec2 direction;
-    private Func<IEnumerable<Vec2>> pendingAttackers;
     private float lastFlankCheck = -1f;
 
     public bool HasPlayerReserve => player.PlayerDeploysOutside.HasValue;
@@ -36,23 +36,23 @@ public sealed class SiegeReliefDeployment : MissionLogic
     internal bool ShouldReportRefusal => player.PlayerDeploysOutside ?? lateJoin;
 
     public SiegeReliefDeployment(CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier,
-        BattleSideEnum playerSide, bool isLateJoin)
+        BattleSideEnum playerSide, bool isLateJoin, Func<IEnumerable<Vec2>> pendingAttackers)
     {
         defenders = defenderSupplier;
         attackers = attackerSupplier;
         player = playerSide == BattleSideEnum.Attacker ? attackers : defenders;
         lateJoin = isLateJoin;
+        this.pendingAttackers = pendingAttackers ?? throw new ArgumentNullException(nameof(pendingAttackers));
     }
 
     /// <summary>SetupTeams can spawn the whole party synchronously. Resolve safe ground before it starts.</summary>
-    public bool TryPrepare(Func<IEnumerable<Vec2>> pendingAttackers)
+    public bool TryPrepare()
     {
-        this.pendingAttackers = pendingAttackers;
         return (!defenders.RequiresExterior || TryPrepare(BattleSideEnum.Defender)) &&
             (!attackers.RequiresExterior || TryPrepare(BattleSideEnum.Attacker));
     }
 
-    private bool TryPrepare(BattleSideEnum side, bool reinforcement = false)
+    private bool TryPrepare(BattleSideEnum side, bool allowOccupiedFlank = false)
     {
         positions.TryGetValue(side, out var previous);
         bool defender = side == BattleSideEnum.Defender;
@@ -67,7 +67,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
         if (gate != null)
             forward = (gate.GetGlobalFrame().origin.AsVec2 - markers[0]).Normalized();
 
-        var ground = FindPositions(side, markers, forward, enemies, Project, previous, reinforcement);
+        var ground = FindPositions(side, markers, forward, enemies, Project, previous, allowOccupiedFlank);
         if (ground.Count == 0) return false;
         direction = forward;
         positions[side] = ground;
@@ -110,7 +110,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
     }
 
     internal static Queue<Vec3> FindPositions(BattleSideEnum side, IReadOnlyList<Vec2> markers,
-        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project, Queue<Vec3> previous = null, bool reinforcement = false)
+        Vec2 forward, Vec2[] enemies, Func<Vec2, Vec3?> project, Queue<Vec3> previous = null, bool allowOccupiedFlank = false)
     {
         if (previous != null && previous.All(frame => Clearance(frame.AsVec2, enemies) >= SafeDistanceSquared))
             return previous;
@@ -122,7 +122,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
             var flank = CollectFlank(offset, markers, forward, enemies, project);
             var clear = FindClearPositions(flank);
             if (clear.Count >= MinimumPositions) return clear;
-            if (reinforcement && flank.Count > 0) blocked.Add(flank);
+            if (allowOccupiedFlank && flank.Count > 0) blocked.Add(flank);
         }
 
         // Never block a mixed reinforcement wave behind a relief soldier. All candidates
@@ -188,7 +188,8 @@ public sealed class SiegeReliefDeployment : MissionLogic
         if (data.AgentOrigin is not CoopAgentOrigin origin || !origin.DeployOutside) return;
         var side = data.AgentTeam.Side;
 
-        if (Mission.IsDeploymentFinished || !positions.ContainsKey(side)) TryPrepare(side, reinforcement: true);
+        // A failed refresh keeps the last usable positions for this side.
+        if (Mission.IsDeploymentFinished || !positions.ContainsKey(side)) TryPrepare(side, allowOccupiedFlank: true);
         if (!positions.TryGetValue(side, out var frames))
             throw new InvalidOperationException($"No ground outside the walls for {side} party {origin.MapEventPartyId} in {player.MapEventId}");
 

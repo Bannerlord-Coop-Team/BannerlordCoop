@@ -90,7 +90,8 @@ public class PendingSiegeJoinTests : MapEventTestBase
             Assert.True(controller.Session.TryBegin(id));
             var defenders = new CoopTroopSupplier(id, BattleSideEnum.Defender, join.Client.ObjectManager, null!);
             var attackers = new CoopTroopSupplier(id, BattleSideEnum.Attacker, join.Client.ObjectManager, null!);
-            var relief = new SiegeReliefDeployment(defenders, attackers, BattleSideEnum.Attacker, isLateJoin: false);
+            var relief = new SiegeReliefDeployment(defenders, attackers, BattleSideEnum.Attacker, isLateJoin: false,
+                controller.PendingAttackerPositions);
             void SetReserve(bool outside)
             {
                 var party = new PartyReserve(join.MobilePartyId, 0, Array.Empty<TroopReserveEntry>(),
@@ -99,7 +100,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             }
 
             SetReserve(false);
-            Assert.True(controller.SiegeDeployment.TryEnter(relief));
+            Assert.Equal(SiegeEntryResult.Entered, controller.SiegeDeployment.TryEnter(relief, deadlinePassed: false));
             SetReserve(true);
             Assert.True(relief.EnterOutside);
             controller.SiegeDeployment.ReportRefused(relief);

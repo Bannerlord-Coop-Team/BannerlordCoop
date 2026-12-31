@@ -207,7 +207,7 @@ public class CoopBattleController : CoopMissionController
         replicator = ownedAgentReplicator;
         Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
             missionContext, troopWithdrawal, partyWithdrawal);
-        SiegeDeployment = new SiegeDeploymentCoordinator(Context, relayNetwork, () => puppetSpawner.PendingAttackerPositions());
+        SiegeDeployment = new SiegeDeploymentCoordinator(Context, relayNetwork);
         puppetSpawner = new PuppetSpawner(
             messageBroker,
             objectManager,
@@ -553,6 +553,8 @@ public class CoopBattleController : CoopMissionController
     }
 
     internal bool HasRetainedPlayerAgent(Agent agent) => puppetSpawner.HasRetainedPlayerAgent(agent);
+
+    internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.PendingAttackerPositions();
 
     // The local player just finished their own deployment (Start Battle): the coordinator announces it to the
     // mesh (and marks the battle live if we are the host); on the FIRST commit we reveal the withheld own-party

@@ -35,7 +35,7 @@ public class SiegeReliefDeploymentTests
         Assert.True(first.Count >= 25);
         Assert.All(first, frame => Assert.True(frame.X > 60f));
         Assert.Same(first, SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, Camp, Vec2.Forward,
-            Camp, _ => throw new InvalidOperationException(), first, reinforcement: true));
+            Camp, _ => throw new InvalidOperationException(), first, allowOccupiedFlank: true));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class SiegeReliefDeploymentTests
         var first = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, Camp, Vec2.Forward,
             Array.Empty<Vec2>(), Ground);
         var next = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, Camp, Vec2.Forward,
-            new[] { Right }, Ground, first, reinforcement: true);
+            new[] { Right }, Ground, first, allowOccupiedFlank: true);
         Assert.True(next.Count >= 25);
         Assert.All(next, frame => Assert.True(frame.X < -60f));
     }
@@ -59,7 +59,7 @@ public class SiegeReliefDeploymentTests
     public void Reinforcement_WhenBothFlanksAreOccupied_UsesTheFarthestFlank()
     {
         var wave = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, Camp, Vec2.Forward,
-            Occupied, Ground, reinforcement: true);
+            Occupied, Ground, allowOccupiedFlank: true);
         Assert.NotEmpty(wave);
         Assert.All(wave, frame => Assert.True(frame.X < -60f));
     }

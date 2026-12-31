@@ -43,8 +43,8 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
         // engine auto-deploys, which the deployment patches suppress on non-authority clients — an
         // unknown-authority run would suppress them everywhere. Bounded so a lost election reply
         // cannot stall the mission in deployment forever.
-        _authorityWait += dt;
-        if (!SiegeMissionAuthorityGate.IsAuthorityKnown && _authorityWait < AuthorityWaitDeadline) return;
+        _entryWait += dt;
+        if (!SiegeMissionAuthorityGate.IsAuthorityKnown && _entryWait < EntryWaitDeadline) return;
 
         if (!SiegeMissionAuthorityGate.IsAuthorityKnown) _deployedWithoutAuthority = true;
 
@@ -62,31 +62,30 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
         }
 
         if (_invalidEntry) return;
-        var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
-        if (!_entryPrepared && relief != null)
-        {
-            var deployment = Mission.GetMissionBehavior<CoopBattleController>().SiegeDeployment;
-            // The join-info marker follows the last agent batch, even for a peer with no agents.
-            // A missing replay must neither stall deployment nor let us pick an unseen occupied flank.
-            bool ready = deployment.IsReady(relief);
-            if (!ready && _authorityWait < AuthorityWaitDeadline) return;
-
-            if (!deployment.TryEnter(relief))
-            {
-                _invalidEntry = true;
-                Logger.Error("[BattleSync] Siege deployment refused (ready={Ready}, defender flank={RequiresDefenderFlank}, elapsed={Seconds}s)",
-                    ready, relief.RequiresDefenderFlank, _authorityWait);
-                var message = ready
-                    ? new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")
-                    : new TextObject("{=str_coop_siege_relief_replay_timeout}Timed out waiting for the other players. Returning to the campaign map.");
-                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(message));
-                Mission.EndMission();
-                return;
-            }
-        }
-
+        if (!_entryPrepared && !TryPrepareEntry()) return;
         _entryPrepared = true;
         base.OnMissionTick(dt);
+    }
+
+    private bool TryPrepareEntry()
+    {
+        var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
+        if (relief == null) return true;
+
+        var deployment = Mission.GetMissionBehavior<CoopBattleController>().SiegeDeployment;
+        var result = deployment.TryEnter(relief, deadlinePassed: _entryWait >= EntryWaitDeadline);
+        if (result == SiegeEntryResult.Waiting) return false;
+        if (result == SiegeEntryResult.Entered) return true;
+
+        _invalidEntry = true;
+        Logger.Error("[BattleSync] Siege deployment refused (reason={Reason}, defender flank={RequiresDefenderFlank}, elapsed={Seconds}s)",
+            result, relief.RequiresDefenderFlank, _entryWait);
+        var message = result == SiegeEntryResult.ReplayTimeout
+            ? new TextObject("{=str_coop_siege_relief_replay_timeout}Timed out waiting for the other players. Returning to the campaign map.")
+            : new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.");
+        MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(message));
+        Mission.EndMission();
+        return false;
     }
 
     public override void OnSetupTeamsFinished()
@@ -96,7 +95,7 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
             base.OnSetupTeamsFinished();
     }
 
-    private const float AuthorityWaitDeadline = 15f;
-    private float _authorityWait;
+    private const float EntryWaitDeadline = 15f;
+    private float _entryWait;
     private bool _deployedWithoutAuthority;
 }

@@ -90,7 +90,7 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
         Hero defenderLeader = MapEvent.PlayerMapEvent.DefenderSide.LeaderParty.LeaderHero;
         TextObject defenderGeneralName = defenderLeader?.Name;
 
-        var mission = MissionState.OpenNew("SiegeMissionWithDeployment", rec, (InitializeMissionBehaviorsDelegate)delegate
+        var mission = MissionState.OpenNew("SiegeMissionWithDeployment", rec, currentMission =>
         {
             var defenderSupplier = new CoopTroopSupplier(mapEventId, BattleSideEnum.Defender, objectManager,
                 agentBudget);
@@ -165,7 +165,9 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
                 : new MissionSiegeEnginesLogic(defenderWeapons, attackerWeapons));
             if (!isSallyOut)
             {
-                behaviors.Add(new SiegeReliefDeployment(defenderSupplier, attackerSupplier, PartyBase.MainParty.Side, isLateJoin));
+                // The battle controller is attached after OpenNew returns.
+                behaviors.Add(new SiegeReliefDeployment(defenderSupplier, attackerSupplier, PartyBase.MainParty.Side, isLateJoin,
+                    () => currentMission.GetMissionBehavior<CoopBattleController>().PendingAttackerPositions()));
                 behaviors.Add(new BattleDebugCommands.SiegeSpawnDiagnostics());
             }
             behaviors.Add(new SiegeDeploymentHandler(isPlayerAttacker));
