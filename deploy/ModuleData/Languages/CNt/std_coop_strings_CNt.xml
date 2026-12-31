@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="對話期間無法回報錯誤。" /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="邀請好友" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="我卡住了" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="強制讓您的部隊脫離任何俘虜狀態、戰鬥、圍城營地、定居點或所跟隨的軍團？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="強制讓你的部隊脫離戰鬥、圍城營地、定居點或所跟隨的軍團？如果仍有人關押你，你將繼續被俘。" /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="用戶端無法管理戰役選項；由主機負責管理。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="定居點內的每日金幣變化已停用（模組設定）" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="藏身處戰鬥尚未完成同步。請再次嘗試加入。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -554,6 +554,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="合作模式選項" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="租用伺服器" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="回報合作模式錯誤" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="請先重新啟動《騎馬與砍殺 II：領主》再進入單人模式。重新啟動前，合作模式的變更仍會生效，您將無法儲存遊戲。" /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="存檔「{SAVE_NAME}」是使用NavalDLC建立的，關閉War Sails時無法載入。請架設未使用NavalDLC建立的存檔，或開啟War Sails。" /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="存檔「{SAVE_NAME}」未使用NavalDLC建立，而戰役無法在之後加入它。請架設使用NavalDLC建立的存檔，或關閉War Sails。" /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop 與其他模組一起使用時可能不穩定。以下已啟用的模組不受支援：&#xA;&#xA;{MODULES}&#xA;&#xA;繼續使用風險自負。" /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -681,6 +682,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="正在啟動合作伺服器；伺服器啟動後您將自動加入" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="無法建立與主機的Steam連線，且主機未分享可供備援的公開位址" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="在您突入成功前，圍城戰局勢已改變。途中已損失{LOST}名士兵。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="圍城局勢已變。請重新選擇如何幫助守軍。" /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="請靠近圍城營地後再試。" /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="堡壘突擊未能開始。按下「攻擊」以重試。" /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="堡壘突擊即將開始。" /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="堡壘戰鬥已開始。您將會看到結果。" /> <!-- The keep battle has started. You will see the result. -->
@@ -691,8 +694,12 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="您的堡壘戰士兵已準備就緒。正在等待其他玩家。" /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="城牆已被攻佔。守軍已退守堡壘。請在{SECONDS}秒內按下「攻擊」，選擇最多{TROOP_COUNT}名士兵。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="城牆已被攻佔。守軍已退守堡壘。堡壘中已沒有您的位置，您將會看到結果。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="你的部隊已不再圍攻該定居點。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="只有圍城指揮官能下令突擊。" /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="有玩家參與此圍城戰時無法使用。" /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="請等待目前的攻城戰結束。" /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="戰鬥已經開始。突襲圍城營地，在城外加入守軍。" /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="城牆外沒有安全的位置。正在返回戰役地圖。" /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="等待其他玩家逾時。正在返回戰役地圖。" /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="任命家族領袖" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="您的血脈沒有符合資格的繼承人。{HERO}將保留其角色並接掌您的家族。您的旅程將就此結束，重新加入時您將建立新角色。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="任命新的家族領袖" /> <!-- Appoint a New Clan Leader -->
@@ -710,12 +717,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="暫停" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="地圖時間：{MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="我們來談談貿易或議和吧。" /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="正在等待伺服器解除俘虜狀態；本機狀態將由釋放流程恢復。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="恢復俘虜狀態失敗：{ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="已清除本機的定居點/遭遇狀態。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="清除本機遭遇失敗：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="已退出卡住的遊戲選單。" /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="退出遊戲選單失敗：{ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[脫困] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="你仍是俘虜。" /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="無法進行敵對行動：村莊正從最近的敵對行動中恢復。" /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="無法進行敵對行動。" /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="無法強制徵兵：村莊戶數過低。" /> <!-- Unable to force volunteers: the village hearth is too low. -->

@@ -4,10 +4,8 @@ using System.Collections.Concurrent;
 namespace Missions.Battles;
 
 /// <summary>
-/// Casualty attribution for one battle agent, captured at spawn: the map-event party the troop fights for,
-/// the exact troop descriptor seed (feeds the puppet origin on replay), and the troop's CharacterObject
-/// object-manager id — what the server keys the roster casualty on (descriptor seeds churn, see
-/// <c>NetworkRequestBattleCasualty</c>).
+/// The server matches a casualty by party and spawn seed, falling back to the character id
+/// if a roster rebuild replaced the seed. Puppet origins also use the seed on replay.
 /// </summary>
 public readonly struct CasualtyAttribution
 {

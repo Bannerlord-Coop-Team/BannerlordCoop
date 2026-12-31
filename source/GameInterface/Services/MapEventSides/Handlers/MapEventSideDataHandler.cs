@@ -6,6 +6,7 @@ using Common.Util;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.SiegeEvents.Interfaces;
@@ -26,6 +27,7 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
     private readonly ISiegeEventInterface siegeEventInterface;
+    private readonly MapEventCreationCoordinator creationCoordinator;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -35,7 +37,8 @@ internal class MapEventSideDataHandler : IHandler
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
         IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
-        ISiegeEventInterface siegeEventInterface)
+        ISiegeEventInterface siegeEventInterface,
+        MapEventCreationCoordinator creationCoordinator)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -43,6 +46,7 @@ internal class MapEventSideDataHandler : IHandler
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
         this.siegeEventInterface = siegeEventInterface;
+        this.creationCoordinator = creationCoordinator;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -199,7 +203,10 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
-        siegeEventInterface.PromptSallyOut(mapEvent);
+        // StartBattle pumps these adds while waiting for the server, then binds its own encounter on either side.
+        if (!creationCoordinator.IsRequestPending)
+            siegeEventInterface.PromptSiegeFieldBattle(mapEvent);
+
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }

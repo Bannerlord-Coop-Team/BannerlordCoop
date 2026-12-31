@@ -18,6 +18,27 @@ public static class MobilePartyExtensions
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MobileParty>();
 
+    internal const float LandAgentRadius = 0.3f;
+
+    /// <summary>Computes a fresh route and its query parameters without changing the party's cached path.</summary>
+    internal static (bool Found, NavigationPath Path, float Radius, int[] Excluded, int SeaToLand, int LandToSea)
+        QueryPath(this MobileParty party, CampaignVec2 start, CampaignVec2 target, MobileParty.NavigationType navigation)
+    {
+        // Mirror MobileParty.ComputePath without overwriting the party's route. Recheck the radius, multiplier
+        // and cost order on game updates. Vanilla passes sea to land first despite the scene parameter names.
+        const float ExtraCostMultiplier = 2f;
+        var model = Campaign.Current.Models.PartyNavigationModel;
+        var scene = Campaign.Current.MapSceneWrapper;
+        float radius = party.IsCurrentlyAtSea ? model.GetEmbarkDisembarkThresholdDistance() : LandAgentRadius;
+        int[] excluded = model.GetInvalidTerrainTypesForNavigationType(navigation);
+        int seaToLand = party.GetRegionSwitchCostFromSeaToLand();
+        int landToSea = party.GetRegionSwitchCostFromLandToSea();
+        var path = new NavigationPath();
+        bool found = scene.GetPathBetweenAIFaces(start.Face, target.Face, start.ToVec2(), target.ToVec2(),
+            radius, path, excluded, ExtraCostMultiplier, seaToLand, landToSea);
+        return (found, path, radius, excluded, seaToLand, landToSea);
+    }
+
     /// <summary>
     /// Check to see if the Party is controlled by this client or server.
     /// </summary>
