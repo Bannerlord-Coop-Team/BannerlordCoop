@@ -482,7 +482,8 @@ public class PuppetSpawner : IPuppetSpawner
         string mountControllerId = pendingMountAuthority?.ControllerId ?? data.MountOwnerControllerId ?? data.OwnerControllerId;
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
-        bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
+        // A handoff arriving after leaderless deployment has no FinishDeployment left to release the hero.
+        bool retainedPlayerBootstrap = !deployment.IsCommitted && IsRetainedPlayerBootstrap(data);
         if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
@@ -560,9 +561,14 @@ public class PuppetSpawner : IPuppetSpawner
         buildData.Banner(origin.Banner);
         buildData.TroopOrigin(origin);
         buildData.MissionEquipment(missionEquipment);
-        buildData.Controller(isOwnHero ? AgentControllerType.Player
-            : isOwnAgent ? AgentControllerType.AI
-            : AgentControllerType.None);
+        // BuildAgent needs Player to set InitialPlayerAgent before deployment. Afterward, keep
+        // the spectator's soldier as MainAgent until PromoteReturnedPlayer can release it.
+        bool returningHero = isOwnHero && handoff != null;
+        bool lateHandoff = returningHero && deployment.IsCommitted;
+        var controllerType = AgentControllerType.None;
+        if (isOwnHero && !lateHandoff) controllerType = AgentControllerType.Player;
+        else if (isOwnAgent && !isOwnHero) controllerType = AgentControllerType.AI;
+        buildData.Controller(controllerType);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
 
@@ -595,15 +601,12 @@ public class PuppetSpawner : IPuppetSpawner
         else
             formationAssigner.Assign(agent, retainedFormation
                 ?? (crewShip?.Formation != null ? (int)crewShip.Formation.FormationIndex : data.FormationIndex));
-        if (retainedPlayerBootstrap)
-        {
-            // BuildAgent has established InitialPlayerAgent; native deployment still owns its activation.
-            agent.Controller = AgentControllerType.None;
-            agent.SetIsAIPaused(true);
-        }
 
-        // Adopt our own hero as the controllable main agent of this mission.
-        if (isOwnHero)
+        if (returningHero)
+        {
+            authorityMigrator.PromoteReturnedPlayer(agent);
+        }
+        else if (isOwnHero)
         {
             Mission.Current.MainAgent = agent;
         }

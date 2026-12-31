@@ -99,11 +99,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             sizing.DefenderPopulated, sizing.AttackerPopulated);
     }
 
-    // Size once both suppliers populate, then latch. If a reserve never lands, size what arrived after
-    // ReserveHoldDeadlineSeconds, or end the mission when there is no valid size or local player origin.
-    // The server finalizes a field battle with an empty side. A mid-battle migration re-feed re-populates an
-    // already-sized supplier and is left to ReinforcementFielder, which can distinguish newly-owned parties with no
-    // adopted live agents without disturbing the initial phase sizing.
+    // After the reserve deadline, end the mission if the size is invalid or the player has
+    // neither a hero to field nor a live battle to spectate.
     public override void OnMissionTick(float dt)
     {
         if (_sized)
@@ -118,7 +115,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         bool shouldContinueHolding = ShouldContinueHolding(sizing);
         if (shouldContinueHolding) return;
 
-        if (!HasValidMissionSizing(sizing) || !HasLocalPlayerOrigin())
+        bool canJoin = HasLocalPlayerOrigin() || CanRejoinAsSpectator(sizing);
+        if (!HasValidMissionSizing(sizing) || !canJoin)
         {
             AbortInvalidBattle(sizing);
             return;
@@ -149,12 +147,19 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return targets.DefenderTotal + targets.AttackerTotal > 0;
     }
 
-    // The native deployment controller dereferences InitialPlayerAgent after spawning. Without the local
-    // player's authoritative origin, keep IsSized false and end through the attached mission lifecycle.
+    // Only reached after the handoff deadline. A hero downed while we were away is still counted
+    // as supplied, but the host has no live agent to return. Let leaderless deployment finish.
+    private bool CanRejoinAsSpectator(SideSizing sizing)
+    {
+        return sizing.SizeNow && LocalSupplier.WasPlayerHeroSupplied()
+            && base.Mission.InitialPlayerAgent == null
+            && base.Mission.GetMissionBehavior<CoopBattleController>()?.Deployment.IsActivated == true;
+    }
+
     private void AbortInvalidBattle(SideSizing sizing)
     {
         _invalidBattleAbortRequested = true;
-        var playerPartyId = GetLocalPlayerPartyId();
+        var playerPartyId = LocalSupplier.PlayerPartyId;
         Logger.Error("[BattleSync] Local player origin missing from battle reserves (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}); ending invalid mission",
             _playerSide, playerPartyId, sizing.DefenderPopulated, sizing.AttackerPopulated);
         _messageBroker.Publish(this, new ShowLocalizedInformation(InvalidPlayerReserveMessage));
@@ -164,25 +169,20 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     private bool HasLocalPlayerOrigin()
     {
-        var supplier = _playerSide == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
-        if (!supplier.WasPlayerHeroSupplied()
-            && HasLocalPlayerOrigin(_playerSide, GetLocalPlayerPartyId(), _defenderSupplier, _attackerSupplier)) return true;
+        if (!LocalSupplier.WasPlayerHeroSupplied()
+            && HasLocalPlayerOrigin(_playerSide, LocalSupplier.PlayerPartyId, _defenderSupplier, _attackerSupplier)) return true;
         var mission = base.Mission;
         return mission?.GetMissionBehavior<CoopBattleController>()?.HasRetainedPlayerAgent(mission.InitialPlayerAgent) == true;
     }
 
     internal bool HasSuppliedPlayerOrigin(BattleAgentSpawnData data)
     {
-        if (data == null || data.Side != _playerSide || data.MapEventPartyId != GetLocalPlayerPartyId()) return false;
-        var supplier = _playerSide == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
-        return supplier.IsTroopAlreadySupplied(data.MapEventPartyId, data.CharacterId, data.TroopSeed);
+        if (data == null || data.Side != _playerSide || data.MapEventPartyId != LocalSupplier.PlayerPartyId) return false;
+        return LocalSupplier.IsTroopAlreadySupplied(data.MapEventPartyId, data.CharacterId, data.TroopSeed);
     }
 
-    private string GetLocalPlayerPartyId()
-    {
-        var playerSupplier = _playerSide == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
-        return playerSupplier.PlayerPartyId;
-    }
+    private CoopTroopSupplier LocalSupplier =>
+        _playerSide == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
 
     internal static bool HasLocalPlayerOrigin(BattleSideEnum playerSide, string playerPartyId,
         CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier)
