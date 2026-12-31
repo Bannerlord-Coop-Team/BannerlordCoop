@@ -215,7 +215,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             if (!IsSupportedButton(widget)) return Array.Empty<string>();
             return new[] { widget.AcceptDrop ? "drag_drop" : "drag_cancel" };
         }
-        if (widget is SceneWidget) return SupportsClick(widget) ? new[] { "click" } : Array.Empty<string>();
+        if (widget is SceneWidget scene) return CanContinueScene(scene) ? new[] { "click" } : Array.Empty<string>();
         if (IsSupportedButton(widget))
         {
             var buttonActions = new List<string> { "click" };

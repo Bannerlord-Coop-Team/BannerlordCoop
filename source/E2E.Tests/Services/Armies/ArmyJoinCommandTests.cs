@@ -1,4 +1,5 @@
 ﻿#if DEBUG
+using Common.Commands;
 using Coop.Api.Commands;
 using E2E.Tests.Services.MapEvents;
 using TaleWorlds.CampaignSystem;
@@ -17,6 +18,7 @@ public class ArmyJoinCommandTests : MapEventTestBase
         string armyId = TestEnvironment.CreateRegisteredObject<Army>();
         string partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         string heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        string kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         RegisterAsPlayerParty("member", heroId, partyId);
         var owner = Clients.First();
         owner.Call(() => Campaign.Current.MainParty = owner.GetRegisteredObject<MobileParty>(partyId));
@@ -26,9 +28,11 @@ public class ArmyJoinCommandTests : MapEventTestBase
         {
             var leader = Server.GetRegisteredObject<Army>(armyId).LeaderParty;
             var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            // The server checks that the army belongs to a kingdom.
+            leader.ActualClan._kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
             party.ActualClan = leader.ActualClan;
-            result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.army.mobile_party_add",
-                new CoopCommandArgsFactory().FromValues(new[] { armyId, partyId, "attach" }));
+            result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.army.mobile_party_attach",
+                new CoopCommandArgsFactory().FromValues(new[] { armyId, partyId }));
         });
 
         Assert.True(result!.Succeeded, result.Output);

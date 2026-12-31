@@ -1,4 +1,5 @@
 ﻿#if DEBUG
+using Common.Commands;
 using Coop.Api.Commands;
 using GameInterface.Services.Players;
 using TaleWorlds.CampaignSystem;
