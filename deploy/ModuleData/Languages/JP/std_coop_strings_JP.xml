@@ -428,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="会話中はバグを報告できません。" /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="フレンドを招待" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="動けなくなった" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="捕虜状態、バトル、攻城キャンプ、集落、追従中の軍隊から部隊を強制的に離脱させますか？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="部隊を戦闘、包囲陣地、集落、または追従中の軍勢から強制的に離脱させますか？ 拘束されている場合は捕虜のままです。" /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="クライアントではキャンペーンオプションを管理できません。ホストが管理します。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="集落内での毎日のゴールド変動は無効です（MOD設定）" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="隠れ家のバトルの同期が完了していません。もう一度参加してみてください。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -693,6 +693,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="要塞に向かう兵士ユニットの準備ができました。他のプレイヤーを待っています。" /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="防壁を制圧しました。防衛側は要塞へ後退しました。「攻撃」を押して、{SECONDS}秒以内に兵士ユニットを最大{TROOP_COUNT}人選択してください。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="防壁を制圧しました。防衛側は要塞へ後退しました。要塞にはあなたが入る余地がないため、結果が表示されます。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="あなたの部隊はもうこの居住地を包囲していません。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="攻撃を指揮できるのは攻城戦の指揮官のみです。" /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_relief_busy" text="現在の攻城戦が終わるまでお待ちください。" /> <!-- Wait for the current siege battle to finish. -->
     <string id="str_coop_succession_appoint_button" text="クランリーダーを任命" /> <!-- Appoint Clan Leader -->
@@ -712,12 +713,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="一時停止中" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="マップ時間：{MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="交易か和平について話し合おう。" /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="サーバーによる捕虜状態の解除を待っています。ローカルの状態は解除処理によって復元されます。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="捕虜状態を復元できませんでした：{ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="ローカルの集落／遭遇の状態をクリアしました。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="ローカルの遭遇をクリアできませんでした：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="動けなくなったゲームメニューを終了しました。" /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="ゲームメニューを終了できませんでした：{ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[脱出] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="まだ捕虜の身です。" /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="敵対的な行動を開始できません：この村は最近の敵対行為から回復中です。" /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="敵対的な行動を開始できません。" /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="志願兵を強制徴募できません：村の暖炉（世帯数）が少なすぎます。" /> <!-- Unable to force volunteers: the village hearth is too low. -->

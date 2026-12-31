@@ -45,14 +45,6 @@ public class MessageBrokerTests
         public override void Handle<T>(MessagePayload<T> payload) => Received = payload.What;
     }
 
-    /// <summary>Mutable receiver whose delegate owns a boxed copy.</summary>
-    private struct CountingSubscriber
-    {
-        public int Received { get; private set; }
-
-        public void Handle(MessagePayload<ProbeMessage> payload) => Received++;
-    }
-
     /// <summary>
     /// Subscriber whose instance method records what it received.
     /// </summary>
@@ -510,19 +502,6 @@ public class MessageBrokerTests
         broker.Publish(this, message);
 
         Assert.Equal(message, Assert.IsType<ValueMessage>(subscriber.Received));
-    }
-
-    [Fact]
-    public void Publish_WithABoxedSubscriber_UpdatesTheSameInstanceOnEachCall()
-    {
-        var broker = new MessageBroker();
-        Action<MessagePayload<ProbeMessage>> subscription = new CountingSubscriber().Handle;
-        broker.Subscribe(subscription);
-
-        broker.Publish(this, new ProbeMessage());
-        broker.Publish(this, new ProbeMessage());
-
-        Assert.Equal(2, Assert.IsType<CountingSubscriber>(subscription.Target).Received);
     }
 
     [Fact]

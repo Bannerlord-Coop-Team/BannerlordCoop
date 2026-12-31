@@ -82,6 +82,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Subscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
         messageBroker.Subscribe<CampAssaultAttempted>(HandleCampAssaultAttempt);
         messageBroker.Subscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
+        messageBroker.Subscribe<NetworkSiegeAssaultDenied>(HandleAssaultDenied);
         messageBroker.Subscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Subscribe<CampaignTick>(HandleCampaignTick);
         messageBroker.Subscribe<BreakInContinuationAttempted>(HandleBreakInContinuationAttempt);
@@ -358,6 +359,14 @@ internal class ClientSiegeEntryHandler : IHandler
         network.SendAll(new NetworkRequestCampAssault(partyId, settlementId, siegeId));
     }
 
+    private void HandleAssaultDenied(MessagePayload<NetworkSiegeAssaultDenied> payload)
+    {
+        var text = payload.What.Reason == SiegeAssaultDeniedReason.NotCampLeader
+            ? SiegeTexts.OnlyLeaderCommandsAssault
+            : new TextObject("{=str_coop_siege_no_longer_besieging}Your party is no longer besieging the settlement.");
+        messageBroker.Publish(this, new ShowLocalizedInformation(text));
+    }
+
     private void HandleAssaultPrompt(MessagePayload<NetworkPromptSiegeAssault> payload)
     {
         var obj = payload.What;
@@ -488,6 +497,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Unsubscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
         messageBroker.Unsubscribe<CampAssaultAttempted>(HandleCampAssaultAttempt);
         messageBroker.Unsubscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
+        messageBroker.Unsubscribe<NetworkSiegeAssaultDenied>(HandleAssaultDenied);
         messageBroker.Unsubscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Unsubscribe<CampaignTick>(HandleCampaignTick);
         pendingInterruptedAssault = null;
