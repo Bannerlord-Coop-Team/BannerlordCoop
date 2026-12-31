@@ -1802,4 +1802,34 @@
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_1314bacc"
+    name="{=!}Lance"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.sturgia"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_S4"
+    coop_location="arena"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Trust no one in Calradia, friend. Especially the ones who say &apos;I&apos;ll be right behind you.&apos; I heard that before my last battle. Forty looters ahead of me, and when I looked back, he was selling my horse."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.sturgian_helmet_closed" />
+        <equipment slot="Cape" id="Item.brass_lamellar_shoulder" />
+        <equipment slot="Body" id="Item.sturgia_cavalry_armor" />
+        <equipment slot="Gloves" id="Item.lordly_mail_mitten" />
+        <equipment slot="Leg" id="Item.strapped_mail_chausses" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
 </NPCCharacters>
