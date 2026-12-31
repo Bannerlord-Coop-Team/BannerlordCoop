@@ -168,7 +168,7 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 operation = "validate requesting participant";
-                if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))
+                if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty, out var controllerId))
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: requester is not an authoritative participant",
                         payload.What.MapEventId);
@@ -178,11 +178,10 @@ internal class BattleMissionStartHandler : IHandler
 
                 // A kept naval host stays at the encounter until the server concludes the result it reported (R41a).
                 operation = "validate kept naval host";
-                if (playerManager.TryGetPlayer(requester, out var requestingPlayer)
-                    && retentionPolicy.RefusesEntry(payload.What.MapEventId, requestingPlayer.ControllerId))
+                if (retentionPolicy.RefusesEntry(payload.What.MapEventId, controllerId))
                 {
                     Logger.Information("Rejecting attack mission start for map event {MapEventId}: host {ControllerId} already reported its naval result",
-                        payload.What.MapEventId, requestingPlayer.ControllerId);
+                        payload.What.MapEventId, controllerId);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
@@ -246,18 +245,40 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
-                // The first keep start can share the walls claim. Once it opens there is no exterior
-                // for a late arrival. An ambush also only admits its initial participants.
-                bool openingKeep = isLordsHall && (!siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var previous)
-                    || !previous.IsLordsHall);
+                // The first keep start can share the walls claim.
+                bool keepAlreadyOpen = siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var openMission) && openMission.IsLordsHall;
+                bool openingKeep = isLordsHall && !keepAlreadyOpen;
                 bool isLateJoin = !isNewMissionClaim && !openingKeep;
-                // Both seated clients can request the same opening before either has loaded.
-                // Their reliable starts are already on the way. Don't open or prepare the mission twice.
-                if (isLateJoin && siegeDeployment.WasInvited(payload.What.MapEventId, mapEvent.FindMapEventParty(attackerMobileParty.Party)))
+                if (isLateJoin && openMission != null && siegeDeployment.WasInvited(
+                    payload.What.MapEventId, controllerId, mapEvent.FindMapEventParty(attackerMobileParty.Party), out bool entered))
                 {
+                    if (entered)
+                    {
+                        Logger.Debug("Ignoring duplicate siege start for {Controller} already in {MapEventId}", controllerId, payload.What.MapEventId);
+                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
+                        return;
+                    }
+
+                    // A client still on the walls scoreboard drops the first keep start. Refresh only
+                    // its membership and reservation, without preparing either side's troops again.
+                    var retry = GetMissionParticipants(payload.What.MapEventId, mapEvent, requester);
+                    if (retry.Count != 1)
+                    {
+                        Logger.Warning("Cannot resend siege start for {MapEventId}: missing participant {Controller}", payload.What.MapEventId, controllerId);
+                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                        return;
+                    }
+
+                    Logger.Information("Resending siege start for {MapEventId} to {Controller} awaiting entry. Keep={Keep}",
+                        payload.What.MapEventId, controllerId, isLordsHall);
+                    ReserveMissionParticipants(payload.What.MapEventId, retry);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
+                    startAccepted = true;
+                    SendMissionStart(retry, openMission);
                     return;
                 }
+
+                // There is no exterior for a new party in the keep or an ambush.
                 if (isLateJoin && mapEvent.IsClosedToNewParties())
                 {
                     Logger.Warning("Rejecting late start for {MapEventId} by {PartyId}. Keep={Keep}, ambush={Ambush}",
@@ -345,30 +366,24 @@ internal class BattleMissionStartHandler : IHandler
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
                 // joiner gets the mission kind the battle opened with instead of re-reading the live type.
-                else if (siegeMissionSnapshots.ContainsKey(payload.What.MapEventId) ||
+                else if (openMission != null ||
                          (!mapEventMissionInitializers.ContainsKey(payload.What.MapEventId) &&
                           (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush)))
                 {
                     operation = "build siege mission snapshot";
                     // A new claim means no mission is open, so re-read the engine and wall damage the last one wrote
                     // back, keeping the siege kind it opened with.
-                    if (isNewMissionClaim || openingKeep || !siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var snapshot))
+                    if (isNewMissionClaim || openingKeep || openMission == null)
                     {
-                        snapshot = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent);
-                        siegeMissionSnapshots[payload.What.MapEventId] = snapshot;
+                        openMission = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent, payload.What.AttackerPartyId);
+                        siegeMissionSnapshots[payload.What.MapEventId] = openMission;
                     }
-                    // Wounded non-initiators were removed above; the client-side eligibility check remains a fallback.
-                    missionStartMessage = new NetworkStartSiegeMission(
-                        snapshot.MapEventId,
-                        snapshot.WallLevel,
-                        snapshot.WallHitPointRatios,
-                        snapshot.AttackerEngines,
-                        snapshot.DefenderEngines,
-                        snapshot.SettlementId,
-                        woundedEntryPartyId: payload.What.AttackerPartyId,
-                        isSallyOut: snapshot.IsSallyOut,
-                        isLordsHall: snapshot.IsLordsHall,
-                        isLateJoin: isLateJoin);
+                    missionStartMessage = isLateJoin
+                        ? new NetworkStartSiegeMission(openMission.MapEventId, openMission.WallLevel,
+                            openMission.WallHitPointRatios, openMission.AttackerEngines, openMission.DefenderEngines,
+                            openMission.SettlementId, payload.What.AttackerPartyId, openMission.IsSallyOut,
+                            openMission.IsLordsHall, isLateJoin: true)
+                        : openMission;
                 }
                 else
                 {
@@ -432,9 +447,11 @@ internal class BattleMissionStartHandler : IHandler
         NetPeer requester,
         NetworkBattleStartRequest request,
         MapEvent mapEvent,
-        out MobileParty party)
+        out MobileParty party,
+        out string controllerId)
     {
         party = null;
+        controllerId = null;
         if (requester == null ||
             !playerManager.TryGetPlayer(requester, out var player) ||
             !string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) ||
@@ -443,18 +460,20 @@ internal class BattleMissionStartHandler : IHandler
             return false;
         }
 
+        controllerId = player.ControllerId;
         return mapEvent.FindMapEventParty(party.Party) != null;
     }
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
     // and a ship-less player in a naval battle is left out.
-    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
+    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent, NetPeer onlyPeer = null)
     {
         var participants = new List<MissionParticipant>();
         foreach (var player in playerManager.Players)
         {
             if (retentionPolicy.RefusesEntry(mapEventId, player.ControllerId) ||
                 !playerManager.TryGetPeer(player.ControllerId, out var peer) ||
+                (onlyPeer != null && onlyPeer != peer) ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) ||
                 mapEvent.FindMapEventParty(party.Party, out var side) is not MapEventParty mapEventParty ||
                 !objectManager.TryGetIdWithLogging(side, out var sideId) ||
@@ -515,6 +534,8 @@ internal class BattleMissionStartHandler : IHandler
                 participant.MapEventSideId,
                 participant.MapEventPartyId,
                 participant.PartyId));
+            if (message is NetworkStartSiegeMission siege)
+                siegeDeployment.RecordStartSent(siege.MapEventId, participant.ControllerId);
             network.Send(participant.Peer, message);
         }
     }
@@ -692,7 +713,7 @@ internal class BattleMissionStartHandler : IHandler
     }
 
     /// <summary>[Server] Snapshot the mission-defining siege inputs for one map event.</summary>
-    private NetworkStartSiegeMission BuildSiegeMissionSnapshot(string mapEventId, MapEvent mapEvent)
+    private NetworkStartSiegeMission BuildSiegeMissionSnapshot(string mapEventId, MapEvent mapEvent, string woundedEntryPartyId)
     {
         var settlement = mapEvent.MapEventSettlement;
         if (settlement == null || settlement.SiegeEvent == null)
@@ -708,7 +729,7 @@ internal class BattleMissionStartHandler : IHandler
 
         return new NetworkStartSiegeMission(mapEventId, wallLevel,
             settlement.SettlementWallSectionHitPointsRatioList.ToArray(), attackerEngines, defenderEngines,
-            settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush, isLordsHall: mapEvent.IsSiegeKeepStage());
+            settlementId, woundedEntryPartyId, isSallyOut: mapEvent.IsSiegeAmbush, isLordsHall: mapEvent.IsSiegeKeepStage());
     }
 
     private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)

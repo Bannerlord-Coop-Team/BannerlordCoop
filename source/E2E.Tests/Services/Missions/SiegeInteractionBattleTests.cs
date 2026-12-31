@@ -122,7 +122,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         });
     }
 
-    private InteractionContext StartWalls(bool defenderInside)
+    private InteractionContext StartWalls(bool defenderInside, bool defenderOffline = false)
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: true);
         const string engineId = "e2e_walls_engine";
@@ -136,8 +136,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var garrison = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
             defender._currentSettlement = defenderInside ? mapEvent.MapEventSettlement : null;
             garrison._currentSettlement = mapEvent.MapEventSettlement;
+            if (defenderOffline) Server.Resolve<IPlayerManager>().ClearPeer(Clients.ElementAt(1).NetPeer);
         }, MapEventDisabledMethods);
-        RequestSiegeMission(battle);
+        RequestSiegeMission(battle, expectedStarts: defenderOffline ? 1 : 2);
         return battle;
     }
 
@@ -155,7 +156,72 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", isHost: false);
             Assert.False(Assert.Single(reserves.SelectMany(side => side.Parties)).DeployOutside);
         }, MapEventDisabledMethods);
-        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().Count());
+        Assert.Single(Clients.First().InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        var starts = Clients.ElementAt(1).InternalMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
+        Assert.Equal(2, starts.Length);
+        Assert.All(starts, start => Assert.False(start.IsLateJoin));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Walls_MissedOpening_ARepeatedStartAfterEntryPutsTheDefenderOutside(bool anotherPartyRequests)
+    {
+        var battle = StartWalls(defenderInside: true);
+        var clients = Clients.ToArray();
+        var requester = clients[1];
+        var partyId = battle.DefenderPlayerPartyId;
+        if (anotherPartyRequests)
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("outsider", out var other));
+            requester = clients[2];
+            partyId = other.MobilePartyId;
+            AddReinforcement(battle.MapEventId, BattleSideEnum.Attacker, 3, partyId);
+        }
+
+        clients[1].InternalMessages.Clear();
+        Server.Call(() =>
+        {
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberEntered("attacker", battle.MapEventId, isFirstMember: true));
+            Server.SimulateMessage(requester.NetPeer, new NetworkBattleStartRequest(
+                "missed-start", (int)BattleStartMode.Mission, battle.MapEventId, partyId));
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", isHost: false);
+            Assert.True(Assert.Single(reserves.SelectMany(side => side.Parties)).DeployOutside);
+        }, MapEventDisabledMethods);
+        Assert.Single(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>());
+    }
+
+    [Fact]
+    public void Walls_PlayerOfflineAtTheStart_ReturnsOutside()
+    {
+        var battle = StartWalls(defenderInside: true, defenderOffline: true);
+        var defender = Clients.ElementAt(1);
+        ConnectRegisteredPlayer(defender, "defender");
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(defender.NetPeer, new NetworkBattleStartRequest(
+                "reconnected", (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId));
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", isHost: false);
+            Assert.True(Assert.Single(reserves.SelectMany(side => side.Parties)).DeployOutside);
+        }, MapEventDisabledMethods);
+        Assert.True(Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
+    }
+
+    [Fact]
+    public void Walls_ArmyMemberFollowsItsLeaderOutside()
+    {
+        var battle = StartWalls(defenderInside: false);
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var member = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
+            member.AttachedTo = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
+            var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", isHost: true);
+            var parties = reserves.Single(side => side.Side == BattleSideEnum.Defender).Parties;
+            Assert.True(Assert.Single(parties, party => !party.IsReceiverPlayerParty).DeployOutside);
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
@@ -478,7 +544,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartAttackMission>());
     }
 
-    private NetworkStartSiegeMission[] RequestSiegeMission(InteractionContext battle)
+    private NetworkStartSiegeMission[] RequestSiegeMission(InteractionContext battle, int expectedStarts = 2)
     {
         Server.NetworkSentMessages.Clear();
         foreach (var client in Clients)
@@ -493,7 +559,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
 
         var starts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
-        Assert.Equal(2, starts.Length);
+        Assert.Equal(expectedStarts, starts.Length);
         return starts;
     }
 

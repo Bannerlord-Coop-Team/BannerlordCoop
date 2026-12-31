@@ -275,6 +275,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Subscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Subscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Subscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
@@ -293,6 +294,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Unsubscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Unsubscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Unsubscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
@@ -1160,6 +1162,11 @@ internal class BattleHostHandler : IHandler
         }
     }
 
+    private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
+    {
+        siegeDeployment.Enter(payload.What.InstanceId, payload.What.ControllerId);
+    }
+
     /// <summary>[Server] A member departed a battle: promote the next successor if it was the host (host
     /// migration), or drop it from the successor line otherwise; broadcast the updated assignment.</summary>
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
@@ -1169,14 +1176,15 @@ internal class BattleHostHandler : IHandler
         var controllerId = payload.What.ControllerId;
         var mapEventId = payload.What.InstanceId;
 
-        // Release before a later battle-start request can be handled on this poll thread. The reliable ordered
-        // stream guarantees the departure is published first, but the host/reserve cleanup below runs next frame.
-        if (payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
+        // The last walls player can leave the scoreboard after the keep opened on this same id.
+        bool leavingWalls = siegeDeployment.IsWallsDeparture(mapEventId, controllerId);
+        if (!leavingWalls && payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
 
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            if (!leavingWalls) siegeDeployment.Depart(mapEventId, controllerId);
             MarkDeparted(mapEventId, controllerId);
 
             // BR-017: the server-observed empty instance, not who left last, destroys the instance record, so a
@@ -1184,7 +1192,7 @@ internal class BattleHostHandler : IHandler
             // covers the map event and the reopened modes. Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {
-                siegeDeployment.Forget(mapEventId);
+                if (!leavingWalls) siegeDeployment.Forget(mapEventId);
                 if (hostRegistry.TryGet(mapEventId, out _))
                 {
                     Logger.Information("[BattleHost] Battle {MapEventId} instance is empty after {Controller} departed; clearing host assignment",
@@ -1196,7 +1204,7 @@ internal class BattleHostHandler : IHandler
                 // SAME map event re-flattens every party (the AI/enemy parties the host had been fielding
                 // included). Otherwise their supplied pointers stay at the end and only the re-flattened
                 // rejoiner's party re-spawns.
-                if (objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
+                if (!leavingWalls && objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
                 {
                     if (TryFinalizeAbandonedHideout(mapEventId, abandonedEvent)) return;
                     reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
@@ -1218,14 +1226,18 @@ internal class BattleHostHandler : IHandler
             // At sea a disconnect withdraws too: the player's hulls leave with it and a return is a late join (D4).
             objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent);
             bool newlyAbsent = false;
-            if (payload.What.Withdraws)
+            // A delayed walls departure has nothing to withdraw from the locked keep roster.
+            if (!leavingWalls)
             {
-                if (mapEvent != null)
-                    WithdrawPartyReserves(mapEventId, mapEvent, controllerId);
-            }
-            else
-            {
-                newlyAbsent = MarkAbsent(mapEventId, controllerId);
+                if (payload.What.Withdraws)
+                {
+                    if (mapEvent != null)
+                        WithdrawPartyReserves(mapEventId, mapEvent, controllerId);
+                }
+                else
+                {
+                    newlyAbsent = MarkAbsent(mapEventId, controllerId);
+                }
             }
 
             // If the departed member had a return grant pending (it re-entered and dropped AGAIN before the
@@ -1325,6 +1337,7 @@ internal class BattleHostHandler : IHandler
         var mapEvent = payload.What.MapEvent;
         if (mapEvent == null || !objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId)) return;
         bool hasAssignment = hostRegistry.TryGet(mapEventId, out var assignment);
+        siegeDeployment.Depart(mapEventId, controllerId);
         MarkDeparted(mapEventId, controllerId);
         if (!battleRuntimeStates.ContainsKey(mapEventId) && !hasAssignment) return;
 
@@ -1494,7 +1507,6 @@ internal class BattleHostHandler : IHandler
 
     private void MarkDeparted(string mapEventId, string controllerId)
     {
-        siegeDeployment.Depart(mapEventId, controllerId);
         if (!battleRuntimeStates.TryGetValue(mapEventId, out var runtimeState)) return;
         runtimeState.PresentControllers.Remove(controllerId);
         runtimeState.DeferredHealthGrants.Remove(controllerId);

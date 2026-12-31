@@ -93,11 +93,12 @@ public class SiegeKeepStageTests : MapEventTestBase
     }
 
     [Fact]
-    public void Keep_BothSeatedPlayersCanRequestTheOpeningButAPlayerCannotReturnAfterLeaving()
+    public void Keep_SeatedPlayerLeavingTheWallsCanRetryUntilTheyEnterTheKeep()
     {
         var keep = OpenKeepStage(DefenderTroops, startWallsFirst: true);
         Server.Call(() =>
         {
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberEntered("keep-joiner", keep.Battle.MapEventId, isFirstMember: true));
             ((SiegeKeepStage)Server.Resolve<ISiegeKeepStage>()).UtcNow = () => DateTime.UtcNow.AddSeconds(91);
             Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
         });
@@ -115,12 +116,25 @@ public class SiegeKeepStageTests : MapEventTestBase
                     reply => reply.RequestId == id).Accepted;
             }
 
-            Assert.True(Request("overlap"));
-            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new MissionMemberEntered("keep-leader", keep.Battle.MapEventId, isFirstMember: true));
+            broker.Publish(this, new MissionMemberDeparted(
+                "keep-joiner", keep.Battle.MapEventId, wasRetreat: true, isInstanceEmpty: false, withdraws: true));
+            Assert.True(Request("missed-keep"));
+
+            broker.Publish(this, new MissionMemberEntered("keep-joiner", keep.Battle.MapEventId, isFirstMember: false));
+            Assert.True(Request("already-entered"));
+            broker.Publish(this, new MissionMemberDeparted(
                 "keep-joiner", keep.Battle.MapEventId, wasRetreat: true, isInstanceEmpty: false, withdraws: true));
             Assert.False(Request("return"));
         }, keep.DisabledMethods);
-        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().Count(start => start.IsLordsHall));
+
+        var opening = Assert.Single(Clients.First().InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+        var starts = joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>().Where(start => start.IsLordsHall).ToArray();
+        Assert.Equal(2, starts.Length);
+        Assert.False(starts[1].IsLateJoin);
+        Assert.Equal(opening.WoundedEntryPartyId, starts[1].WoundedEntryPartyId);
+        Assert.Equal(opening.WallHitPointRatios, starts[1].WallHitPointRatios);
     }
 
     // A walls member's early pull-back apply reaches the server before the results, which must not move the map event

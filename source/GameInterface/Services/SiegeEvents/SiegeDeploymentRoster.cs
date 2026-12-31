@@ -11,7 +11,10 @@ namespace GameInterface.Services.SiegeEvents;
 public interface ISiegeDeploymentRoster : IGameAbstraction
 {
     void RecordStart(string id, MapEvent battle, IEnumerable<(string Controller, MapEventParty Member)> participants);
-    bool WasInvited(string id, MapEventParty member);
+    void Enter(string id, string controller);
+    bool WasInvited(string id, string controller, MapEventParty member, out bool entered);
+    void RecordStartSent(string id, string controller);
+    bool IsWallsDeparture(string id, string controller);
     void Depart(string id, string controller);
     bool DeploysOutside(string id, PartyBase party);
     void Forget(string id);
@@ -19,55 +22,84 @@ public interface ISiegeDeploymentRoster : IGameAbstraction
 
 internal sealed class SiegeDeploymentRoster : ISiegeDeploymentRoster
 {
-    private readonly Dictionary<string, Dictionary<string, MapEventParty>> invited = new();
-    private readonly Dictionary<string, HashSet<PartyBase>> native = new();
+    private sealed class Opening
+    {
+        public Dictionary<string, MapEventParty> Invited;
+        public readonly HashSet<string> Entered = new();
+        public HashSet<PartyBase> OpeningParties;
+        public bool IsKeep;
+    }
+
+    private readonly Dictionary<string, Opening> openings = new();
 
     public void RecordStart(string id, MapEvent battle, IEnumerable<(string Controller, MapEventParty Member)> participants)
     {
-        var opening = participants.ToDictionary(p => p.Controller, p => p.Member);
-        invited[id] = opening;
-        if (battle.IsClosedToNewParties())
+        var opening = new Opening
         {
-            native.Remove(id);
-            return;
-        }
+            Invited = participants.ToDictionary(p => p.Controller, p => p.Member),
+            IsKeep = battle.IsSiegeKeepStage()
+        };
+        openings[id] = opening;
 
-        var parties = new HashSet<PartyBase>();
-        native[id] = parties;
+        // Neither a keep nor an ambush has exterior ground for new parties.
+        if (battle.IsClosedToNewParties()) return;
+
+        var openingParties = new HashSet<PartyBase>();
+        opening.OpeningParties = openingParties;
         foreach (var entry in battle.AttackerSide.Parties)
-            parties.Add(entry.Party);
+            openingParties.Add(entry.Party);
         foreach (var entry in battle.DefenderSide.Parties)
         {
             var mobile = entry.Party.MobileParty;
-            if (mobile == null || mobile.IsGarrison || mobile.IsMilitia ||
-                (mobile.CurrentSettlement != null && mobile.CurrentSettlement == battle.MapEventSettlement))
-                parties.Add(entry.Party);
+            bool startsInside = mobile == null || mobile.IsGarrison || mobile.IsMilitia ||
+                (mobile.CurrentSettlement != null && mobile.CurrentSettlement == battle.MapEventSettlement);
+            if (startsInside) openingParties.Add(entry.Party);
         }
         // A player still on the campaign side but offline at the start will join late.
-        parties.RemoveWhere(party => party.IsPlayerParty() && !opening.ContainsValue(battle.FindMapEventParty(party)));
+        openingParties.RemoveWhere(party => party.IsPlayerParty() && !opening.Invited.ContainsValue(battle.FindMapEventParty(party)));
     }
 
-    public bool WasInvited(string id, MapEventParty member) =>
-        invited.TryGetValue(id, out var opening) && opening.ContainsValue(member);
+    public void Enter(string id, string controller)
+    {
+        if (openings.TryGetValue(id, out var opening)) opening.Entered.Add(controller);
+    }
+
+    public bool WasInvited(string id, string controller, MapEventParty member, out bool entered)
+    {
+        entered = false;
+        if (!openings.TryGetValue(id, out var opening) ||
+            !opening.Invited.TryGetValue(controller, out var invited) || invited != member) return false;
+
+        entered = opening.Entered.Contains(controller);
+        return true;
+    }
+
+    public void RecordStartSent(string id, string controller)
+    {
+        // Overlapping opening clicks keep their positions. Once someone has entered, even a
+        // broadcast triggered by another player must put a missed walls entrant outside.
+        if (openings.TryGetValue(id, out var opening) && opening.Entered.Count > 0 &&
+            !opening.Entered.Contains(controller) && opening.Invited.TryGetValue(controller, out var member))
+            opening.OpeningParties?.Remove(member.Party);
+    }
+
+    public bool IsWallsDeparture(string id, string controller) =>
+        openings.TryGetValue(id, out var opening) && opening.IsKeep && !opening.Entered.Contains(controller);
 
     public void Depart(string id, string controller)
     {
-        if (!invited.TryGetValue(id, out var opening) || !opening.TryGetValue(controller, out var member)) return;
-        opening.Remove(controller);
+        if (!openings.TryGetValue(id, out var opening) || !opening.Invited.TryGetValue(controller, out var member)) return;
+        opening.Invited.Remove(controller);
         // A later start is broadcast to everyone, even when another player requested it.
-        if (native.TryGetValue(id, out var parties)) parties.Remove(member.Party);
+        opening.OpeningParties?.Remove(member.Party);
     }
 
     public bool DeploysOutside(string id, PartyBase party)
     {
-        if (!native.TryGetValue(id, out var parties)) return false;
-        if (!parties.Contains(party)) return true;
-        return party.MobileParty?.AttachedTo is { } leader && !parties.Contains(leader.Party);
+        if (!openings.TryGetValue(id, out var opening) || opening.OpeningParties == null) return false;
+        if (!opening.OpeningParties.Contains(party)) return true;
+        return party.MobileParty?.AttachedTo is { } leader && !opening.OpeningParties.Contains(leader.Party);
     }
 
-    public void Forget(string id)
-    {
-        invited.Remove(id);
-        native.Remove(id);
-    }
+    public void Forget(string id) => openings.Remove(id);
 }
