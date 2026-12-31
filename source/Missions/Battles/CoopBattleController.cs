@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Time.UI;
@@ -91,6 +92,7 @@ public class CoopBattleController : CoopMissionController
 #endif
     private readonly ISiegeWeaponFireReplicator siegeWeaponFire;
     private readonly IBattleHostRegistry hostRegistryRef;
+    private readonly IBattleReturnTracker returnTracker;
     private NetworkBattleResultSnapshot? pendingResultSnapshot;
 
     // Whether the pre-live hold on vanilla's battle-end checks has been lifted (see OnMissionTick).
@@ -117,6 +119,7 @@ public class CoopBattleController : CoopMissionController
         ICoopMissionComponent coopMissionComponent,
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleHostRegistry hostRegistry,
+        IBattleReturnTracker returnTracker,
         IAgentFormationAssigner formationAssigner,
         IOwnedFormationReplicatorFactory formationReplicatorFactory,
         IMissionContext missionContext,
@@ -147,6 +150,7 @@ public class CoopBattleController : CoopMissionController
             missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Battle)
     {
+        this.returnTracker = returnTracker;
         MapTimeView = mapTimeView;
         PlayerNameplateView = playerNameplateView;
 #if DEBUG
@@ -188,7 +192,7 @@ public class CoopBattleController : CoopMissionController
         var partyWithdrawal = new BattlePartyWithdrawal(coopMissionComponent, session, troopWithdrawal, agentFader, playerParties,
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, deployment, formationAssigner, missionContext, reinforcementFielder,
-            partyWithdrawal, playerParties, authorityChanged);
+            partyWithdrawal, playerParties, returnTracker, authorityChanged);
         formationReplicator = formationReplicatorFactory.Create(coopMissionComponent, session, deployment);
         ownedAgentReplicator = new OwnedAgentReplicator(
             network,
@@ -214,6 +218,7 @@ public class CoopBattleController : CoopMissionController
             formationAssigner,
             agentBudget,
             missionWeaponDataMapper,
+            returnTracker,
             puppetRoutApplier,
             spawnBatchCodec,
             authorityMigrator,
@@ -259,6 +264,7 @@ public class CoopBattleController : CoopMissionController
     {
         Cleanup(
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
+            () => returnTracker.ClearBattle(Session.InstanceId),
             lifecycle.Dispose,
             replicator.Dispose,
             formationReplicator.Dispose,

@@ -60,6 +60,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IBattleAgentBudget agentBudget;
+    private readonly IBattleReturnTracker returnTracker;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IPuppetRoutApplier puppetRoutApplier;
@@ -98,6 +99,7 @@ public class PuppetSpawner : IPuppetSpawner
         IAgentFormationAssigner formationAssigner,
         IBattleAgentBudget agentBudget,
         IMissionWeaponDataMapper missionWeaponDataMapper,
+        IBattleReturnTracker returnTracker,
         IPuppetRoutApplier puppetRoutApplier = null,
         IBattleAgentSpawnBatchCodec spawnBatchCodec = null,
         IBattleAuthorityMigrator authorityMigrator = null,
@@ -113,6 +115,7 @@ public class PuppetSpawner : IPuppetSpawner
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.agentBudget = agentBudget;
+        this.returnTracker = returnTracker;
         this.missionWeaponDataMapper = missionWeaponDataMapper;
         this.spawnBatchCodec = spawnBatchCodec ?? new BattleAgentSpawnBatchCodec();
         this.puppetRoutApplier = puppetRoutApplier;
@@ -1069,6 +1072,7 @@ public class PuppetSpawner : IPuppetSpawner
     private void SpawnOrBufferPuppet(BattleAgentSpawnData data, ref int slotsAvailable, SpawnBatchPurpose? purpose = null)
     {
         bool buffered = false;
+        // One bad record must not abort the batch, and buffering it again would throw every tick.
         try
         {
             buffered = !TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: purpose.HasValue,
@@ -1082,11 +1086,16 @@ public class PuppetSpawner : IPuppetSpawner
             Logger.Error(e, "[BattleSync] Failed to spawn puppet {AgentId}; dropping it", data.AgentId);
         }
 
-        // A retry still waiting for a slot hasn't changed state. A death can finish a retry without fielding.
-        if ((buffered && !purpose.HasValue) || !session.IsLocalHost) return;
-        CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, data.Side)?.ObserveReturningTroop(
-            data.MapEventPartyId, data.TroopSeed,
-            fielded: !buffered && coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _), buffered: buffered);
+        if (!session.IsLocalHost) return;
+        if (buffered)
+        {
+            returnTracker.BufferReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed);
+            return;
+        }
+
+        // A death can finish a retry without fielding the troop.
+        bool fielded = coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _);
+        returnTracker.ResolveReturningTroop(session.InstanceId, data.Side, data.MapEventPartyId, data.TroopSeed, fielded);
     }
 
     private void PrunePendingAuthorities()

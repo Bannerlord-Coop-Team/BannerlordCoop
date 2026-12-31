@@ -1,5 +1,4 @@
-﻿using System;
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using TaleWorlds.Core;
@@ -48,8 +47,8 @@ internal class CoopBattleDepletionPatch
 
         var had = SideHadAgents.GetValue(__instance, _ => new bool[2]);
         if (active > 0) had[(int)side] = true;
-        if (CoopTroopSupplierRegistry.GetSupplier(BattleSpawnGate.ActiveMapEventId, side)
-            ?.HasPendingReturn(DateTime.UtcNow) == true)
+        if (ContainerProvider.TryResolve<IBattleReturnTracker>(out var tracker)
+            && tracker.HasPendingReturn(BattleSpawnGate.ActiveMapEventId, side))
         {
             // The last soldiers can be fleeing while the returner still has troops to field.
             var end = mission.GetMissionBehavior<BattleEndLogic>();

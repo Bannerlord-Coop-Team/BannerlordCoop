@@ -11,6 +11,7 @@ using AgentData = Missions.Agents.Packets.AgentData;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -430,14 +431,12 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
 
     /// <summary>
     /// The first deployment batch fills the render limit. The second keeps the side in battle while the
-    /// first wave is dead but still takes up slots, even if another player triggered the reserve refresh.
+    /// first wave is dead but still takes up slots.
     /// </summary>
-    [Theory]
-    [InlineData("joiner")]
-    [InlineData("peer")] // The other player's refresh also dropped the now-connected joiner's party.
+    [Fact]
     [Trait("Requirement", "BR-110")]
     [Trait("Requirement", "BR-005")]
-    public void NewPlayerJoins_BattleNearEngineAgentLimit_TroopBatchDefersAndFieldsAsCapacityFrees(string requester)
+    public void ReturningPlayersSecondBatchWaitsForRenderSlots_SideStaysInBattleUntilItFields()
     {
         using var fixture = new MissionEngineFixture();
         // Three players; "joiner" is a registered remote player with a party on the attacker side. This test
@@ -468,11 +467,14 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 var records = agentIds.Select((id, i) => new BattleAgentSpawnData(
                     id, characterId, default, BattleSideEnum.Attacker, 100f,
                     "joiner", mapEventPartyId, 100 + i, new Equipment(), new BodyProperties(), missionEquipmentData: null)).ToArray();
-                var supplier = new CoopTroopSupplier(mapEventId, BattleSideEnum.Attacker, null, new BattleAgentBudget());
-                CoopTroopSupplierRegistry.Register(supplier);
-                var entries = records.Select(record => new TroopReserveEntry(record.TroopSeed, characterId, 0)).ToArray();
-                supplier.SetReserve(new[] { new PartyReserve(mapEventPartyId, 0, entries) }, entries.Length, 0, 1000);
-                supplier.SetReserve(Array.Empty<PartyReserve>(), entries.Length, 1, 1000, returnerControllerId: requester);
+                var tracker = host.Resolve<IBattleReturnTracker>();
+                var refresh = new NetworkBattleTroopReserve(mapEventId, (int)BattleSideEnum.Attacker,
+                    Array.Empty<PartyReserve>(), records.Length, 1, 1, 1000, flushRequested: true,
+                    remoteOwners: new Dictionary<string, string> { [mapEventPartyId] = "joiner" });
+                tracker.ApplyReserve(refresh, new[]
+                {
+                    new DroppedParty(mapEventPartyId, 0, records.Select(record => record.TroopSeed).ToArray()),
+                });
                 var batches = host.Resolve<IBattleAgentSpawnBatchCodec>().Encode(records, SpawnBatchPurpose.Deployment);
                 Assert.Equal(2, batches.Count);
                 foreach (var batch in batches)
@@ -492,7 +494,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 }
                 GetPuppetSpawner(controller).DrainPendingPuppets();
                 Assert.Equal(firstBatch, Registered());
-                Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+                Assert.True(tracker.HasPendingReturn(mapEventId, BattleSideEnum.Attacker));
 
                 DeleteAgents(mock, 3);                                  // deletion frees 3 slots
                 GetPuppetSpawner(controller).DrainPendingPuppets();
@@ -502,7 +504,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 DeleteAgents(mock, 2);
                 GetPuppetSpawner(controller).DrainPendingPuppets();
                 Assert.Equal(agentIds.Length, Registered());
-                Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
+                Assert.False(tracker.HasPendingReturn(mapEventId, BattleSideEnum.Attacker));
                 Assert.Equal(EngineAgentLimit, mock.Agents.Count);
 
                 GetPuppetSpawner(controller).DrainPendingPuppets();     // buffer is empty — nothing double-spawns
@@ -515,7 +517,6 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
         finally
         {
             BattleSpawnGate.EndBattle();
-            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         }
     }
 

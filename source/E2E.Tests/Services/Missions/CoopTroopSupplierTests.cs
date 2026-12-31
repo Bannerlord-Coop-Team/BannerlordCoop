@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using ProtoBuf;
 using System.IO;
 using System.Linq;
@@ -222,47 +223,93 @@ public class CoopTroopSupplierTests
         Assert.Equal(3, supplier.NumTroopsNotSupplied); // nothing of "returned" remains to be supplied here
     }
 
-    [Fact]
-    public void ReturnWaitEndsOnTimeoutOrDisconnect_AndSkipsAnExhaustedParty()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneRefreshDropsTwoOwners_RequesterLeavingOrFieldingDoesNotReleaseTheOtherOwnersTroops(bool leaves)
     {
         var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        var tracker = new BattleReturnTracker();
+        supplier.SetReserve(new[] { Party("first", 1), Party("second", 2, seedBase: 600) }, 3, 0, 1000);
+        var refresh = new NetworkBattleTroopReserve("battle", (int)BattleSideEnum.Defender,
+            Array.Empty<PartyReserve>(), 3, 2, 2, 1000, flushRequested: true,
+            remoteOwners: new Dictionary<string, string> { ["first"] = "requester", ["second"] = "peer" });
+        tracker.ApplyReserve(refresh, supplier.SetReserve(refresh.Parties, 3, 2, 1000));
+
+        if (leaves)
+            tracker.EndReturn("battle", "requester");
+        else
+            tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "first", 500, fielded: true);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "second", 600, fielded: true);
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+    }
+
+    [Fact]
+    public void SilentReturn_WaitsThroughJoinAndDeployment()
+    {
+        var now = DateTime.UnixEpoch;
+        var tracker = new BattleReturnTracker(() => now);
+        var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        supplier.SetReserve(new[] { Party("offline-member", 1) }, 1, 0, 1000);
+        ApplyReturn(tracker, supplier, 1);
+
+        now = now.AddMinutes(3);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        now = now.AddMinutes(1).AddTicks(-1);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        now = now.AddTicks(1);
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+    }
+
+    [Fact]
+    public void ReturningPlayerDisconnects_HostReclaimsThenExhaustsTheReserve()
+    {
+        var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        var tracker = new BattleReturnTracker();
         var adopted = new[] { Party("offline-member", 1) };
         supplier.SetReserve(adopted, 1, 0, 1000);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, returnerControllerId: "leader");
-        var now = DateTime.UtcNow;
-        Assert.True(supplier.HasPendingReturn(now));
-        supplier.EndReturn("member");
-        Assert.True(supplier.HasPendingReturn(now));
-        Assert.False(supplier.HasPendingReturn(now.AddMinutes(5)));
+        ApplyReturn(tracker, supplier, 1);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
 
-        // A disconnect during loading hands the party back. The host fields the last troop before the next return.
-        supplier.SetReserve(adopted, 1, 0, 1000);
-        Assert.False(supplier.HasPendingReturn(now));
+        var grant = new NetworkBattleTroopReserve("battle", (int)BattleSideEnum.Defender, adopted, 1, 0, 3, 1000);
+        tracker.ApplyReserve(grant, supplier.SetReserve(adopted, 1, 0, 1000));
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
         supplier.SupplyTroops(1);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, returnerControllerId: "leader");
-        Assert.False(supplier.HasPendingReturn(now));
+        ApplyReturn(tracker, supplier, 1);
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
     }
 
     [Fact]
     public void ReturningLeader_FirstFieldedTroopOrLastCasualtyReleasesTheWait()
     {
         var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        var tracker = new BattleReturnTracker();
         var adopted = new[] { Party("offline-member", 2) };
         supplier.SetReserve(adopted, 2, 0, 1000);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
-        supplier.ObserveReturningTroop("other-party", 700, fielded: true);
-        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
-        supplier.ObserveReturningTroop("offline-member", 500, fielded: true);
-        Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
+        ApplyReturn(tracker, supplier, 2);
+        tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "other-party", 500, fielded: true);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "offline-member", 500, fielded: true);
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
 
+        tracker.EndReturn("battle", "leader");
         supplier.SetReserve(adopted, 2, 0, 1000);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
-        supplier.ObserveReturningTroop("offline-member", 500, fielded: false);
-        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
-        supplier.ObserveReturningTroop("offline-member", 501, fielded: false, buffered: true);
-        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
-        supplier.ObserveReturningTroop("offline-member", 501, fielded: false);
-        Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
+        ApplyReturn(tracker, supplier, 2);
+        tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "offline-member", 500, fielded: false);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        tracker.BufferReturningTroop("battle", BattleSideEnum.Defender, "offline-member", 501);
+        Assert.True(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+        tracker.ResolveReturningTroop("battle", BattleSideEnum.Defender, "offline-member", 501, fielded: false);
+        Assert.False(tracker.HasPendingReturn("battle", BattleSideEnum.Defender));
+    }
+
+    private static void ApplyReturn(BattleReturnTracker tracker, CoopTroopSupplier supplier, int troops)
+    {
+        var refresh = new NetworkBattleTroopReserve(supplier.MapEventId, (int)supplier.Side,
+            Array.Empty<PartyReserve>(), troops, 1, 2, 1000, flushRequested: true,
+            remoteOwners: new Dictionary<string, string> { ["offline-member"] = "leader" });
+        tracker.ApplyReserve(refresh, supplier.SetReserve(refresh.Parties, troops, 1, 1000));
     }
 
     [Fact]

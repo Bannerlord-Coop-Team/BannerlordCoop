@@ -9,6 +9,7 @@ using GameInterface;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Time.UI;
@@ -36,6 +37,7 @@ using Missions.Tournaments.Spectators;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Assembly = System.Reflection.Assembly;
 
 namespace Missions;
@@ -222,7 +224,9 @@ public class MissionModule : Module
             .Keyed<CoopBattleController>(MissionLifetimeFactory.MissionTag)
             .InstancePerMatchingLifetimeScope(MissionLifetimeFactory.MissionTag)
             .ExternallyOwned();
-        builder.Register((context, parameters) => context.Resolve<IMissionLifetimeFactory>().Create<CoopBattleController>(parameters))
+        // The reserve handler and depletion patch use the session tracker. A mission scope would create another.
+        builder.Register((context, parameters) => context.Resolve<IMissionLifetimeFactory>().Create<CoopBattleController>(
+                parameters.Concat(new[] { TypedParameter.From(context.Resolve<IBattleReturnTracker>()) })))
             .AsSelf().InstancePerDependency().ExternallyOwned();
 
         // Attaches the coop battle behaviors to a freshly opened battle mission. Resolved from the container

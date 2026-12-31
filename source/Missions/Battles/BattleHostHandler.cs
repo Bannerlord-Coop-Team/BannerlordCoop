@@ -841,7 +841,7 @@ internal class BattleHostHandler : IHandler
             network.Send(receiver, new NetworkBattleTroopReserve(
                 mapEventId, (int)sideReserve.Side, sideReserve.Parties, sideReserve.TotalTroops,
                 sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested: pending != null,
-                returnerControllerId: pending?.ReturnerControllerId));
+                remoteOwners: pending != null ? sideReserve.RemoteOwners : null));
     }
 
     // [Server, game thread] A late party changes the complete side totals and, when it is AI-owned, expands

@@ -11,6 +11,21 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
 
+/// <summary>The last committed pointer and remaining troop seeds when a party changes hands.</summary>
+public readonly struct DroppedParty
+{
+    public readonly string PartyId;
+    public readonly int Committed;
+    public readonly int[] UnfieldedSeeds;
+
+    public DroppedParty(string partyId, int committed, int[] unfieldedSeeds)
+    {
+        PartyId = partyId;
+        Committed = committed;
+        UnfieldedSeeds = unfieldedSeeds;
+    }
+}
+
 /// <summary>
 /// A coop battle's troop supplier for one side: instead of pulling from the local <c>MapEventSide</c> pool
 /// (as the native <c>PartyGroupTroopSupplier</c> does), it serves troops the SERVER committed — fed in over
@@ -143,20 +158,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         public bool HasPlayerOwnedPartiesBefore;
     }
 
-    /// <summary>Troops handed back in one refresh. More than one player can reclaim parties in it.</summary>
-    private sealed class ReturningReserve
-    {
-        // A failed load may send no leave. Allow the server's two-minute join window plus deployment.
-        public readonly DateTime Deadline = DateTime.UtcNow.AddMinutes(2)
-            .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
-        public readonly HashSet<(string PartyId, int Seed)> Waiting = new();
-        public readonly HashSet<(string PartyId, int Seed)> Buffered = new();
-        public bool HasFielded;
-    }
-
     private readonly object gate = new object();
     private readonly List<PartyState> parties = new List<PartyState>();
-    private readonly Dictionary<string, ReturningReserve> returns = new();
     // seed -> partyId, rebuilt alongside `parties` in SetReserve, so GetParty/FindPartyId is O(1) instead of
     // scanning every party's entries per agent. Entry seeds are server-unique, so one seed maps to one party.
     private readonly Dictionary<int, string> seedToPartyId = new Dictionary<int, string>();
@@ -201,15 +204,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// A party's pointer never rewinds: if we have already supplied further than a (possibly stale) resend
     /// carries, we keep our local pointer — see the monotonic resume below.
     /// <para>
-    /// Returns the committed supply for each dropped party. Capturing it under the same lock as the
-    /// replacement keeps the flush in sync with the last troop committed before the party changed hands.
+    /// Capture each dropped party's committed pointer and unfielded seeds under the same lock so the flush
+    /// and the returning owner start at the same troop.
     /// </para>
     /// </summary>
-    public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
-        int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0,
-        string returnerControllerId = null)
+    public IReadOnlyList<DroppedParty> SetReserve(IReadOnlyList<PartyReserve> reserve,
+        int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0)
     {
-        var dropped = new List<(string PartyId, int Committed)>();
+        var dropped = new List<DroppedParty>();
         lock (gate)
         {
             sideTotalTroops = Math.Max(0, sideTotal);
@@ -278,25 +280,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             populated = true;
             reserveRevision++;
 
-            // A second disconnect while loading can hand the party back before we get a mission departure.
-            foreach (var pending in returns.Values)
-            {
-                pending.Waiting.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
-                pending.Buffered.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
-            }
-
-            // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
-            ReturningReserve returning = null;
+            // The native queue still counts as unfielded. Capture the tail before removing its origins.
             foreach (var prior in priorParties.Values)
             {
                 int committed = GetCommittedSupply(prior);
-                dropped.Add((prior.PartyId, committed));
-                if (returnerControllerId == null || committed == prior.Entries.Length) continue;
-                returning ??= new ReturningReserve();
-                for (int i = committed; i < prior.Entries.Length; i++)
-                    returning.Waiting.Add((prior.PartyId, prior.Entries[i].Seed));
+                var seeds = new int[prior.Entries.Length - committed];
+                for (int i = 0; i < seeds.Length; i++)
+                    seeds[i] = prior.Entries[committed + i].Seed;
+                dropped.Add(new DroppedParty(prior.PartyId, committed, seeds));
             }
-            if (returning != null) returns[returnerControllerId] = returning;
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
@@ -304,41 +296,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         Logger.Information("[TroopSupply] Supplier {MapEvent} side {Side}: SetReserve {Parties} parties / {Entries} troops ({Dropped} parties dropped), receiver party {PlayerParty}",
             MapEventId, Side, parties.Count, NumTroopsNotSupplied, dropped.Count, PlayerPartyId);
         return dropped;
-    }
-
-    internal bool HasPendingReturn(DateTime now)
-    {
-        lock (gate)
-        {
-            foreach (var pending in returns.Values)
-                if (now < pending.Deadline && (pending.Buffered.Count != 0
-                    || (!pending.HasFielded && pending.Waiting.Count != 0))) return true;
-            return false;
-        }
-    }
-
-    internal void ObserveReturningTroop(string partyId, int seed, bool fielded, bool buffered = false)
-    {
-        // The requester may have triggered another player's handoff too. Match the troop, whoever fields it.
-        var troop = (partyId, seed);
-        lock (gate)
-        {
-            foreach (var pending in returns.Values)
-            {
-                // Keep the unreceived seeds after the first spawn. Later batches can still hit the render cap.
-                if (buffered)
-                {
-                    if (pending.Waiting.Remove(troop)) pending.Buffered.Add(troop);
-                }
-                else if (pending.Waiting.Remove(troop) || pending.Buffered.Remove(troop))
-                    pending.HasFielded |= fielded;
-            }
-        }
-    }
-
-    internal void EndReturn(string controllerId)
-    {
-        lock (gate) returns.Remove(controllerId);
     }
 
     private int GetCommittedSupply(PartyState party)
