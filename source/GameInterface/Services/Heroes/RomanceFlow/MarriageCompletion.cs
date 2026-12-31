@@ -40,7 +40,7 @@ internal sealed class MarriageCompletion : IMarriageCompletion
     {
         clan = null;
         if (first.Spouse != null || second.Spouse != null) return false;
-        var reason = GetClanChangeError(first, second, out clan);
+        var reason = GetClanChangeError(first, second, out clan, repair: false);
         if (reason == null) return true;
 
         Logger.Warning("Cannot marry {First} and {Second}: {Reason}", first.StringId, second.StringId, reason);
@@ -59,7 +59,7 @@ internal sealed class MarriageCompletion : IMarriageCompletion
             reason = "The marriage is already complete.";
             return false;
         }
-        reason = GetClanChangeError(first, second, out var clan);
+        reason = GetClanChangeError(first, second, out var clan, repair: true);
         if (reason != null) return false;
 
         if (Finish(first, second, clan, null)) return true;
@@ -67,21 +67,14 @@ internal sealed class MarriageCompletion : IMarriageCompletion
         return false;
     }
 
-    private string GetClanChangeError(Hero first, Hero second, out Clan clan)
+    private string GetClanChangeError(Hero first, Hero second, out Clan clan, bool repair)
     {
         clan = null;
         if (first.Clan == null || second.Clan == null) return "Both heroes need a clan.";
         if (Romance.RomanticStateList == null) return "The campaign romance states are unavailable.";
 
-        try
-        {
-            clan = Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(first, second);
-        }
-        catch (Exception exception)
-        {
-            Logger.Error(exception, "Unable to select the marriage clan for {First} and {Second}", first.StringId, second.StringId);
-            return "The marriage model could not choose a clan.";
-        }
+        clan = GetMarriageClan(first, second);
+        if (clan == null) return "The marriage model could not choose a clan.";
         if (clan != first.Clan && clan != second.Clan) return "The marriage model did not select either hero's clan.";
         if (first.Clan == second.Clan) return null;
 
@@ -90,10 +83,36 @@ internal sealed class MarriageCompletion : IMarriageCompletion
         if (moving.IsPlayerHero()) return "The marriage would remove a player from their clan and party.";
         if (moving.GovernorOf != null && moving.GovernorOf.Governor != moving)
             return "The departing hero's town lists a different governor.";
-        if (moving.PartyBelongedTo != null && !moving.PartyBelongedTo.MemberRoster.Contains(moving.CharacterObject))
-            return "The departing hero is missing from their party roster.";
+        var party = moving.PartyBelongedTo;
+        if (!repair)
+        {
+            if (party != null && !party.MemberRoster.Contains(moving.CharacterObject))
+                return "The departing hero is missing from their party roster.";
+            return null;
+        }
 
-        return null;
+        if (party?.Army != null) return "The departing hero's party is in an army. Wait until it leaves the army.";
+        if (party?.MapEvent != null) return "The departing hero's party is in a map event. Wait until it ends.";
+        if (moving.Clan.Leader != moving) return null;
+
+        const string reason = "The departing hero leads their clan.";
+        if (GetMarriageClan(second, first) != moving.Clan) return reason;
+        return clan.Leader == first || clan.Leader == second
+            ? reason + " Swapping the hero order would move the other clan leader."
+            : reason + " Swap the hero order to keep this leader in place.";
+    }
+
+    private Clan GetMarriageClan(Hero first, Hero second)
+    {
+        try
+        {
+            return Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(first, second);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "Unable to select the marriage clan for {First} and {Second}", first.StringId, second.StringId);
+            return null;
+        }
     }
 
     public bool Finish(Hero first, Hero second, Clan clan, MobileParty previousLordParty)
@@ -124,16 +143,30 @@ internal sealed class MarriageCompletion : IMarriageCompletion
 
     private bool TryMove(Hero moving, Clan clan, MobileParty previousLordParty)
     {
-        var party = moving.PartyBelongedTo;
-        if (party?.LeaderHero == moving && party.IsLordParty) previousLordParty = party;
+        var party = moving.PartyBelongedTo ?? previousLordParty;
+        // Clearing a lord party's leader leaves its owner in place, even in a save interrupted mid-removal.
+        if (party?.IsLordParty == true &&
+            (party.LeaderHero == moving || (party.LeaderHero == null && party.LordPartyComponent.Owner == moving)))
+            previousLordParty = party;
 
-        // The helper skips roles already removed. A detached lord's party is no longer reachable through the hero.
         for (int attempt = 0; attempt < 2 && moving.Clan != clan; attempt++)
         {
             try
             {
-                if (moving.PartyBelongedTo == null && previousLordParty?.IsActive == true && previousLordParty.LeaderHero == null)
-                    DisbandPartyAction.StartDisband(previousLordParty);
+                // RemoveTroop deletes the entry before OnHeroRemoved can throw while clearing the party leader.
+                var current = moving.PartyBelongedTo;
+                if (current != null && !current.MemberRoster.Contains(moving.CharacterObject))
+                {
+                    current.OnHeroRemoved(moving);
+                    current.Party.OnRosterSizeChanged(current.MemberRoster);
+                    current.MemberRoster.UpdateVersion();
+                }
+                if (party != null && moving.PartyBelongedTo == null)
+                {
+                    if (!moving.IsFugitive) MakeHeroFugitiveAction.Apply(moving);
+                    if (previousLordParty?.IsActive == true && previousLordParty.LeaderHero == null)
+                        DisbandPartyAction.StartDisband(previousLordParty);
+                }
                 MarriageAction.HandleClanChangeAfterMarriageForHero(moving, clan);
             }
             catch (Exception exception)

@@ -1213,4 +1213,130 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             Assert.Equal(expectedCounterpartyGold, counterpartyHero.Gold);
         });
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InterruptedPartyLeaderRemoval_FinishesMarriageAndStartsDisbandOnEveryPeer(bool repair)
+    {
+        var staying = CreatePartyWithRegisteredLeader();
+        var departing = CreatePartyWithRegisteredLeader();
+        var clanLeaderId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var interrupted = false;
+
+        Server.Call(() =>
+        {
+            var disband = new DisbandPartyCampaignBehavior();
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { disband }));
+            disband.RegisterEvents();
+            var hero = Server.GetRegisteredObject<Hero>(staying.HeroId);
+            var spouse = Server.GetRegisteredObject<Hero>(departing.HeroId);
+            var party = Server.GetRegisteredObject<MobileParty>(departing.MobilePartyId);
+            var clanLeader = Server.GetRegisteredObject<Hero>(clanLeaderId);
+            clanLeader.Clan = spouse.Clan;
+            spouse.Clan.SetLeader(clanLeader);
+            party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 1);
+            hero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+            spouse.SetBirthDay(CampaignTime.YearsFromNow(-25f));
+            hero.Occupation = spouse.Occupation = Occupation.Lord;
+            spouse.IsFemale = !hero.IsFemale;
+
+            CampaignEvents.OnPartyLeaderChangedEvent.AddNonSerializedListener(this, (changed, previous) =>
+            {
+                if (changed != party || previous != spouse) return;
+                interrupted = !party.MemberRoster.Contains(spouse.CharacterObject) &&
+                    party.LeaderHero == null && spouse.PartyBelongedTo == party;
+                throw new InvalidOperationException("Interrupted while clearing the party leader.");
+            });
+
+            if (repair)
+            {
+                // Interrupt the vanilla transfer directly so the finalizer cannot finish it before the command.
+                hero.Spouse = spouse;
+                ChangeRomanticStateAction.Apply(hero, spouse, Romance.RomanceLevelEnum.MatchMadeByFamily);
+                Assert.Throws<InvalidOperationException>(() =>
+                    MarriageAction.HandleClanChangeAfterMarriageForHero(spouse, hero.Clan));
+                var args = new CoopCommandArgsFactory().FromValues(new[] { staying.HeroId, departing.HeroId });
+                var result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.romance.repair_marriage", args);
+                Assert.True(result.Succeeded, result.Output);
+            }
+            else
+            {
+                MarriageAction.Apply(hero, spouse);
+            }
+            Assert.True(interrupted);
+            Assert.True(disband.IsPartyWaitingForDisband(party));
+        });
+        TestEnvironment.FlushCoalescer();
+
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var hero = instance.GetRegisteredObject<Hero>(staying.HeroId);
+                var spouse = instance.GetRegisteredObject<Hero>(departing.HeroId);
+                var party = instance.GetRegisteredObject<MobileParty>(departing.MobilePartyId);
+                Assert.Same(hero, spouse.Spouse);
+                Assert.Same(spouse, hero.Spouse);
+                Assert.Same(hero.Clan, spouse.Clan);
+                Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(hero, spouse));
+                Assert.True(spouse.IsFugitive);
+                Assert.Null(spouse.PartyBelongedTo);
+                Assert.False(party.MemberRoster.Contains(spouse.CharacterObject));
+                Assert.Null(party.LeaderHero);
+                Assert.False(TaleWorlds.Localization.TextObject.IsNullOrEmpty(party.Party.CustomName));
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData("army", "in an army")]
+    [InlineData("battle", "in a map event")]
+    [InlineData("leader", "Swapping the hero order would move the other clan leader")]
+    public void RepairMarriage_UnsafeTransfer_LeavesBothClansAndThePartyAlone(string obstacle, string reason)
+    {
+        var staying = CreatePartyWithRegisteredLeader();
+        var oldParty = CreatePartyWithRegisteredLeader();
+        var spouseId = obstacle == "leader" ? oldParty.HeroId : TestEnvironment.CreateRegisteredObject<Hero>();
+        if (obstacle == "battle") CreateServerMapEvent(attackerId: oldParty.MobilePartyId);
+
+        Server.Call(() =>
+        {
+            var hero = Server.GetRegisteredObject<Hero>(staying.HeroId);
+            var spouse = Server.GetRegisteredObject<Hero>(spouseId);
+            var party = Server.GetRegisteredObject<MobileParty>(oldParty.MobilePartyId);
+            var leader = party.LeaderHero;
+            if (spouse != leader)
+            {
+                spouse.Clan = leader.Clan;
+                party.MemberRoster.AddToCounts(spouse.CharacterObject, 1);
+            }
+            if (obstacle == "army")
+                _ = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), party, Army.ArmyTypes.Patrolling);
+            var army = party.Army;
+            var mapEvent = party.MapEvent;
+            var clan = spouse.Clan;
+            var destination = hero.Clan;
+            hero.Spouse = spouse;
+            ChangeRomanticStateAction.Apply(hero, spouse, Romance.RomanceLevelEnum.MatchMadeByFamily);
+
+            var args = new CoopCommandArgsFactory().FromValues(new[] { staying.HeroId, spouseId });
+            var result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.romance.repair_marriage", args);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains(reason, result.Output);
+            Assert.Same(spouse, hero.Spouse);
+            Assert.Same(hero, spouse.Spouse);
+            Assert.Equal(Romance.RomanceLevelEnum.MatchMadeByFamily, Romance.GetRomanticLevel(hero, spouse));
+            Assert.Same(destination, hero.Clan);
+            Assert.Same(clan, spouse.Clan);
+            Assert.Same(leader, clan.Leader);
+            Assert.Same(leader, party.LeaderHero);
+            Assert.Same(party, spouse.PartyBelongedTo);
+            Assert.True(party.MemberRoster.Contains(spouse.CharacterObject));
+            Assert.Same(army, party.Army);
+            Assert.Same(mapEvent, party.MapEvent);
+        });
+    }
 }
