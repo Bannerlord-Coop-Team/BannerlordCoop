@@ -392,6 +392,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             return;
 
         // Make the missing initial plan without notifying deployment views that have already been removed.
+        // The out overload reads the real plan even when CoopEmptyTeamDeploymentPatch overrides the spawn check.
         if (!plan.IsPlanMade(team, out _))
             plan.MakeDeploymentPlanAux(team);
 

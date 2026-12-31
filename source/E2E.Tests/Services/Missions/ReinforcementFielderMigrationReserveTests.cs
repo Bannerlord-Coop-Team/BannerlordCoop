@@ -322,6 +322,52 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ReturningOwner_WithNoInitialPlan_QueuesReservesWithoutAnnouncingALatePlan()
+    {
+        var harmony = new Harmony("e2e.late-deployment-plan");
+        try
+        {
+            WithReturningOwner(scenario =>
+            {
+                harmony.Patch(AccessTools.Method(typeof(DefaultTeamDeploymentPlan), nameof(DefaultTeamDeploymentPlan.MakeDeploymentPlan)),
+                    prefix: new HarmonyMethod(typeof(ReinforcementFielderMigrationReserveTests), nameof(MarkPlanMade)));
+                var shell = scenario.Mission.Shell;
+                AccessTools.Field(typeof(Mission), nameof(Mission._battleSpawnPathSelector))
+                    .SetValue(shell, ObjectHelper.SkipConstructor<BattleSpawnPathSelector>());
+                var team = scenario.Mission.DefenderTeam.Shell;
+                var plan = new DefaultMissionDeploymentPlan(shell)
+                {
+                    _formationSceneSpawnEntries = new FormationSceneSpawnEntry[2, (int)FormationClass.NumberOfAllFormations]
+                };
+                plan._teamDeploymentPlans.Add((team, new DefaultTeamDeploymentPlan(shell, team)));
+                shell.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>()._deploymentPlan = plan;
+                // The deployment views are gone by the time the returning owner needs a plan.
+                var listener = new Mock<IMissionListener>();
+                listener.Setup(l => l.OnDeploymentPlanMade(It.IsAny<Team>(), It.IsAny<bool>())).Throws<NullReferenceException>();
+                shell._listeners = new List<IMissionListener> { listener.Object };
+
+                scenario.Fielder.OnAgentReplayReceived("host");
+                Assert.Empty(ErrorsLoggedBy(scenario.Fielder.Tick));
+
+                Assert.True(plan.IsReinforcementPlanMade(team));
+                Assert.Equal(0, scenario.Phase.RemainingSpawnNumber);
+                Assert.Equal(3, scenario.Mission.Agents.Count);
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    // The real plan reads the scene, so only mark it as made.
+    private static bool MarkPlanMade(DefaultTeamDeploymentPlan __instance, bool isReinforcement)
+    {
+        (isReinforcement ? __instance._currentReinforcementPlan : __instance._initialPlan).IsPlanMade = true;
+        return false;
+    }
+
+    [Fact]
     public void BufferedReplay_HoldsASlotUntilItsDeathArrives()
     {
         WithReturningOwner(scenario =>
