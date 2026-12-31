@@ -281,9 +281,15 @@ internal class ServerSiegeEntryHandler : IHandler
 
     private void AttackCamp(NetPeer peer, NetworkRequestCampAssault request)
     {
-        if (!playerManager.IsSenderControllingParty(peer, request.PartyId)) return;
-        if (!objectManager.TryGetObjectWithLogging<MobileParty>(request.PartyId, out var party) ||
-            !objectManager.TryGetObjectWithLogging<Settlement>(request.SettlementId, out var settlement)) return;
+        if (!playerManager.IsSenderControllingParty(peer, request.PartyId) ||
+            !objectManager.TryGetObjectWithLogging<MobileParty>(request.PartyId, out var party) ||
+            !objectManager.TryGetObjectWithLogging<Settlement>(request.SettlementId, out var settlement))
+        {
+            Logger.Warning("Rejecting camp attack at {SettlementId}: the requester no longer controls {PartyId} or the party or settlement is gone",
+                request.SettlementId, request.PartyId);
+            network.Send(peer, new NetworkCampAssaultDenied(CampAssaultDeniedReason.SiegeChanged));
+            return;
+        }
 
         var campOpen = objectManager.TryGetObjectWithLogging<SiegeEvent>(request.SiegeId, out var siege) &&
             IsCampOpenToAttack(settlement, siege);

@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameMenus;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
@@ -10,6 +11,7 @@ using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
@@ -248,6 +250,9 @@ internal class BattleJoinLeaveHandler : IHandler
 
         var encounter = PlayerEncounter.Current;
         if (!request.IsUnattachedIn(encounter, PartyBase.MainParty)) return;
+
+        if (request.MapEvent.IsSiegeStyleJoin())
+            messageBroker.Publish(this, new ShowLocalizedInformation(JoinEncounterConditionPatch.SiegeBusyTooltip));
 
         // Reset the encounter by hand, because vanilla LeaveBattle acts on the party's current battle, which may belong to another encounter.
         encounter.IsJoinedBattle = false;

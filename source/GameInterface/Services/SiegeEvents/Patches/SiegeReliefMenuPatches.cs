@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
@@ -6,6 +7,7 @@ using GameInterface.Services.BesiegerCamps.Extensions;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
+using Serilog;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
@@ -18,6 +20,8 @@ namespace GameInterface.Services.SiegeEvents.Patches;
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<SiegeReliefMenuPatches>();
+
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.attack_besieger_side_on_condition))]
     [HarmonyPostfix]
     private static void AttackConditionPostfix(MenuCallbackArgs args, bool __result)
@@ -43,18 +47,17 @@ internal class SiegeReliefMenuPatches
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
         if (camp == null)
         {
+            Logger.Warning("Cannot attack the camp at {Settlement}: the siege camp is gone", settlement?.StringId);
             MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
             return false;
         }
         var battle = SiegeEntryFlowPatches.ActiveBattle;
         if (battle != null && battle.ContainsPlayerParty())
         {
-            var side = battle.CampSide() == BattleSideEnum.Attacker ? BattleSideEnum.Defender : BattleSideEnum.Attacker;
-            SiegeEntryFlowPatches.JoinBattle(battle, side);
+            SiegeEntryFlowPatches.JoinBattle(battle, battle.CampSide().GetOppositeSide());
             return false;
         }
         if (!camp.HasPlayer()) return true;
-        if (battle != null) return false;
 
         MessageBroker.Instance.Publish(null, new CampAssaultAttempted(MobileParty.MainParty, settlement));
         return false;

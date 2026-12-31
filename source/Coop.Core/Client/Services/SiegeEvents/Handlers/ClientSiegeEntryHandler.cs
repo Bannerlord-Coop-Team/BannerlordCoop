@@ -352,9 +352,13 @@ internal class ClientSiegeEntryHandler : IHandler
     private void HandleCampAssaultAttempt(MessagePayload<CampAssaultAttempted> payload)
     {
         var obj = payload.What;
-        if (!objectManager.TryGetIdWithLogging(obj.Party, out var partyId)) return;
-        if (!objectManager.TryGetIdWithLogging(obj.Settlement, out var settlementId)) return;
-        if (!objectManager.TryGetIdWithLogging(obj.Settlement.SiegeEvent, out var siegeId)) return;
+        if (!objectManager.TryGetIdWithLogging(obj.Party, out var partyId) ||
+            !objectManager.TryGetIdWithLogging(obj.Settlement, out var settlementId) ||
+            !objectManager.TryGetIdWithLogging(obj.Settlement.SiegeEvent, out var siegeId))
+        {
+            messageBroker.Publish(this, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
+            return;
+        }
 
         network.SendAll(new NetworkRequestCampAssault(partyId, settlementId, siegeId));
     }

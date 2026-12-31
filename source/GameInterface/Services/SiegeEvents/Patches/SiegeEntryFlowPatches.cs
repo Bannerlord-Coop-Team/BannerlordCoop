@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -166,7 +167,15 @@ internal class SiegeEntryFlowPatches
 
     internal static void JoinBattle(MapEvent mapEvent, BattleSideEnum side)
     {
-        if (!mapEvent.CanJoinSiegeFromMap() || PlayerEncounter.EncounteredBattle != mapEvent) return;
+        bool canJoin = mapEvent.CanJoinSiegeFromMap();
+        bool sameBattle = PlayerEncounter.Current.GetEncounteredBattleOrNull() == mapEvent;
+        if (!canJoin || !sameBattle)
+        {
+            Logger.Warning("Cannot join {Side} of siege battle {MapEventId}. Can join={CanJoin}, same encounter={SameBattle}",
+                side, mapEvent.StringId, canJoin, sameBattle);
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(JoinEncounterConditionPatch.SiegeBusyTooltip));
+            return;
+        }
 
         PlayerEncounter.JoinBattle(side);
 
