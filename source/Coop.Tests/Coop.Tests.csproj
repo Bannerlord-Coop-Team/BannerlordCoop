@@ -138,5 +138,6 @@
     <Publicize Include="TaleWorlds.Library" />
     <Publicize Include="TaleWorlds.Core:TaleWorlds.Core.Game.Current" />
     <Publicize Include="TaleWorlds.Core:TaleWorlds.Core.Game.RandomGenerator" />
+    <Publicize Include="TaleWorlds.MountAndBlade:TaleWorlds.MountAndBlade.ActionIndexCache..ctor" />
   </ItemGroup>
 </Project>

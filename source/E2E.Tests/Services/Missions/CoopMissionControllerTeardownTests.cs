@@ -4,6 +4,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
@@ -175,6 +176,7 @@ public class CoopMissionControllerTeardownTests
     {
         var component = new Mock<ICoopMissionComponent>();
         component.SetupGet(c => c.AgentRegistry).Returns(registry);
+        component.SetupGet(c => c.WorldItemRegistry).Returns(Mock.Of<INetworkWorldItemRegistry>());
         component.SetupGet(c => c.AgentMovementHandler).Returns(Mock.Of<IAgentMovementHandler>());
         component.SetupGet(c => c.AgentActionHandler).Returns(Mock.Of<IAgentActionHandler>());
         component.SetupGet(c => c.AgentVoiceHandler).Returns(Mock.Of<IAgentVoiceHandler>());

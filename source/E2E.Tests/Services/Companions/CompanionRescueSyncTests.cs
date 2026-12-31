@@ -3,6 +3,7 @@ using Common.Network;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.Clans.Interfaces;
 using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.Companions.Patches;
@@ -15,6 +16,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Localization;
@@ -74,6 +76,34 @@ public class CompanionRescueSyncTests : IDisposable
         }
 
         Server.PumpGameThread();
+    }
+
+    [Fact]
+    public void CachedEmptyParty_IsDisbandedOnRescueJoinAndOnLoadRepair()
+    {
+        var context = CreateCaptiveCompanion();
+        var emptyClanParties = Server.Resolve<IEmptyClanPartiesCampaignBehaviorInterface>();
+        var companion = Server.GetRegisteredObject<Hero>(context.HeroId);
+        Server.Call(() =>
+        {
+            var behavior = new EmptyClanPartiesCampaignBehavior();
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { behavior }));
+            behavior.RegisterEvents();
+            emptyClanParties.AddEmptyClanParty(companion, Array.Empty<Ship>());
+        });
+
+        Clients[0].Call(() => Clients[0].Resolve<INetwork>().SendAll(
+            new DoCompanionJoinedPartyByRescue(context.HeroId, context.TargetPartyId)));
+
+        Server.Call(() =>
+        {
+            Assert.False(emptyClanParties.HasEmptyClanParty(companion));
+
+            // A save from before the join was handled still holds the entry
+            emptyClanParties.AddEmptyClanParty(companion, Array.Empty<Ship>());
+            emptyClanParties.DisbandRejoinedCachedLordParties();
+            Assert.False(emptyClanParties.HasEmptyClanParty(companion));
+        });
     }
 
     [Fact]

@@ -507,7 +507,7 @@ internal class CompanionRolesHandler : IHandler
                     EndCaptivityAction.ApplyByReleasedAfterBattle(companion);
                     companion.ChangeState(Hero.CharacterStates.Active);
                     if (targetParty.MemberRoster.GetTroopCount(companion.CharacterObject) == 0)
-                        targetParty.AddElementToMemberRoster(companion.CharacterObject, 1, false);
+                        AddHeroToPartyAction.Apply(companion, targetParty, false);
 
                     if (companion.IsPrisoner || companion.PartyBelongedTo != targetParty ||
                         targetParty.MemberRoster.GetTroopCount(companion.CharacterObject) != 1)

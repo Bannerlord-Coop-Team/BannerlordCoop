@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Clans;
+using GameInterface.Services.Clans.Interfaces;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties;
 
@@ -19,17 +20,20 @@ internal sealed class LoadedSaveRepairer : ILoadedSaveRepairer
     private readonly ILeaderlessClanResolver leaderlessClanResolver;
     private readonly IEmptyLordPartyResetter emptyLordPartyResetter;
     private readonly IBattleRewardLoadRepairer battleRewardLoadRepairer;
+    private readonly IEmptyClanPartiesCampaignBehaviorInterface emptyClanParties;
 
     public LoadedSaveRepairer(
         IMapEventLoadCleaner mapEventLoadCleaner,
         ILeaderlessClanResolver leaderlessClanResolver,
         IEmptyLordPartyResetter emptyLordPartyResetter,
-        IBattleRewardLoadRepairer battleRewardLoadRepairer)
+        IBattleRewardLoadRepairer battleRewardLoadRepairer,
+        IEmptyClanPartiesCampaignBehaviorInterface emptyClanParties)
     {
         this.mapEventLoadCleaner = mapEventLoadCleaner;
         this.leaderlessClanResolver = leaderlessClanResolver;
         this.emptyLordPartyResetter = emptyLordPartyResetter;
         this.battleRewardLoadRepairer = battleRewardLoadRepairer;
+        this.emptyClanParties = emptyClanParties;
     }
 
     public void RepairLoadedSave()
@@ -38,5 +42,6 @@ internal sealed class LoadedSaveRepairer : ILoadedSaveRepairer
         leaderlessClanResolver.RepairLoadedClans();
         emptyLordPartyResetter.ResetEmptyLordParties();
         battleRewardLoadRepairer.RepairLoadedRewards();
+        emptyClanParties.DisbandRejoinedCachedLordParties();
     }
 }

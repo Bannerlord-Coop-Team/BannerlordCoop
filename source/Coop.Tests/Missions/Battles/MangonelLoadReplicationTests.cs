@@ -53,7 +53,6 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         Stub(typeof(Agent), nameof(Agent.SetActionChannel), nameof(Action));
         Stub(typeof(Agent), nameof(Agent.GetCurrentAction), nameof(CurrentAction));
         Stub(typeof(Agent), nameof(Agent.RemoveEquippedWeapon), nameof(Remove));
-        Stub(typeof(MBAnimation), nameof(MBAnimation.GetActionCodeWithName), nameof(ActionCode));
         harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsHuman)),
             prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Active)));
         harmony.Patch(AccessTools.PropertyGetter(typeof(UsableMissionObject), nameof(UsableMissionObject.UserAgent)),
@@ -545,7 +544,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         var item = missile;
         objects.Setup(o => o.TryGetObjectWithLogging("boulder-id", out item)).Returns(true);
         using var pickups = new WeaponPickupHandler(registry.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            simulator.Network.Object, Mock.Of<IMessageBroker>(), objects.Object);
+            simulator.Network.Object, new MissionWeaponMatcher(), Mock.Of<IMessageBroker>(), objects.Object);
         Stub(typeof(Agent), nameof(Agent.EquipWeaponToExtraSlotAndWield), nameof(PickupEquip));
         Stub(typeof(AgentEquipmentData), nameof(AgentEquipmentData.Apply), nameof(Skip));
         var grant = new NetworkLadderForkGranted(grantId, agentId, "loader", 7, "boulder-id", 1,
@@ -805,17 +804,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     private static bool Active(ref bool __result) { __result = true; return false; }
     private static bool MainHand(ref EquipmentIndex __result) { __result = EquipmentIndex.ExtraWeaponSlot; return false; }
     private static bool OffHand(ref EquipmentIndex __result) { __result = EquipmentIndex.None; return false; }
-    private static bool ActionCode(string __0, ref int __result)
-    {
-        __result = __0 == "act_pickup_boulder_begin" ? 21 : __0 == "act_pickup_boulder_end" ? 22 : 0;
-        return false;
-    }
-    private static ActionIndexCache ActionIndex(int index)
-    {
-        object action = default(ActionIndexCache);
-        AccessTools.Field(typeof(ActionIndexCache), "<Index>k__BackingField").SetValue(action, index);
-        return (ActionIndexCache)action;
-    }
+    private static ActionIndexCache ActionIndex(int index) => new ActionIndexCache(index);
     private static bool CurrentAction(Agent __instance, ref ActionIndexCache __result)
     {
         CurrentActions.TryGetValue(__instance, out __result);

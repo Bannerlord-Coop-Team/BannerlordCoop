@@ -63,7 +63,7 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
             if (!playerManager.TryGetPlayer(args[1], out var player) ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty))
                 return Failed($"No registered party for controller {args[1]}.");
-            if (!IsIdleAlliedLord(playerParty, kingdom))
+            if (!playerParty.IsIdleAlliedLord(kingdom))
                 return Failed("The player must lead an idle party of the settlement's kingdom, outside an army, battle, siege and settlement.");
             leader = (playerParty, player.MobilePartyId);
             members = lords;
@@ -102,7 +102,7 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
     private List<(MobileParty Party, string Id)> FindIdleLords(Kingdom kingdom)
     {
         var candidates = MobileParty.AllLordParties
-            .Where(party => !party.IsPlayerParty() && IsIdleAlliedLord(party, kingdom))
+            .Where(party => !party.IsPlayerParty() && party.IsIdleAlliedLord(kingdom))
             .OrderBy(party => party.StringId, StringComparer.Ordinal);
         var lords = new List<(MobileParty Party, string Id)>();
         foreach (var party in candidates)
@@ -114,12 +114,6 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
         }
         return lords;
     }
-
-    // A party of the kingdom that is free to lead or join a fixture army.
-    private static bool IsIdleAlliedLord(MobileParty party, Kingdom kingdom) =>
-        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
-        party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
-        party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
 
     private static CoopCommandResult Failed(string output) => new CoopCommandResult(false, output, "command_failed");
 }

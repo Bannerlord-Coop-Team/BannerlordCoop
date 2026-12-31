@@ -180,7 +180,7 @@
     <Reference Include="TaleWorlds.MountAndBlade.GauntletUI">
       <HintPath>$(BannerlordDir)Modules\Native\bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.GauntletUI.dll</HintPath>
     </Reference>
-    <Reference Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets">
+    <Reference Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets" Condition="'$(Configuration)' == 'Debug'">
       <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.GauntletUI.Widgets.dll</HintPath>
     </Reference>
     <Reference Include="TaleWorlds.MountAndBlade.Launcher.Library">

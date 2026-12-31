@@ -160,19 +160,21 @@ public sealed class LiveTestUi : ILiveTestUi
                 !OcclusionMatches(frame.OcclusionWidgets, current.OcclusionWidgets, frame.Widgets[targetIndex]))
                 throw new UiAutomationException("stale_reference", "Upper-layer modal domain changed; inspect again.");
         }
+        // Compare only the hierarchy because backgrounds like the journal's smoke keep moving.
+        // Act checks the target's content and geometry.
         for (int i = 0; i < frame.Widgets.Count; i++)
         {
             var a = frame.Widgets[i];
             var b = current.Widgets[i];
             if (!ReferenceEquals(a.Native, b.Native) || !ReferenceEquals(a.Layer, b.Layer) ||
-                a.Parent != b.Parent || a.ChildIndex != b.ChildIndex || a.Id != b.Id ||
-                (selectedLayer != null && (!SameTarget(a, b) || a.Visible != b.Visible || a.Enabled != b.Enabled)))
+                a.Parent != b.Parent || a.ChildIndex != b.ChildIndex || a.Id != b.Id)
                 throw new UiAutomationException("stale_reference", "Widget hierarchy changed; inspect again.");
         }
         return current;
     }
 
     private bool SameTarget(UiWidget a, UiWidget b) =>
+        ReferenceEquals(a.NotificationScene, b.NotificationScene) &&
         a.Type == b.Type && a.Text == b.Text && a.Value == b.Value && a.FullText == b.FullText && a.FullValue == b.FullValue && a.Redacted == b.Redacted &&
         a.Minimum == b.Minimum && a.Maximum == b.Maximum && a.Step == b.Step &&
         Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1 &&

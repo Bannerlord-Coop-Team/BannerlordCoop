@@ -92,9 +92,19 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
                 Assert.False(hostMission.EndMissionCalled);
             });
 
+            // Deliver the election on the poller between the last game-thread pump and this mission tick.
+            var router = host.Resolve<TestNetworkRouter>();
+            router.ReceiveContext = TestNetworkReceiveContext.PollerThread;
             MakeMissionReady(host, battleId);
+            Server.PumpGameThread();
+            router.ReceiveContext = TestNetworkReceiveContext.GameThread;
+            host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
+            Assert.False(handler.IsSized);
+            host.PumpGameThread();
+            peer.PumpGameThread();
             AssertHost(Server, battleId, "host");
             Assert.True(defender.IsPopulated);
+            Assert.True(handler.ReadSizing().Revision > 0);
             Assert.Equal(DefenderRosterSize, defender.SideTotalTroops);
             Assert.Equal(0, defender.TotalTroops);
             host.Call(() =>

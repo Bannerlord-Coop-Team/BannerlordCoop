@@ -13,9 +13,7 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.Missions;
 using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Ships;
-using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
@@ -850,6 +848,11 @@ internal class InteractionPatches
             return;
 
         if (!__result)
+            return;
+
+        // After a war, peace or clan change the game asks again for every attacker already in the battle and removes the
+        // refused ones. The rules below only keep new AI parties out.
+        if (party?.MapEvent == __instance)
             return;
 
         if (__instance.IsRaidAiInterventionSuppressed())

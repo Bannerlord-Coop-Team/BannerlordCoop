@@ -62,6 +62,22 @@ internal class EmptyClanPartiesCampaignBehaviorPatches
         return false;
     }
 
+    [HarmonyPatch(nameof(EmptyClanPartiesCampaignBehavior.OnHeroJoinedParty))]
+    [HarmonyPrefix]
+    public static bool OnHeroJoinedPartyPrefix(Hero hero, MobileParty party)
+    {
+        if (ModInformation.IsClient) return false;
+        if (!ContainerProvider.TryResolve<IEmptyClanPartiesCampaignBehaviorInterface>(out var emptyClanParties)) return true;
+
+        emptyClanParties.OnHeroJoinedParty(hero, party);
+        return false;
+    }
+
+    // Vanilla only checks the main party. LoadedSaveRepairer checks every player party instead.
+    [HarmonyPatch(nameof(EmptyClanPartiesCampaignBehavior.OnGameLoadFinished))]
+    [HarmonyPrefix]
+    public static bool OnGameLoadFinishedPrefix() => false;
+
     // Shared by OnSettlementEntered and OnHeroPrisonerReleased.
     [HarmonyPatch(nameof(EmptyClanPartiesCampaignBehavior.TryCreateNewClanMobilePartyFromCachedEmptyParties))]
     [HarmonyPrefix]

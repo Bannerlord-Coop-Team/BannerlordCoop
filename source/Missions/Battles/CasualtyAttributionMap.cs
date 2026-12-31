@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 
 namespace Missions.Battles;
@@ -35,13 +35,21 @@ public interface ICasualtyAttributionMap
     /// <summary>The recorded attribution, or an empty default (null party/character ids) when none was captured.</summary>
     CasualtyAttribution GetOrDefault(Guid agentId);
 
-    void Forget(Guid agentId);
+    /// <summary>Remove the attribution and exclude this troop from recovery for the rest of the battle.</summary>
+    void RecordRemoval(Guid agentId);
+
+    /// <summary>Record a removal even when the troop died before its puppet registered.</summary>
+    void RecordRemoval(string partyId, int troopSeed);
+
+    /// <summary>Whether this reserve troop already left the field in this mission, including a rout.</summary>
+    bool WasRemoved(string partyId, int troopSeed);
 }
 
 /// <inheritdoc cref="ICasualtyAttributionMap"/>
 public class CasualtyAttributionMap : ICasualtyAttributionMap
 {
     private readonly ConcurrentDictionary<Guid, CasualtyAttribution> attributions = new();
+    private readonly ConcurrentDictionary<(string PartyId, int Seed), byte> removed = new();
 
     public void Record(Guid agentId, string mapEventPartyId, int troopSeed, string troopCharacterId)
         => attributions[agentId] = new CasualtyAttribution(mapEventPartyId, troopSeed, troopCharacterId);
@@ -49,5 +57,17 @@ public class CasualtyAttributionMap : ICasualtyAttributionMap
     public CasualtyAttribution GetOrDefault(Guid agentId)
         => attributions.TryGetValue(agentId, out var attribution) ? attribution : default;
 
-    public void Forget(Guid agentId) => attributions.TryRemove(agentId, out _);
+    public void RecordRemoval(Guid agentId)
+    {
+        if (attributions.TryRemove(agentId, out var troop))
+            RecordRemoval(troop.MapEventPartyId, troop.TroopSeed);
+    }
+
+    public void RecordRemoval(string partyId, int troopSeed)
+    {
+        // Routs never change the campaign roster. Keep the original reserve seed after the agent is gone.
+        if (partyId != null) removed.TryAdd((partyId, troopSeed), 0);
+    }
+
+    public bool WasRemoved(string partyId, int troopSeed) => removed.ContainsKey((partyId, troopSeed));
 }

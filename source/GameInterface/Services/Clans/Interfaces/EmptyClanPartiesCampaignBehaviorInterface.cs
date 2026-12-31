@@ -1,10 +1,13 @@
-﻿using Coop.Api.Messaging;
+﻿using Common.Logging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.UI.Notifications.Messages;
 using Helpers;
+using Serilog;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -22,9 +25,11 @@ public interface IEmptyClanPartiesCampaignBehaviorInterface : IGameAbstraction
     void OnMobilePartyDestroyed(MobileParty party, PartyBase destroyerParty);
     void OnBeforeHeroKilled(Hero victim);
     void OnMobilePartyCreated(MobileParty party);
+    void OnHeroJoinedParty(Hero hero, MobileParty party);
     void TryCreateNewClanMobilePartyFromCachedEmptyParties(Hero hero, Settlement settlement);
     void TransferCachedLordPartyToNewParty(Hero cachedPartyLeader, PartyBase newParty);
     void DisbandCachedLordParty(Hero cachedPartyLeader);
+    void DisbandRejoinedCachedLordParties();
     bool HasEmptyClanParty(Hero leader);
     void AddEmptyClanParty(Hero leader, IEnumerable<Ship> ships);
     bool TryTakeEmptyClanParty(Hero leader, out EmptyClanParty emptyClanParty);
@@ -32,6 +37,8 @@ public interface IEmptyClanPartiesCampaignBehaviorInterface : IGameAbstraction
 
 public class EmptyClanPartiesCampaignBehaviorInterface : IEmptyClanPartiesCampaignBehaviorInterface
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<EmptyClanPartiesCampaignBehaviorInterface>();
+
     private readonly IMessageBroker messageBroker;
 
     public EmptyClanPartiesCampaignBehaviorInterface(IMessageBroker messageBroker)
@@ -77,6 +84,13 @@ public class EmptyClanPartiesCampaignBehaviorInterface : IEmptyClanPartiesCampai
         TransferCachedLordPartyToNewParty(party.LeaderHero, party.Party);
     }
 
+    public void OnHeroJoinedParty(Hero hero, MobileParty party)
+    {
+        if (!hero.Clan.IsPlayerClan() || !party.IsPlayerParty()) return;
+
+        DisbandCachedLordParty(hero);
+    }
+
     public void TryCreateNewClanMobilePartyFromCachedEmptyParties(Hero hero, Settlement settlement)
     {
         if (hero == null || !hero.IsActive || !hero.Clan.IsPlayerClan() || hero.IsPlayerHero() || hero.PartyBelongedTo != null) return;
@@ -107,6 +121,25 @@ public class EmptyClanPartiesCampaignBehaviorInterface : IEmptyClanPartiesCampai
 
         messageBroker.Publish(this, new EmptyClanPartyRemoved(cachedPartyLeader));
         DistributePartyShipsAndRecoverGold(emptyClanParty);
+    }
+
+    public void DisbandRejoinedCachedLordParties()
+    {
+        // Disbanding removes the entry from the list
+        foreach (var emptyClanParty in EmptyClanParties.ToArray())
+        {
+            Hero leader = emptyClanParty.Leader;
+            if (!leader.IsActive || leader.PartyBelongedTo == null) continue;
+
+            try
+            {
+                OnHeroJoinedParty(leader, leader.PartyBelongedTo);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Failed to disband the empty clan party of {HeroId}", leader.StringId);
+            }
+        }
     }
 
     public bool HasEmptyClanParty(Hero leader) => EmptyClanParties.Exists(x => x.Leader == leader);

@@ -52,7 +52,7 @@ Players who retreat or disconnect are handled by the campaign and battle synchro
 
 For the most reliable experience:
 
-- Use the supported Bannerlord game version (currently **v1.5.7**)
+- Use the supported Bannerlord game version (currently **v1.5.8**)
 - Disable all other mods
 - Ensure every player is using the same mod version
 

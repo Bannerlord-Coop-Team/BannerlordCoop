@@ -29,6 +29,7 @@ public class CharacterFactionCoopCommandTests
         "HeroConversationDebugCommand",
         "HeroDebugCommand",
         "KingdomDebugCommand",
+        "MarriageBarterDebugCommands",
         "RomanceDebugCommand",
         "DeletePlayerCommand",
         "PlayerDebugCommands",
@@ -40,7 +41,7 @@ public class CharacterFactionCoopCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(148, commandTypes.Length);
+        Assert.Equal(152, commandTypes.Length);
 #else
         Assert.Equal(142, commandTypes.Length);
 #endif
