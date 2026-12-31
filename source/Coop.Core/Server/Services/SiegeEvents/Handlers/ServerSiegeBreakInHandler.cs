@@ -116,6 +116,7 @@ internal class ServerSiegeBreakInHandler : IHandler
         }
 
         // Do not charge a stale acceptance when the camp has already gone into battle.
+        // Breaking through a port blockade shares this consequence but is independent of the land battle.
         if (!party.IsCurrentlyAtSea && siege.BesiegerCamp?.LeaderParty?.MapEvent is { } battle && battle.ContainsPlayerParty())
         {
             Logger.Warning("Rejecting break in request {RequestId} for party {PartyId} at {SettlementId} because the camp is in battle",

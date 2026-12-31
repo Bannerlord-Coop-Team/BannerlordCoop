@@ -13,7 +13,7 @@ using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
-/// <summary>Routes a relief party to the camp without opening a player interaction with its leader.</summary>
+/// <summary>Disables the relief options during a player's siege battle, and sends attacks on a player's camp to the server.</summary>
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
@@ -48,7 +48,7 @@ internal class SiegeReliefMenuPatches
         var camp = settlement?.SiegeEvent?.BesiegerCamp;
         if (camp == null)
         {
-            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeBreakOut.SiegeChanged));
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
             return false;
         }
         if (!camp.HasPlayer()) return true;
