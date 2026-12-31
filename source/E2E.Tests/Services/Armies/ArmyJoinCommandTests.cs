@@ -14,7 +14,7 @@ public class ArmyJoinCommandTests : MapEventTestBase
     public ArmyJoinCommandTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void Attach_AttachesAPlayerPartyOnceToTheLeaderOnEveryPeer()
+    public void Attach_SendsOneMergedAddAndAttachesThePlayerPartyOnceOnEveryPeer()
     {
         string armyId = TestEnvironment.CreateRegisteredObject<Army>();
         string partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -37,7 +37,7 @@ public class ArmyJoinCommandTests : MapEventTestBase
         });
 
         Assert.True(result!.Succeeded, result.Output);
-        // Only the merged add runs the owner's army join, which refreshes its army view.
+        // The state checks below pass without the merged add, but only it runs the owner's army join, which refreshes its army view.
         Assert.Single(Server.NetworkSentMessages, message =>
             message is NetworkAddMobilePartyInArmy add && add.MobilePartyId == partyId && add.AddPartyToMergedPartiesBool);
         foreach (var instance in Clients.Append(Server))
