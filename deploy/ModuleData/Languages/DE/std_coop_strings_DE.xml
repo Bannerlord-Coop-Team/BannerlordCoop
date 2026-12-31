@@ -369,6 +369,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Spielersteuerung wird registriert..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Der Server hat die Verbindung abgelehnt." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Das Serverpasswort ist falsch." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="Der Server ist voll. Versucht es später erneut." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Erneuter Verbindungsversuch zum Server..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Spielstanddaten des Hosts empfangen." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Euer Charakter wird an den Host gesendet..." /> <!-- Sending your character to the host... -->
@@ -427,7 +428,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="Fehlerberichte sind während Gesprächen nicht verfügbar." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="Freunde einladen" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="Ich stecke fest" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="Euren Trupp gewaltsam aus jeder Gefangenschaft, Schlacht, jedem Belagerungslager, jeder Siedlung oder gefolgten Armee befreien?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Euren Trupp zwingen, eine Schlacht, ein Belagerungslager, eine Siedlung oder eine Armee, der er folgt, zu verlassen? Solange Euch jemand gefangen hält, bleibt Ihr in Gefangenschaft." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="Die Verwaltung der Kampagnenoptionen ist auf Clients deaktiviert; das übernimmt der Host." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="Tägliche Goldänderung in Siedlungen deaktiviert (Mod-Einstellung)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="Die Schlacht im Versteck ist noch nicht fertig synchronisiert. Versucht erneut beizutreten." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -690,6 +691,7 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="Eure Truppen für die Festung sind bereit. Warte auf die anderen Spieler." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Die Mauern sind eingenommen. Die Verteidiger haben sich in die Festung zurückgezogen. Greift an, um innerhalb von {SECONDS} Sekunden bis zu {TROOP_COUNT} Truppen zu wählen." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Die Mauern sind eingenommen. Die Verteidiger haben sich in die Festung zurückgezogen. In der Festung ist kein Platz mehr für Euch, Ihr erfahrt das Ergebnis." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Euer Trupp belagert die Siedlung nicht mehr." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Nur der Anführer der Belagerung kann den Sturm befehlen." /> <!-- Only the siege leader can command the assault. -->
     <string id="str_coop_siege_player_involved" text="Nicht verfügbar, solange ein Spieler an dieser Belagerung beteiligt ist." /> <!-- Not available while a player is involved in this siege. -->
     <string id="str_coop_succession_appoint_button" text="Clananführer ernennen" /> <!-- Appoint Clan Leader -->
@@ -709,12 +711,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="Pausiert" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Kartenzeit: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Lasst uns über Handel oder Frieden sprechen." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="Warte auf die Freilassung aus der Gefangenschaft durch den Server; der lokale Zustand wird dabei wiederhergestellt." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Der Gefangenschaftsstatus konnte nicht wiederhergestellt werden: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Lokaler Siedlungs-/Begegnungszustand zurückgesetzt." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Die lokale Begegnung konnte nicht zurückgesetzt werden: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Festhängendes Spielmenü verlassen." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="Das Spielmenü konnte nicht verlassen werden: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Befreien] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="Ihr seid noch in Gefangenschaft." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="Feindselige Aktion nicht möglich: Das Dorf erholt sich noch von einer kürzlichen feindseligen Aktion." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Feindselige Aktion nicht möglich." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="Freiwillige können nicht zwangsrekrutiert werden: Das Dorf hat zu wenige Feuerstellen." /> <!-- Unable to force volunteers: the village hearth is too low. -->

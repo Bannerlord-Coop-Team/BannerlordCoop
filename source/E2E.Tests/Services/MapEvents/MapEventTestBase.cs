@@ -208,6 +208,16 @@ public abstract class MapEventTestBase : IDisposable
     protected static GauntletMapEventVisual MockMapEventVisual()
         => ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
 
+    protected void ClearMessages()
+    {
+        Server.NetworkSentMessages.Clear();
+        foreach (var client in Clients)
+        {
+            client.NetworkSentMessages.Clear();
+            client.InternalMessages.Clear();
+        }
+    }
+
     // Stub camp joins and side initialization so fixtures can create sieges without town positions or a siege model.
     protected static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
     {
@@ -215,6 +225,13 @@ public abstract class MapEventTestBase : IDisposable
         AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
         AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
     };
+
+    // Assault fixtures supply both leaders and have no world data for fortification bonuses.
+    protected IEnumerable<MethodBase> SiegeAssaultDisabledMethods => MapEventDisabledMethods
+        .Concat(SiegeCreationDisabledMethods)
+        .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
 
     /// <summary>
     /// Creates a registered siege graph. Callers must disable <see cref="SiegeCreationDisabledMethods"/>.
@@ -260,11 +277,6 @@ public abstract class MapEventTestBase : IDisposable
         var besiegerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
 
-        // The fixture supplies the two side leaders and has no world data for fortification bonuses.
-        var disabled = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
-            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
         Server.Call(() =>
         {
             var castle = Server.GetRegisteredObject<Settlement>(castleId);
@@ -276,7 +288,7 @@ public abstract class MapEventTestBase : IDisposable
             TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
             VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, besieger.MapFaction);
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, castle.Party);
-        }, disabled);
+        }, SiegeAssaultDisabledMethods);
 
         return (castleId, ownerPartyId, besiegerId);
     }

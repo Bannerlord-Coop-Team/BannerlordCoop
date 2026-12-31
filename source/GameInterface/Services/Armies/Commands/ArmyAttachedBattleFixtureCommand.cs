@@ -87,6 +87,6 @@ public sealed class ArmyAttachedBattleFixtureCommand : ICoopCommand
     }
 
     private static bool IsReadyOnLand(MobileParty party, Kingdom faction) =>
-        ArmyRemovalFixtureSetupCommand.IsIdleAlliedLord(party, faction) && MapEventDebugCommands.IsOnLand(party);
+        party.IsIdleAlliedLord(faction) && MapEventDebugCommands.IsOnLand(party);
 }
 #endif

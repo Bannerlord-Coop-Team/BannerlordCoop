@@ -5,8 +5,10 @@ using Common.Network;
 using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.SiegeEvents.Messages;
 using System;
@@ -15,6 +17,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.SiegeEvents.Handlers;
 
@@ -77,6 +80,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Subscribe<NetworkPromptSiegeLeftByDiplomacy>(HandleLeftByDiplomacyPrompt);
         messageBroker.Subscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
         messageBroker.Subscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
+        messageBroker.Subscribe<NetworkSiegeAssaultDenied>(HandleAssaultDenied);
         messageBroker.Subscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Subscribe<CampaignTick>(HandleCampaignTick);
         messageBroker.Subscribe<BreakInContinuationAttempted>(HandleBreakInContinuationAttempt);
@@ -343,6 +347,14 @@ internal class ClientSiegeEntryHandler : IHandler
         network.SendAll(new NetworkRequestSiegeAssault(partyId, settlementId));
     }
 
+    private void HandleAssaultDenied(MessagePayload<NetworkSiegeAssaultDenied> payload)
+    {
+        var text = payload.What.Reason == SiegeAssaultDeniedReason.NotCampLeader
+            ? SiegeTexts.OnlyLeaderCommandsAssault
+            : new TextObject("{=str_coop_siege_no_longer_besieging}Your party is no longer besieging the settlement.");
+        messageBroker.Publish(this, new ShowLocalizedInformation(text));
+    }
+
     private void HandleAssaultPrompt(MessagePayload<NetworkPromptSiegeAssault> payload)
     {
         var obj = payload.What;
@@ -463,6 +475,7 @@ internal class ClientSiegeEntryHandler : IHandler
         messageBroker.Unsubscribe<NetworkPromptSiegeLeftByDiplomacy>(HandleLeftByDiplomacyPrompt);
         messageBroker.Unsubscribe<AssaultSiegeAttempted>(HandleAssaultAttempt);
         messageBroker.Unsubscribe<NetworkPromptSiegeAssault>(HandleAssaultPrompt);
+        messageBroker.Unsubscribe<NetworkSiegeAssaultDenied>(HandleAssaultDenied);
         messageBroker.Unsubscribe<NetworkSnapSiegeCampPartyPosition>(HandleCampPositionSnap);
         messageBroker.Unsubscribe<CampaignTick>(HandleCampaignTick);
         pendingInterruptedAssault = null;

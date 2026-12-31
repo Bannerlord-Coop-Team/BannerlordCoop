@@ -514,6 +514,11 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public int Generation { get; private set; }
 
+        public void BeginInstance(string instanceId) => members.Clear();
+
+        public (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId) =>
+            (members.Contains(controllerId) ? Guid.Empty : null, Guid.Empty);
+
         public void Enter(string controllerId) => members.Add(controllerId);
 
         /// <summary>Takes a member out of this client's view without a departure, as before the server told a joiner of it.</summary>
@@ -529,7 +534,11 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void RemovePeer(LiteNetLib.NetPeer peer) { }
 
-        public void MarkUpdateStreamIncomplete(string controllerId) => incompleteStreams.Add(controllerId);
+        public void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null)
+        {
+            if (!expectedGeneration.HasValue || expectedGeneration.Value == Generation)
+                incompleteStreams.Add(controllerId);
+        }
 
         public bool HasIncompleteUpdateStreams => incompleteStreams.Count > 0;
 

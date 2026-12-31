@@ -983,16 +983,6 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         ClearMessages();
     }
 
-    private void ClearMessages()
-    {
-        Server.NetworkSentMessages.Clear();
-        foreach (var client in Clients)
-        {
-            client.NetworkSentMessages.Clear();
-            client.InternalMessages.Clear();
-        }
-    }
-
     private void SendBesiegeRequest(
         EnvironmentInstance client,
         EntryContext context,
