@@ -632,8 +632,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             const int supplied = 2;
             Server.SimulateMessage(attacker.NetPeer, new NetworkBattleSupplyProgress(battle.MapEventId,
                 new[] { new SupplyProgressEntry(adopted.PartyId, supplied) }));
+            var casualty = adopted.Entries[0];
             Server.SimulateMessage(attacker.NetPeer, new NetworkRequestBattleCasualty(
-                adopted.PartyId, adopted.Entries[0].CharacterId, wounded: false));
+                adopted.PartyId, casualty.CharacterId, wounded: false, troopSeed: casualty.Seed));
 
             defender.Call(() => defender.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId,
