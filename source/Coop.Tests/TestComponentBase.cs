@@ -32,6 +32,7 @@ using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
+using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
@@ -173,6 +174,7 @@ internal abstract class TestComponentBase
         RegisterMock<IBattleHostRegistry>(builder);
         RegisterMock<IBattleHostRetentionPolicy>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
+        RegisterMock<IBattleTroopResolver>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.

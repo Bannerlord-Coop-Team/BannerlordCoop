@@ -453,7 +453,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     }
 
     // Hand out the server's current flattened descriptors so every client spawns the same agent identities.
-    // Setup may re-flatten the server roster later, so authoritative applies match by CharacterId instead.
+    // Hits and casualties use these seeds unless a roster rebuild forces a match by CharacterId.
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
