@@ -311,6 +311,70 @@ internal class UiDebugCommands
         }
     }
 
+    /// <summary>Clicks a party's map visual through the vanilla map click, so the main party engages it.</summary>
+    public sealed class UiMapClickPartyCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "map_click_party";
+
+        public string Description => "Clicks a visible party on the campaign map. To click a battle, pass a party fighting in it.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("party_id", "Mobile party name or id; quote names with spaces."),
+        };
+
+        private readonly ICommandObjectResolver resolver;
+
+        // Takes the resolver that turns the command argument into a party.
+        public UiMapClickPartyCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        // Clicks the visual a mouse click would select, then reports whether vanilla accepted it.
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveMobileParty(args[0], out var party, out var error))
+                return Failed(error);
+
+            var mapScreen = MapScreen.Instance;
+            var mainParty = MobileParty.MainParty;
+            if (mapScreen == null || mainParty == null)
+                return Failed("Campaign map or main party is unavailable.");
+            if (mapScreen.MapState.AtMenu)
+                return Failed("The map ignores clicks while a game menu is open.");
+            if (!mapScreen.MapCameraView.ProcessCameraInput)
+                return Failed("The map ignores clicks while its camera input is off.");
+            if (mainParty.MapEvent != null)
+                return Failed("The map ignores party clicks while the main party is in a map event.");
+
+            // Vanilla selects the army leader when an attached party is clicked.
+            var clicked = party.AttachedTo ?? party;
+            string clickedId = resolver.DisplayId(clicked);
+            if (clicked == mainParty)
+                return Failed($"Party {clickedId} is the main party, or is attached to it, so there is nothing to engage.");
+
+            var visual = mapScreen.GetPartyVisual(clicked.Party);
+            if (visual == null || !visual.IsVisibleOrFadingOut())
+                return Failed($"Party {clickedId} is not visible on this client's map.");
+
+            var position = visual.InteractionPositionForPlayer;
+            mapScreen.HandleLeftMouseButtonClick(visual, position, position.Face, false);
+
+            string state = $"behavior={mainParty.DefaultBehavior}; target={resolver.DisplayId(mainParty.TargetParty)}; " +
+                $"time={Campaign.Current.TimeControlMode}.";
+            if (mainParty.DefaultBehavior != AiBehavior.EngageParty || mainParty.TargetParty != clicked)
+                return Failed($"The map did not accept the click on party {clickedId}; it may be unreachable or map input is off. {state}");
+
+            return Succeeded($"Clicked party {clickedId} on the campaign map; " +
+                $"mapEvent={(clicked.MapEvent == null ? "none" : resolver.DisplayId(clicked.MapEvent))}; {state}");
+        }
+    }
+
     public sealed class UiMapMovementStateCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.ui";

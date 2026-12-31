@@ -118,7 +118,8 @@ public sealed class LiveTestUi : ILiveTestUi
         var target = current.Widgets[index];
         if (!SameTarget(previous, target))
             throw new UiAutomationException("stale_reference", "Target content or geometry changed; inspect again.");
-        if ((previous.ContentTruncated || target.ContentTruncated) && action != "click" && action != "toggle")
+        if ((previous.ContentTruncated || target.ContentTruncated) &&
+            (!previous.SupportsClick || !target.SupportsClick || (action != "click" && action != "toggle")))
             throw new UiAutomationException("not_interactable", "Target content exceeds inspection limits; actions are disabled.");
         if (target.Redacted || !target.Visible || !target.Enabled || !target.HitTestable)
             throw new UiAutomationException("not_interactable", "Target is hidden, clipped, disabled, covered or protected.");

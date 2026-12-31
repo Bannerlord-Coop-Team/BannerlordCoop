@@ -1,8 +1,11 @@
 ﻿using Coop.Api.Commands;
 using Common;
 using Common.Extensions;
+using Coop.Api.Messaging;
+using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Party.Commands;
 using GameInterface.Utils.Commands;
 using System;
 using System.Collections.Generic;
@@ -332,7 +335,13 @@ public class ArmyDebugCommand
     {
         private readonly ICommandObjectResolver resolver;
 
-        public ArmyMobilePartyAttachCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+        private readonly IMessageBroker messageBroker;
+
+        public ArmyMobilePartyAttachCoopCommand(ICommandObjectResolver resolver, IMessageBroker messageBroker)
+        {
+            this.resolver = resolver;
+            this.messageBroker = messageBroker;
+        }
 
         public string Prefix => "coop.debug.army";
         public string Name => "mobile_party_attach";
@@ -356,8 +365,10 @@ public class ArmyDebugCommand
             if (!party.IsIdleAlliedLord(kingdom))
                 return Failed("Choose an idle lord party in the army's kingdom.");
 
-            party.Position = leader.Position;
+            PartyCommands.MovePartyToPosition(party, leader.Position.X, leader.Position.Y, leader.Position.IsOnLand);
             party.Army = army;
+            // Clients attach from this message because only that path refreshes the owner's army view.
+            messageBroker.Publish(party, new MobilePartyInArmyAdded(army, party, true));
             army.AddPartyToMergedParties(party);
             return party.AttachedTo == leader
                 ? Succeeded($"Attached to {resolver.DisplayId(army)}")

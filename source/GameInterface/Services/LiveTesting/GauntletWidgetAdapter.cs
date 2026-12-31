@@ -7,6 +7,7 @@ using System.Numerics;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Mission.OrderOfBattle;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Party;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Quest;
@@ -30,6 +31,17 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     private const int MaximumDepth = 48;
     public const int MaximumLayers = 128;
     public const int MaximumRoots = 128;
+
+    // Vanilla types whose click ends in ButtonWidget.HandleClick, besides quest rows; any other subclass stays rejected.
+    private static readonly HashSet<Type> SupportedButtons = new HashSet<Type>
+    {
+        typeof(ButtonWidget),
+        typeof(IconOffsetButtonWidget),
+        typeof(PartyHeaderToggleWidget),
+        typeof(OrderOfBattleHeroButtonWidget),
+        typeof(OrderOfBattleHeroDropWidget),
+        typeof(OrderOfBattleFormationClassDropdownListButtonWidget),
+    };
 
     public UiLayerStack Discover()
     {
@@ -157,7 +169,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             NotificationScene = widget is SceneWidget scene && CanContinueScene(scene) ? scene.Scene : null,
             Id = Limit(widget.Id), Type = Limit(widget.GetType().Name), Redacted = redacted,
             Text = Limit(label), Value = Limit(value),
-            FullText = label, FullValue = value,
+            SupportsClick = SupportsClick(widget), FullText = label, FullValue = value,
             ContentTruncated = label?.Length > 128 || value?.Length > 128,
             X = widget.GlobalPosition.X, Y = widget.GlobalPosition.Y, Width = widget.Size.X, Height = widget.Size.Y,
             Visible = visible && InsideClips(widget, point), Enabled = enabled,
@@ -192,23 +204,28 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     private bool SupportsClick(Widget widget)
     {
         if (widget is SceneWidget scene) return CanContinueScene(scene);
-
-        // The compiled journal generates a subclass for each quest row template.
-        if (widget is QuestItemButtonWidget) return true;
-
-        var type = widget.GetType();
-        return type == typeof(ButtonWidget) ||
-            type == typeof(IconOffsetButtonWidget) ||
-            type == typeof(PartyHeaderToggleWidget);
+        return IsSupportedButton(widget);
     }
 
     internal string[] Actions(Widget widget, bool scoped = false)
     {
-        if (SupportsClick(widget))
-            return widget is ButtonWidget button && button.IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
+        if (widget.EventManager.IsDragging)
+        {
+            // A held drag ends on a drop target, or on any other button, where vanilla cancels it.
+            if (!IsSupportedButton(widget)) return Array.Empty<string>();
+            return new[] { widget.AcceptDrop ? "drag_drop" : "drag_cancel" };
+        }
+        if (widget is SceneWidget scene) return CanContinueScene(scene) ? new[] { "click" } : Array.Empty<string>();
+        if (IsSupportedButton(widget))
+        {
+            var buttonActions = new List<string> { "click" };
+            if (((ButtonWidget)widget).IsToggle) buttonActions.Add("toggle");
+            if (widget.AcceptDrag) buttonActions.Add("drag_begin");
+            return buttonActions.ToArray();
+        }
+        if (widget is SliderWidget slider && !slider.Locked) return new[] { "slider" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
-        if (widget is SliderWidget slider && !slider.Locked) return new[] { "slider" };
         if (widget is ScrollablePanel panel)
         {
             var actions = new List<string>();
@@ -227,9 +244,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             throw new UiAutomationException("unsupported_action", "This concrete native control does not support that action in this scope.");
         var current = Read(scoped ? layer : null);
         if (current.Truncated || !current.ScopeComplete || !current.Widgets.Any(w =>
-            ReferenceEquals(w.Native, widget) &&
-            w.Visible && w.Enabled && w.HitTestable && !w.Redacted &&
-            (!w.ContentTruncated || action == "click" || action == "toggle")))
+            ReferenceEquals(w.Native, widget) && w.Visible && w.Enabled && w.HitTestable && !w.Redacted &&
+            (!w.ContentTruncated || (SupportsClick(widget) && (action == "click" || action == "toggle")))))
             throw new UiAutomationException("not_interactable", "Native hit test no longer reaches this control.");
         if (action == "click" || action == "toggle")
         {
@@ -241,6 +257,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             }
             ActivateClick(widget);
         }
+        else if (action == "drag_begin") BeginDrag((ButtonWidget)widget);
+        else if (action == "drag_drop" || action == "drag_cancel") EndDrag((ButtonWidget)widget);
         else if (action == "text")
         {
             var editable = (EditableTextWidget)widget;
@@ -299,28 +317,78 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     {
         if (!SupportsClick(widget))
             throw new UiAutomationException("unsupported_action", "This native control does not support semantic activation.");
+        RequireIdleInput(widget);
+        if (widget is SceneWidget notification)
+        {
+            // Match SceneWidget.OnMouseReleased after its input checks. Close runs the bound continuation.
+            InvokeNative(() =>
+            {
+                notification.EventFired("Close");
+                notification.ResetStates();
+            });
+            return;
+        }
+        var button = (ButtonWidget)widget;
+        // Vanilla records this on release, and an open DropdownWidget closes itself when it isn't its own button.
+        button.EventManager.LatestMouseUpWidget = button;
+        InvokeNative(button.HandleClick);
+    }
+
+    // Starts the button's own native drag, which stays held until drag_drop or drag_cancel.
+    private void BeginDrag(ButtonWidget button)
+    {
+        RequireIdleInput(button);
+        InvokeNative(() => button.EventManager.DispatchEvent(button, GauntletEvent.DragBegin));
+    }
+
+    // Ends the held drag over a hit-tested button, in the order of EventManager.MouseUp.
+    private void EndDrag(ButtonWidget target)
+    {
+        var events = target.EventManager;
+        if (events._mouseIsDown || events._mouseAlternateIsDown)
+            throw new UiAutomationException("input_busy", "Release native input before UI automation.");
+        InvokeNative(() =>
+        {
+            if (!target.AcceptDrop) events.MouseUp(isFromInput: false);
+            else
+            {
+                events.DispatchEvent(events.DraggedWidget, GauntletEvent.DragEnd);
+                if (target.PreviewEvent(GauntletEvent.Drop)) events.DispatchEvent(target, GauntletEvent.Drop);
+                else events.CancelAndReturnDrag();
+                if (events.IsDragging) events.ClearDragObject();
+            }
+        });
+    }
+
+    private void RequireIdleInput(Widget widget)
+    {
         var events = widget.EventManager;
         if (events._mouseIsDown || events._mouseAlternateIsDown || events.IsDragging || widget.IsPressed ||
             (widget is ButtonWidget button && button._clickState != ButtonWidget.ButtonClickState.None))
             throw new UiAutomationException("input_busy", "Release native input before UI automation.");
+    }
+
+    private void InvokeNative(Action activation)
+    {
         try
         {
-            if (widget is SceneWidget notification)
-            {
-                // Match SceneWidget.OnMouseReleased after its input checks. Close runs the bound continuation.
-                notification.EventFired("Close");
-                notification.ResetStates();
-            }
-            else
-            {
-                ((ButtonWidget)widget).HandleClick();
-            }
+            activation();
         }
         catch (Exception exception)
         {
             // Even a bridge-shaped exception from a native callback follows possible mutation.
             throw new InvalidOperationException("Native click activation failed; outcome is uncertain. Do not retry.", exception);
         }
+    }
+
+    private static bool IsSupportedButton(Widget widget)
+    {
+        // The compiled journal generates a subclass for each quest row template.
+        if (widget is QuestItemButtonWidget) return true;
+        var type = widget.GetType();
+        // A compiled prefab subclasses its template's root widget only to bind data, so the base type decides.
+        if (type.Namespace?.Contains(".GauntletUI.AutoGenerated") == true) type = type.BaseType;
+        return SupportedButtons.Contains(type);
     }
 
     private bool CanHit(Widget widget, GauntletLayer layer, Vector2 point, UiLayerStack stack)
@@ -336,7 +404,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         }
         var kind = widget is ScrollablePanel ? GauntletEvent.MouseScroll : GauntletEvent.MousePressed;
         var hit = widget.EventManager.GetWidgetAtPositionForEvent(kind, point);
-        if (widget is ScrollablePanel)
+        // Pressing a slider's own handle moves it, and the handle covers the centre at half value.
+        if (widget is ScrollablePanel || widget is SliderWidget)
         {
             for (int i = 0; hit != null && i <= MaximumDepth; i++, hit = hit.ParentWidget)
                 if (hit == widget) return true;

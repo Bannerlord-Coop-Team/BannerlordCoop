@@ -17,11 +17,11 @@ public sealed class DeploymentPlan : IDeploymentPlan
     private readonly IDeploymentFiles files;
     public DeploymentPlan(IDeploymentPaths paths, IDeploymentFiles files) { this.paths = paths; this.files = files; }
 
-    private static readonly string[] Projects = { "Coop", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" };
+    private static readonly string[] Projects = { "Coop", "Coop.Api", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" };
     // Optional War Sails assemblies, built after Coop and shipped together since startup requires both.
     internal static readonly string[] NavalProjects = { "Missions.Naval", "Coop.Naval" };
     // Only runtime dependencies of the mod, never game assemblies or recursive publicizer output.
-    private static readonly string[] Dependencies = ("0Harmony Autofac Concentus DiscordRPC Fmod5Sharp K4os.Compression.LZ4 LiteNetLib " +
+    private static readonly string[] Dependencies = ("0Harmony Autofac Concentus Coop.Api.Analyzers DiscordRPC Fmod5Sharp K4os.Compression.LZ4 LiteNetLib " +
         "Microsoft.Bcl.AsyncInterfaces Microsoft.CodeAnalysis Microsoft.CodeAnalysis.CSharp Microsoft.Extensions.DependencyInjection.Abstractions " +
         "Microsoft.Extensions.Primitives Microsoft.Win32.Registry Mono.Cecil Mono.Cecil.Mdb Mono.Cecil.Pdb Mono.Cecil.Rocks MonoMod.Backports MonoMod.Core MonoMod.Iced " +
         "MonoMod.ILHelpers MonoMod.RuntimeDetour MonoMod.Utils NAudio.Core NAudio.WinMM Newtonsoft.Json OggVorbisEncoder protobuf-net protobuf-net.Core " +
