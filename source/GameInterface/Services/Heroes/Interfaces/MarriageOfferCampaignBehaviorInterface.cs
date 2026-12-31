@@ -331,8 +331,15 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         MarriageAction.Apply(playerClanHero, otherClanHero);
         if (playerClanHero.Spouse != otherClanHero) return false;
 
-        // The bonus belongs to the leaders of the two original clans.
-        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+        // A relation listener must not prevent the acceptance reply after the marriage.
+        try
+        {
+            ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "Interrupted relation bonus after accepting a marriage offer");
+        }
         return true;
     }
 

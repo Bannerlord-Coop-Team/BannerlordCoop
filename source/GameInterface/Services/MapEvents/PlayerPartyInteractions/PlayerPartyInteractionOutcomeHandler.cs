@@ -581,6 +581,13 @@ internal class PlayerPartyInteractionOutcomeHandler
         var feudRefusal = GetBloodFeudRefusal(outcome, initiatorParty, responderParty, out var feudClans);
         if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
+        foreach (var marriage in marriages)
+        {
+            marriage.Marry();
+            if (!marriageCompletion.IsComplete(marriage.Hero, marriage.Spouse))
+                return PlayerPartyTradeRefusedReason.MarriageUnavailable;
+        }
+
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
 
@@ -602,9 +609,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         {
             executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
         }
-
-        foreach (var marriage in marriages)
-            marriage.Marry();
 
         return PlayerPartyTradeRefusedReason.None;
     }
@@ -841,6 +845,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         foreach (var transfer in transfers)
         {
             var character = transfer.Character;
+            // A hero offered both as a spouse and as a troop may already have left this roster.
+            if (character.IsHero && !sourceParty.MemberRoster.Contains(character)) continue;
             if (character.IsHero && character.HeroObject.IsWanderer)
             {
                 var companion = character.HeroObject;

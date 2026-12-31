@@ -1,6 +1,5 @@
 ﻿using Common.Commands;
 using Common.Util;
-using Coop.Api.Commands;
 using Common.Network;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
@@ -599,12 +598,16 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    public enum Interruption { None, BeforeClanChange, AfterRomanceChange, AfterGoldTransfer }
+
     [Theory]
-    [InlineData(Romance.RomanceLevelEnum.Untested, false)]
-    [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities, false)]
-    [InlineData(Romance.RomanceLevelEnum.Untested, true)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.None)]
+    [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities, Interruption.None)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.BeforeClanChange)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.AfterRomanceChange)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.AfterGoldTransfer)]
     public void ArrangedMarriageBarter_ClanRelatives_CompletesMarriageAndPaymentEvenWhenAListenerThrows(
-        Romance.RomanceLevelEnum initialLevel, bool interrupt)
+        Romance.RomanceLevelEnum initialLevel, Interruption interrupt)
     {
         const int initialPlayerGold = 1_000_000;
         const int initialCounterpartyGold = 75;
@@ -691,18 +694,49 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        var interruptions = 0;
-        if (interrupt)
+        var terms = new List<MarriageBarterTerm>
         {
-            Server.Call(() => CampaignEvents.BeforeHeroesMarried.AddNonSerializedListener(this, (first, second, _) =>
+            new MarriageBarterTerm(MarriageBarterTermType.Gold, player.HeroId, null, null, true, offeredGold),
+        };
+        var interruptions = 0;
+        string? itemId = interrupt == Interruption.AfterGoldTransfer ? TestEnvironment.CreateRegisteredObject<ItemObject>() : null;
+        Server.Call(() =>
+        {
+            if (interrupt == Interruption.BeforeClanChange)
             {
-                if (first.Spouse == second && second.Spouse == first && first.Clan != second.Clan &&
-                    Romance.GetRomanticLevel(first, second) == Romance.RomanceLevelEnum.MatchMadeByFamily)
+                CampaignEvents.BeforeHeroesMarried.AddNonSerializedListener(this, (first, second, _) =>
+                {
+                    if (first.Spouse == second && second.Spouse == first && first.Clan != second.Clan &&
+                        Romance.GetRomanticLevel(first, second) == Romance.RomanceLevelEnum.MatchMadeByFamily)
+                        interruptions++;
+                    throw new InvalidOperationException("Interrupted after setting the spouses.");
+                });
+            }
+            else if (interrupt == Interruption.AfterRomanceChange)
+            {
+                CampaignEvents.RomanticStateChanged.AddNonSerializedListener(this, (_, _, level) =>
+                {
+                    if (level != Romance.RomanceLevelEnum.Marriage) return;
                     interruptions++;
-
-                throw new InvalidOperationException("Interrupted after setting the spouses.");
-            }));
-        }
+                    throw new InvalidOperationException("Interrupted before the romance snapshot.");
+                });
+            }
+            else if (itemId != null)
+            {
+                // Supply a priced item after the gold, without needing the campaign's settlement price cache.
+                var item = Server.GetRegisteredObject<ItemObject>(itemId);
+                Server.GetRegisteredObject<MobileParty>(player.MobilePartyId).ItemRoster.AddToCounts(item, 2);
+                CampaignEvents.BarterablesRequested.AddNonSerializedListener(this, data =>
+                    data.AddBarterable<ItemBarterGroup>(new ItemBarterable(data.OffererHero, data.OtherHero,
+                        data.OffererParty, data.OtherParty, new ItemRosterElement(item, 2), 200)));
+                terms.Add(new MarriageBarterTerm(MarriageBarterTermType.Item, player.HeroId, itemId, null, true, 1));
+                CampaignEvents.HeroOrPartyTradedGold.AddNonSerializedListener(this, (_, _, _, _) =>
+                {
+                    interruptions++;
+                    throw new InvalidOperationException("Interrupted after paying gold.");
+                });
+            }
+        });
 
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
             counterparty.HeroId,
@@ -710,20 +744,11 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             counterparty.PartyId,
             playerRelativeId,
             counterpartyRelativeId,
-            new[]
-            {
-                new MarriageBarterTerm(
-                    MarriageBarterTermType.Gold,
-                    player.HeroId,
-                    objectId: null,
-                    itemModifierId: null,
-                    itemModifierNull: true,
-                    amount: offeredGold),
-            },
+            terms.ToArray(),
             requestId)));
         TestEnvironment.FlushCoalescer();
 
-        Assert.Equal(interrupt ? 1 : 0, interruptions);
+        Assert.Equal(interrupt == Interruption.None ? 0 : 1, interruptions);
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
         Assert.True(result.Accepted, result.Reason);
         Assert.Equal(requestId, result.RequestId);
@@ -740,6 +765,15 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 counterparty.HeroId,
                 initialPlayerGold - offeredGold,
                 initialCounterpartyGold + offeredGold);
+            if (itemId != null)
+            {
+                instance.Call(() =>
+                {
+                    var item = instance.GetRegisteredObject<ItemObject>(itemId);
+                    Assert.Equal(1, instance.GetRegisteredObject<MobileParty>(player.MobilePartyId).ItemRoster.GetItemNumber(item));
+                    Assert.Equal(1, instance.GetRegisteredObject<MobileParty>(counterparty.MobilePartyId).ItemRoster.GetItemNumber(item));
+                });
+            }
         }
 
         Server.Call(() => ConversationPartyHold.EndEngagement(
@@ -755,6 +789,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
     {
         var player = CreatePartyWithRegisteredLeader();
         var oldParty = CreatePartyWithRegisteredLeader();
+        var removals = 0;
         var spouseId = TestEnvironment.CreateRegisteredObject<Hero>();
         var townId = TestEnvironment.CreateRegisteredObject<Town>();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
@@ -778,6 +813,12 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 town._ownerClan = spouse.Clan;
                 spouse.StayingInSettlement = settlement;
                 town.Governor = spouse;
+                CampaignEvents.OnGovernorChangedEvent.AddNonSerializedListener(this, (_, previous, _) =>
+                {
+                    if (previous != spouse) return;
+                    removals++;
+                    throw new InvalidOperationException("Interrupted after removing the governor.");
+                });
             }
             else
             {
@@ -805,6 +846,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         });
         TestEnvironment.FlushCoalescer();
         CheckPeers(true);
+        Assert.Equal(governor ? 1 : 0, removals);
 
         void CheckPeers(bool repaired)
         {

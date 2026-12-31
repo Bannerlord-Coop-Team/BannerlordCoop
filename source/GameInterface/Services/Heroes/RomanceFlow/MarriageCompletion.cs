@@ -108,6 +108,11 @@ internal sealed class MarriageCompletion : IMarriageCompletion
                 reason = "The marriage would remove a player from their clan and party.";
                 return false;
             }
+            if (moving.GovernorOf != null && moving.GovernorOf.Governor != moving)
+            {
+                reason = "The departing hero's town lists a different governor.";
+                return false;
+            }
             if (moving.PartyBelongedTo != null && !moving.PartyBelongedTo.MemberRoster.Contains(moving.CharacterObject))
             {
                 reason = "The departing hero is missing from their party roster.";
@@ -122,11 +127,19 @@ internal sealed class MarriageCompletion : IMarriageCompletion
     private void Apply(Hero first, Hero second, Clan clan, bool showNotification)
     {
         // Spouse sets the reciprocal link. Never replay relations or notifications on recovery.
-        first.Spouse = second;
         try
         {
+            first.Spouse = second;
             var increase = Campaign.Current.Models.MarriageModel.GetEffectiveRelationIncrease(first, second);
             ChangeRelationAction.ApplyRelationChangeBetweenHeroes(first, second, increase, showQuickNotification: false);
+        }
+        catch (Exception exception) when (first.Spouse == second && second.Spouse == first)
+        {
+            Logger.Error(exception, "Interrupted marriage relation change for {First} and {Second}", first.StringId, second.StringId);
+        }
+
+        try
+        {
             if (first.Clan == clan)
                 CampaignEventDispatcher.Instance.OnBeforeHeroesMarried(first, second, showNotification);
             else
