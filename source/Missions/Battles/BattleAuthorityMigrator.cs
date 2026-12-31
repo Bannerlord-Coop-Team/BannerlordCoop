@@ -39,6 +39,9 @@ public interface IBattleAuthorityMigrator : IDisposable
     bool ApplyPlayerHandoff(NetworkRetainedPlayerHero handoff);
     bool IsPlayerHandoffIdentityValid(NetworkRetainedPlayerHero handoff);
     bool ApplyGrantedPlayerHandoff(NetworkRetainedPlayerHero handoff);
+
+    /// <summary>Attach the returning hero and leave control to deployment if it is still in progress.</summary>
+    void PromoteReturnedPlayer(Agent agent);
 }
 
 /// <inheritdoc cref="IBattleAuthorityMigrator"/>
@@ -58,6 +61,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private readonly IReinforcementFielder reinforcementFielder;
     private readonly IBattlePartyWithdrawal partyWithdrawal;
     private readonly IBattlePlayerPartyResolver playerParties;
+    private readonly IBattleReturnTracker returnTracker;
     private readonly Action<IReadOnlyCollection<Guid>> authorityChanged;
 
     // [Game thread] Hosts whose own party withdrew, read when the promotion lands so the adoption leaves those troops to the
@@ -81,6 +85,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         IReinforcementFielder reinforcementFielder,
         IBattlePartyWithdrawal partyWithdrawal,
         IBattlePlayerPartyResolver playerParties,
+        IBattleReturnTracker returnTracker,
         Action<IReadOnlyCollection<Guid>> authorityChanged = null)
     {
         this.relayNetwork = relayNetwork;
@@ -95,6 +100,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         this.reinforcementFielder = reinforcementFielder;
         this.partyWithdrawal = partyWithdrawal;
         this.playerParties = playerParties;
+        this.returnTracker = returnTracker;
         this.authorityChanged = authorityChanged;
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_PeerEntered);
@@ -242,6 +248,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
             confirmedPlayerHandoffs.Add(data.AgentId);
         if (session.IsOwn(handoff.ReturningControllerId))
         {
+            coopMissionComponent.AgentMovementHandler.Interpolator.Release(info.Agent);
             PromoteReturnedPlayer(info.Agent);
             if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount))
                 coopMissionComponent.AgentMovementHandler.Interpolator.Release(mount.Agent);
@@ -254,27 +261,6 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
         return true;
 
-        void PromoteReturnedPlayer(Agent agent)
-        {
-            var mission = Mission.Current;
-            if (agent == null || !agent.IsActive() || agent.Mission != mission
-                || agent.Character != Hero.MainHero?.CharacterObject) return;
-            coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
-            if (mission.InitialPlayerAgent == null)
-                mission._initialPlayerAgent = agent;
-            if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
-            {
-                agent.Controller = AgentControllerType.None;
-                agent.SetIsAIPaused(true);
-            }
-            else
-            {
-                agent.Controller = AgentControllerType.Player;
-                agent.SetIsAIPaused(false);
-            }
-            mission.MainAgent = agent;
-        }
-
         void Demote(Agent agent)
         {
             if (agent == null || !agent.IsActive()) return;
@@ -284,10 +270,63 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
     }
 
+    public void PromoteReturnedPlayer(Agent agent)
+    {
+        var mission = Mission.Current;
+        if (agent == null || !agent.IsActive() || agent.Mission != mission
+            || agent.Character != Hero.MainHero?.CharacterObject) return;
+        if (mission.InitialPlayerAgent == null)
+            mission._initialPlayerAgent = agent;
+
+        if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
+        {
+            agent.Controller = AgentControllerType.None;
+            agent.SetIsAIPaused(true);
+            mission.MainAgent = agent;
+            return;
+        }
+
+        if (deployment.IsCommitted && mission.GetMissionBehavior<CoopBattleMissionSpawnHandler>() != null)
+        {
+            ReleaseSpectatedSoldier(mission, agent);
+            RestoreFormationOrders(mission.PlayerTeam, agent);
+        }
+
+        agent.Controller = AgentControllerType.Player;
+        agent.SetIsAIPaused(false);
+        mission.MainAgent = agent;
+    }
+
+    // Assigning Player replaces MainAgent without releasing the soldier taken over while spectating.
+    private static void ReleaseSpectatedSoldier(Mission mission, Agent hero)
+    {
+        var soldier = mission.MainAgent;
+        if (soldier == null || soldier == hero || !soldier.IsActive() || soldier.Controller != AgentControllerType.Player)
+            return;
+
+        soldier.Controller = AgentControllerType.AI;
+        AgentAiWaker.Wake(soldier);
+    }
+
+    private static void RestoreFormationOrders(Team team, Agent hero)
+    {
+        team.PlayerOrderController.Owner = hero;
+        var heroFormation = hero.Formation?.FormationIndex;
+        foreach (var formation in team.FormationsIncludingEmpty)
+        {
+            if (CommandsFormation(team.IsPlayerGeneral, team.IsPlayerSergeant, heroFormation, formation.FormationIndex))
+                formation.PlayerOwner = hero;
+        }
+    }
+
+    internal static bool CommandsFormation(bool isGeneral, bool isSergeant, FormationClass? heroFormation,
+        FormationClass formation) => isGeneral || (isSergeant && heroFormation == formation);
+
     private void CancelProvisionalPlayerHandoff(string controllerId)
     {
         GameThread.RunSafe(() =>
         {
+            returnTracker.EndReturn(session.InstanceId, controllerId);
             if (!playerHandoffs.TryGetValue(controllerId, out var handoff)) return;
             playerHandoffs.Remove(controllerId);
             confirmedPlayerHandoffs.Remove(handoff.Previous.AgentId);

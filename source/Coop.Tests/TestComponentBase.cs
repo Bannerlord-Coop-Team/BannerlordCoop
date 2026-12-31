@@ -32,6 +32,7 @@ using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
+using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
@@ -159,6 +160,7 @@ internal abstract class TestComponentBase
         RegisterMock<ILootShipHold>(builder);
         RegisterMock<IAutoRegistryFactory>(builder);
         RegisterMock<IBattleTroopReserveBuilder>(builder);
+        RegisterMock<ISiegeDeploymentRoster>(builder);
         RegisterMock<IMapEventInitializationBarrier>(builder);
         RegisterMock<IConnectedPlayerCountService>(builder);
         RegisterMock<IChatService>(builder);
@@ -171,8 +173,10 @@ internal abstract class TestComponentBase
         // BattleHostHandler (MissionModule, auto-activated) needs the registry and the troop ledger,
         // which the real containers get from GameInterfaceModule — not loaded here.
         RegisterMock<IBattleHostRegistry>(builder);
+        RegisterMock<IBattleReturnTracker>(builder);
         RegisterMock<IBattleHostRetentionPolicy>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
+        RegisterMock<IBattleTroopResolver>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.

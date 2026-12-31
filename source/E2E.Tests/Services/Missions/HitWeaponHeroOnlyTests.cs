@@ -146,12 +146,13 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
     [Fact]
     public void NetworkTroopScoreHit_RoundTripsNullWeapon()
     {
-        var original = new NetworkTroopScoreHit("party", "attacker", "victim", damage: 30, isFatal: true, isSimulatedHit: false, attackerWeapon: null, captainId: null);
+        var original = new NetworkTroopScoreHit("party", "attacker", "victim", damage: 30, isFatal: true, isSimulatedHit: false, attackerWeapon: null, captainId: null, attackerTroopSeed: 37);
 
         var result = RoundTrip(original);
 
         Assert.Equal("party", result.MapEventPartyId);
         Assert.Equal("attacker", result.AttackingTroopId);
+        Assert.Equal(37, result.AttackerTroopSeed);
         Assert.Equal("victim", result.AttackedTroopId);
         Assert.Equal(30, result.Damage);
         Assert.True(result.IsFatal);
@@ -188,7 +189,7 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
         return Assert.IsType<T>(serializer.Deserialize<IMessage>(packet.Data));
     }
 
-    private sealed record Battle(string MapEventId, string MobilePartyId, string PartyId);
+    private sealed record Battle(string MapEventId, string MobilePartyId, string PartyId, int HeroSeed, int TroopSeed);
 
     /// <summary>
     /// A coop battle whose attacker-side party holds a hero troop and a regular troop, with a victim
@@ -212,6 +213,8 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
         }
 
         string? mapEventPartyId = null;
+        int heroSeed = 0;
+        int troopSeed = 0;
         var heroId = heroIds[0];
         foreach (var instance in new[] { Server }.Concat(Clients))
         {
@@ -229,13 +232,17 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
             var party = mapEvent.AttackerSide.Parties[0];
             Assert.True(Server.ObjectManager.TryGetId(party, out mapEventPartyId));
 
-            party.Party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(HeroCharacter), 1);
-            party.Party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(TroopCharacter), 1);
+            var hero = Server.GetRegisteredObject<CharacterObject>(HeroCharacter);
+            var troop = Server.GetRegisteredObject<CharacterObject>(TroopCharacter);
+            party.Party.MemberRoster.AddToCounts(hero, 1);
+            party.Party.MemberRoster.AddToCounts(troop, 1);
             party.Update();
+            heroSeed = party.Troops.FindIndexOfCharacter(hero).UniqueSeed;
+            troopSeed = party.Troops.FindIndexOfCharacter(troop).UniqueSeed;
         });
 
         Assert.NotNull(mapEventPartyId);
-        return new Battle(mapEventId, partyIds[0], mapEventPartyId!);
+        return new Battle(mapEventId, partyIds[0], mapEventPartyId!, heroSeed, troopSeed);
     }
 
     private MapEventParty ServerParty(Battle battle)
@@ -264,7 +271,8 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
             isFatal: true,
             isSimulatedHit: false,
             new WeaponComponentData(null, weaponClass, default),
-            captain: null));
+            captain: null,
+            attackerTroopSeed: attackerIsHero ? battle.HeroSeed : battle.TroopSeed));
     }
 
     /// <summary>Sends one hit reward from a client and returns the server's only skill leveling call for it.</summary>

@@ -19,7 +19,7 @@ public interface ICoopSiegeBattleLauncher
     /// <summary>[Client, game thread] Build and open the coop siege mission for the player's current map event.</summary>
     Mission OpenCoopSiegeBattle(MissionInitializerRecord rec, float[] wallHitPointRatios,
         List<MissionSiegeWeapon> attackerWeapons, List<MissionSiegeWeapon> defenderWeapons,
-        bool isSallyOut);
+        bool isSallyOut, bool isLateJoin);
 
     /// <summary>[Client, game thread] Build and open the coop keep (lord's hall) mission that follows the walls.</summary>
     Mission OpenCoopLordsHallBattle(MissionInitializerRecord rec);
