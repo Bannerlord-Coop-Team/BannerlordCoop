@@ -326,21 +326,21 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
 
     private bool MarryHeroesViaOffer(Hero playerClanHero, Hero otherClanHero)
     {
-        var playerLeader = playerClanHero.Clan.Leader;
-        var otherLeader = otherClanHero.Clan.Leader;
-        MarriageAction.Apply(playerClanHero, otherClanHero);
-        if (playerClanHero.Spouse != otherClanHero) return false;
-
-        // A relation listener must not prevent the acceptance reply after the marriage.
         try
         {
-            ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+            var playerLeader = playerClanHero.Clan.Leader;
+            var otherLeader = otherClanHero.Clan.Leader;
+            MarriageAction.Apply(playerClanHero, otherClanHero);
+            if (playerClanHero.Spouse == otherClanHero)
+                ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
         }
         catch (Exception exception)
         {
-            Logger.Error(exception, "Interrupted relation bonus after accepting a marriage offer");
+            Logger.Error(exception, "Interrupted marriage offer for {First} and {Second}", playerClanHero.StringId, otherClanHero.StringId);
         }
-        return true;
+
+        // Cancel a failed wedding, but keep the acceptance if only the relation bonus failed.
+        return playerClanHero.Spouse == otherClanHero;
     }
 
     private void RemoveEngagement(Dictionary<Hero, Hero> waitingOffers, Hero playerClanHero)

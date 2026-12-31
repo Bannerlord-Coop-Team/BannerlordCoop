@@ -320,6 +320,51 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         public override Clan GetClanAfterMarriage(Hero firstHero, Hero secondHero) => clan!;
     }
 
+    [Fact]
+    public void MarriageAction_ModelAllowsCompanionInSameClan_KeepsCompanionAndMarriesOnEveryPeer()
+    {
+        var player = CreatePartyWithRegisteredLeader();
+        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
+        RegisterPlayer(Clients.First(), player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+
+        Server.Call(() =>
+        {
+            var hero = Server.GetRegisteredObject<Hero>(player.HeroId);
+            var companion = Server.GetRegisteredObject<Hero>(companionId);
+            hero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+            companion.SetBirthDay(CampaignTime.YearsFromNow(-25f));
+            hero.Occupation = Occupation.Lord;
+            companion.Occupation = Occupation.Wanderer;
+            companion.IsFemale = !hero.IsFemale;
+            companion.CompanionOf = hero.Clan;
+            Campaign.Current.Models.MarriageModel = new CompanionMarriageModel();
+
+            MarriageAction.Apply(hero, companion);
+        });
+        TestEnvironment.FlushCoalescer();
+
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var hero = instance.GetRegisteredObject<Hero>(player.HeroId);
+                var companion = instance.GetRegisteredObject<Hero>(companionId);
+                Assert.Same(hero.Clan, companion.CompanionOf);
+                Assert.Same(hero, companion.Spouse);
+                Assert.Same(companion, hero.Spouse);
+                Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(hero, companion));
+            });
+        }
+    }
+
+    /// <summary>Allows a companion through vanilla's eligibility check without replacing its clan choice.</summary>
+    private sealed class CompanionMarriageModel : DefaultMarriageModel
+    {
+        public override bool IsSuitableForMarriage(Hero maidenOrSuitor) =>
+            maidenOrSuitor.CompanionOf != null || base.IsSuitableForMarriage(maidenOrSuitor);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]

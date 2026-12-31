@@ -202,34 +202,30 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
     }
 
     [Fact]
-    public void TradeAccept_GoldListenerThrowsAfterMarriage_FinishesBothOffers()
+    public void TradeAccept_InterruptedWedding_FinishesMarriageBeforeTakingPayment()
     {
         var (client1, client2, firstPartyId, secondPartyId) = CreateTwoPlayerParties();
         AssignPeaceTradeLeaders(firstPartyId, secondPartyId, responderRulesKingdom: false);
         var firstId = TestEnvironment.CreateRegisteredObject<Hero>();
         var secondId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        var payments = 0;
+        int? goldAtWedding = null;
         Server.Call(() =>
         {
-            var payer = Server.GetRegisteredObject<PartyBase>(firstPartyId);
-            var recipient = Server.GetRegisteredObject<PartyBase>(secondPartyId);
+            var payer = Server.GetRegisteredObject<PartyBase>(firstPartyId).LeaderHero;
             var first = Server.GetRegisteredObject<Hero>(firstId);
             var second = Server.GetRegisteredObject<Hero>(secondId);
-            first.Clan = payer.LeaderHero.Clan;
-            second.Clan = recipient.LeaderHero.Clan;
+            first.Clan = payer.Clan;
+            second.Clan = Server.GetRegisteredObject<PartyBase>(secondPartyId).LeaderHero.Clan;
             first.SetBirthDay(CampaignTime.YearsFromNow(-28f));
             second.SetBirthDay(CampaignTime.YearsFromNow(-24f));
             first.Occupation = second.Occupation = Occupation.Lord;
             first.IsFemale = false;
             second.IsFemale = true;
-            payer.LeaderHero.Gold = 100;
-            recipient.LeaderHero.Gold = 10;
-            recipient.ItemRoster.AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), 1);
-            CampaignEvents.HeroOrPartyTradedGold.AddNonSerializedListener(this, (_, _, _, _) =>
+            payer.Gold = 100;
+            CampaignEvents.BeforeHeroesMarried.AddNonSerializedListener(this, (_, _, _) =>
             {
-                payments++;
-                throw new InvalidOperationException("Interrupted after paying for an arranged marriage.");
+                goldAtWedding = payer.Gold;
+                throw new InvalidOperationException("Interrupted before the clan change.");
             });
         });
 
@@ -237,21 +233,15 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
         client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
             session, firstPartyId, null, null, offeredGold: 25,
             offeredMarriages: new[] { new PlayerPartyMarriageOfferData(firstId, secondId) })));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            session, secondPartyId, new[] { new ItemRosterElementData(new ItemObjectData(itemId, null, true), 1) }, null)));
         Server.NetworkSentMessages.Clear();
         client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(session, true)));
         client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(session, true)));
         TestEnvironment.FlushCoalescer();
 
+        Assert.Equal(100, goldAtWedding);
         var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeAccepted, ended.OutcomeType);
-        Assert.Equal(1, payments);
-        Server.Call(() =>
-        {
-            Assert.Equal(75, Server.GetRegisteredObject<PartyBase>(firstPartyId).LeaderHero.Gold);
-            Assert.Equal(35, Server.GetRegisteredObject<PartyBase>(secondPartyId).LeaderHero.Gold);
-        });
+        Server.Call(() => Assert.Equal(75, Server.GetRegisteredObject<PartyBase>(firstPartyId).LeaderHero.Gold));
         foreach (var instance in Clients.Prepend(Server))
         {
             instance.Call(() =>
@@ -262,9 +252,6 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
                 Assert.Same(second, first.Spouse);
                 Assert.Same(first.Clan, second.Clan);
                 Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(first, second));
-                var item = instance.GetRegisteredObject<ItemObject>(itemId);
-                Assert.Equal(1, GetItemAmount(instance.GetRegisteredObject<PartyBase>(firstPartyId), item));
-                Assert.Equal(0, GetItemAmount(instance.GetRegisteredObject<PartyBase>(secondPartyId), item));
             });
         }
     }

@@ -573,7 +573,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         }
 
         // Check marriages before applying anything, otherwise a hero offered as a troop has already moved party and fails the check.
-        var marriages = new List<(Hero Hero, Hero Spouse, Action Marry)>();
+        var marriages = new List<(Hero Hero, Hero Spouse)>();
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return PlayerPartyTradeRefusedReason.MarriageUnavailable;
 
@@ -581,10 +581,10 @@ internal class PlayerPartyInteractionOutcomeHandler
         var feudRefusal = GetBloodFeudRefusal(outcome, initiatorParty, responderParty, out var feudClans);
         if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
-        foreach (var marriage in marriages)
+        foreach (var (hero, spouse) in marriages)
         {
-            marriage.Marry();
-            if (!marriageCompletion.IsComplete(marriage.Hero, marriage.Spouse))
+            MarriageAction.Apply(hero, spouse);
+            if (!marriageCompletion.IsComplete(hero, spouse))
                 return PlayerPartyTradeRefusedReason.MarriageUnavailable;
         }
 
@@ -635,7 +635,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         return PlayerPartyTradeRefusedReason.None;
     }
 
-    private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse, Action Marry)> marriages)
+    private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse)> marriages)
     {
         foreach (var offer in offeredMarriages)
         {
@@ -657,8 +657,8 @@ internal class PlayerPartyInteractionOutcomeHandler
 
             // Resolve the destination for every pair before trading anything, keeping the player first.
             if (spouse.IsPlayerHero()) (hero, spouse) = (spouse, hero);
-            if (!marriageCompletion.TryPrepare(hero, spouse, out var marry)) return false;
-            marriages.Add((hero, spouse, marry));
+            if (!marriageCompletion.CanMarry(hero, spouse, out _)) return false;
+            marriages.Add((hero, spouse));
         }
 
         return true;
@@ -826,21 +826,9 @@ internal class PlayerPartyInteractionOutcomeHandler
     private static void ApplyGold(PartyBase sourceParty, PartyBase destinationParty, int amount)
     {
         if (amount <= 0) return;
-        var giver = sourceParty.LeaderHero;
-        var recipient = destinationParty.LeaderHero;
-        if (giver == null || recipient == null) return;
+        if (sourceParty.LeaderHero == null || destinationParty.LeaderHero == null) return;
 
-        var giverAfter = giver.Gold - amount;
-        var recipientAfter = Math.Min((long)recipient.Gold + amount, int.MaxValue);
-        try
-        {
-            GiveGoldAction.ApplyBetweenCharacters(giver, recipient, amount, false);
-        }
-        catch (Exception exception) when (giver.Gold == giverAfter && recipient.Gold == recipientAfter)
-        {
-            // OnHeroOrPartyTradedGold runs after both balances change. Finish the other terms of the accepted trade.
-            Logger.Error(exception, "Interrupted player trade notification after payment");
-        }
+        GiveGoldAction.ApplyBetweenCharacters(sourceParty.LeaderHero, destinationParty.LeaderHero, amount, false);
     }
 
     private static void ApplyItems(PartyBase sourceParty, PartyBase destinationParty, List<ItemTransfer> transfers)
