@@ -1,5 +1,5 @@
-﻿using Common.Logging;
-using HarmonyLib;
+﻿using HarmonyLib;
+using System;
 using System.Collections.Generic;
 using System.Reflection.Emit;
 using TaleWorlds.MountAndBlade;
@@ -14,14 +14,14 @@ internal class GeneralFormationNullPlayerPatch
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator)
     {
         var initialPlayer = AccessTools.PropertyGetter(typeof(Mission), nameof(Mission.InitialPlayerAgent));
-        bool matched = false;
+        int matches = 0;
         foreach (var instruction in instructions)
         {
             yield return instruction;
             if (!instruction.Calls(initialPlayer)) continue;
 
             // The general has been placed. Only the player's placement remains.
-            matched = true;
+            matches++;
             var present = generator.DefineLabel();
             yield return new CodeInstruction(OpCodes.Dup);
             yield return new CodeInstruction(OpCodes.Brtrue_S, present);
@@ -30,8 +30,7 @@ internal class GeneralFormationNullPlayerPatch
             yield return new CodeInstruction(OpCodes.Nop) { labels = { present } };
         }
 
-        if (!matched)
-            LogManager.GetLogger<GeneralFormationNullPlayerPatch>().Warning(
-                "Could not guard InitialPlayerAgent during general placement. OnDeploymentFinished may have changed.");
+        if (matches != 1)
+            throw new InvalidOperationException($"Expected one InitialPlayerAgent read in OnDeploymentFinished, found {matches}.");
     }
 }
