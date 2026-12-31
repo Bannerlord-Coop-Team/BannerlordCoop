@@ -375,6 +375,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<HideoutEncounterHold>().As<IHideoutEncounterHold>().InstancePerDependency();
         builder.RegisterType<PacketManager>().As<IPacketManager>().SingleInstance();
         builder.RegisterType<MapEventInitializationBarrierBinding>().SingleInstance().AutoActivate();
+        builder.RegisterType<BattleTroopResolver>().As<IBattleTroopResolver>().InstancePerDependency();
         builder.RegisterType<RetreatedMapEventPartyTracker>().As<IRetreatedMapEventPartyTracker>().SingleInstance();
 
 #if DEBUG

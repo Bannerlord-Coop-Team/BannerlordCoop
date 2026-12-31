@@ -153,13 +153,8 @@ internal class BattleHostHandler : IHandler
         set => preferredHostHold.Wait = value;
     }
 
-    // [Server] Return grants are deferred behind the shrunk host's flush acks (BR-033 handshake).
-    // The ledger only holds the host's last THROTTLED progress report, so the returner must not be served
-    // until the host flushed its true local pointers for the parties the shrink refresh dropped. One entry
-    // per outstanding returner, completed FIFO as the acks arrive (the refreshes travel one reliable-ordered
-    // stream and every flagged side message produces exactly one ack, so ack order matches refresh order),
-    // or by the fallbacks: the host's departure serves them, the tick deadline serves them, teardown drops
-    // them. Game thread only (all mutation sites run under GameThread.RunSafe or on the campaign tick).
+    // [Server, game thread] Both sides of a host refresh share a revision. A timeout or departure
+    // can remove a return before its replies arrive, so their position in the list is not enough.
     private sealed class PendingReturn
     {
         public string MapEventId;
@@ -167,6 +162,7 @@ internal class BattleHostHandler : IHandler
         public NetPeer ReturnerPeer;
         public string HostControllerId;
         public bool IncludeEmptySides;
+        public long AllocationRevision;
         public int AwaitedAcks;
         public DateTime DeadlineUtc;
     }
@@ -478,7 +474,6 @@ internal class BattleHostHandler : IHandler
         if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides: true)) return;
         bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester,
             includeEmptySides: true);
-        RememberHostPeer(mapEventId, requesterId, requester);
         if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides: true))
             return;
 
@@ -592,10 +587,6 @@ internal class BattleHostHandler : IHandler
                 && assignment.HostControllerId == requesterId;
             if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
             bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester, includeEmptySides);
-
-            // The current host's adoption/sweep re-request also refreshes its live peer (a promoted host
-            // announces itself here after a migration).
-            RememberHostPeer(mapEventId, requesterId, requester);
 
             if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides))
                 return;
@@ -758,7 +749,6 @@ internal class BattleHostHandler : IHandler
             if (!state.PresentControllers.Contains(grant.ReturnerControllerId)
                 || !playerManager.TryGetPeer(grant.ReturnerControllerId, out var peer)
                 || !ReferenceEquals(peer, grant.ReturnerPeer)) continue;
-            RememberHostPeer(mapEventId, grant.ReturnerControllerId, peer);
             if (!HandleControllerReturn(mapEventId, mapEvent, grant.ReturnerControllerId,
                 peer, grant.IncludeEmptySides)
                 && !TryDeferToPendingReturn(mapEventId, grant.ReturnerControllerId, peer, grant.IncludeEmptySides))
@@ -795,8 +785,9 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
-        SendSideReserves(requester, mapEventId, mapEvent,
-            BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides), flushRequested: false);
+        // A deferred return can grant host reserves before the promoted player requests them.
+        RememberHostPeer(mapEventId, requesterId, requester);
+        SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
     }
 
     // [Server, game thread] The per-side reserve messages a requester's grant/refresh consists of, at the
@@ -845,16 +836,17 @@ internal class BattleHostHandler : IHandler
         return sides;
     }
 
-    private void SendSideReserves(NetPeer receiver, string mapEventId, MapEvent mapEvent,
-        List<SideReserve> reserves, bool flushRequested)
+    private void SendSideReserves(NetPeer receiver, string mapEventId, List<SideReserve> reserves, PendingReturn pending = null)
     {
         if (receiver == null) return;
         long allocationRevision = ++reserveSnapshotRevision;
+        if (pending != null)
+            pending.AllocationRevision = allocationRevision;
         int battleSize = battleSizeProvider.GetBattleSize();
         foreach (var sideReserve in reserves)
             network.Send(receiver, new NetworkBattleTroopReserve(
                 mapEventId, (int)sideReserve.Side, sideReserve.Parties, sideReserve.TotalTroops,
-                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested));
+                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested: pending != null));
     }
 
     // [Server, game thread] A late party changes the complete side totals and, when it is AI-owned, expands
@@ -877,6 +869,8 @@ internal class BattleHostHandler : IHandler
             if (!playerManager.TryGetPeer(player.ControllerId, out var peer))
                 continue;
 
+            if (TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, includeEmptySides: true))
+                continue;
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
@@ -884,11 +878,9 @@ internal class BattleHostHandler : IHandler
         }
     }
 
-    /// <summary>[Server, game thread] Record the current host's live peer for this battle, from one of its
-    /// own requests. A non-host requester leaves the record untouched.</summary>
+    /// <summary>[Server, game thread] Record the current host's live peer when granting its reserves.</summary>
     private void RememberHostPeer(string mapEventId, string requesterId, NetPeer requester)
     {
-        if (requester == null) return;
         if (!hostRegistry.TryGet(mapEventId, out var assignment) || assignment.HostControllerId != requesterId)
             return;
 
@@ -957,7 +949,7 @@ internal class BattleHostHandler : IHandler
         {
             // Nothing to flush, or no peer to defer a grant for: refresh unflagged (legacy semantics) and
             // let the caller serve immediately from the ledger.
-            SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: false);
+            SendSideReserves(host.Peer, mapEventId, refresh);
             Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned",
                 host.ControllerId, mapEventId, requesterId);
             return false;
@@ -975,7 +967,7 @@ internal class BattleHostHandler : IHandler
         };
         runtimeState.PendingReturns.Add(pending);
 
-        SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: true);
+        SendSideReserves(host.Peer, mapEventId, refresh, pending);
         Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned; the return grant awaits {Acks} flush ack(s)",
             host.ControllerId, mapEventId, requesterId, refresh.Count);
         return true;
@@ -1007,17 +999,8 @@ internal class BattleHostHandler : IHandler
         return false;
     }
 
-    /// <summary>[Server] A FLUSH ACK from the shrunk holder (BR-033 handshake): land the flushed pointers in
-    /// the LEDGER first, then complete the battle's oldest pending return once all of its refresh messages
-    /// are acked — the returner's grant is then computed at the caught-up pointers. The pointers are applied
-    /// to the injected ledger directly rather than relying on <c>BattleSupplyProgressHandler</c> having run
-    /// first: broker delivery order between two subscribers is registration-order dependent with no
-    /// contract, while the direct apply makes ack-before-grant self-contained — and the double application
-    /// is harmless because <c>ReportSupplied</c> is monotonic and clamped. Acks complete pendings FIFO per
-    /// battle: the refreshes travel the host's one reliable-ordered stream and every flagged side message
-    /// produces exactly one ack, so ack arrival order matches refresh order. A stale or duplicate ack (its
-    /// pending already completed by a fallback, or none ever existed) still lands its pointers and changes
-    /// nothing else. Periodic (non-flush) reports stay <c>BattleSupplyProgressHandler</c>'s job.</summary>
+    // Apply even late progress before serving a grant. BattleSupplyProgressHandler can run after us,
+    // and applying the same counts twice is safe because the ledger only advances.
     private void Handle_NetworkBattleSupplyProgress(MessagePayload<NetworkBattleSupplyProgress> payload)
     {
         if (ModInformation.IsClient) return;
@@ -1032,17 +1015,14 @@ internal class BattleHostHandler : IHandler
                 foreach (var entry in message.Entries)
                     ledger.ReportSupplied(message.MapEventId, entry.PartyId, entry.SuppliedCount);
 
-            if (!battleRuntimeStates.TryGetValue(message.MapEventId, out var runtimeState)
-                || runtimeState.PendingReturns.Count == 0)
+            if (!battleRuntimeStates.TryGetValue(message.MapEventId, out var runtimeState))
                 return;
 
-            var pendings = runtimeState.PendingReturns;
-            var pending = pendings[0];
-            if (--pending.AwaitedAcks > 0)
+            var pending = runtimeState.PendingReturns.Find(value => value.AllocationRevision == message.AllocationRevision);
+            if (pending == null || --pending.AwaitedAcks > 0)
                 return;
 
-            pendings.RemoveAt(0);
-
+            runtimeState.PendingReturns.Remove(pending);
             ServePendingReturn(pending, "the host's flush acks caught the ledger up");
         });
     }
@@ -1627,7 +1607,6 @@ internal class BattleHostHandler : IHandler
 
         var host = candidates[0];
         ElectHost(mapEventId, mapEvent, host.ControllerId);
-        RememberHostPeer(mapEventId, host.ControllerId, host.Peer);
         SendOwnedReserves(mapEventId, mapEvent, host.Peer, host.ControllerId, includeEmptySides: true);
         return true;
     }

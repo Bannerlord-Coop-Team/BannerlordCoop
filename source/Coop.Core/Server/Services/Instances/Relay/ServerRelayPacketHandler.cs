@@ -47,14 +47,13 @@ internal class ServerRelayPacketHandler : IPacketHandler
         RelayPacket relayPacket = (RelayPacket)packet;
 
         if (!missionManager.TryGetRelayTarget(
-                peer, relayPacket.InstanceId, relayPacket.ControllerId, out var target, out var sourceControllerId))
+                peer, relayPacket.InstanceId, relayPacket.ControllerId, out var target, out var source))
         {
             dropLog.RecordDrop(peer, relayPacket.InstanceId, relayPacket.ControllerId);
             return;
         }
 
         // SendImmediate, because Send routes through the join queue; the network picks the relay channel itself.
-        network.SendImmediate(target, new RelayPacket(
-            relayPacket.DeliveryMethod, relayPacket.InstanceId, sourceControllerId, relayPacket.Payload));
+        network.SendImmediate(target, relayPacket.ForwardedBy(source.ControllerId, source.PeerCredential));
     }
 }

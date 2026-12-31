@@ -309,7 +309,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // Drop the whole battle's reserves in one shot — covers every party (including any no longer
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
-            ambushSupplyOrders.Remove(mapEventId);
+            // A hostless mission keeps its claim and won't prepare the defender priorities again.
+            if (!preserveHealth || !ServerBattleModeArbiter.IsMissionClaimed(mapEventId))
+                ambushSupplyOrders.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);
@@ -454,7 +456,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     }
 
     // Hand out the server's current flattened descriptors so every client spawns the same agent identities.
-    // Setup may re-flatten the server roster later, so authoritative applies match by CharacterId instead.
+    // Hits and casualties use these seeds unless a roster rebuild forces a match by CharacterId.
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,

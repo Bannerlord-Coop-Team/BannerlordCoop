@@ -535,6 +535,7 @@
     <string id="str_coop_menu_options_header" text="Coop Options" />
     <string id="str_coop_menu_rent_server" text="Rent a Server" />
     <string id="str_coop_menu_report_bug" text="Report Coop Bug" />
+    <string id="str_coop_menu_restart_single_player" text="Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving." />
     <string id="str_coop_modules_save_has_naval" text="Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on." />
     <string id="str_coop_modules_save_missing_naval" text="Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off." />
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:&#xA;&#xA;{MODULES}&#xA;&#xA;Continue at your own risk." />

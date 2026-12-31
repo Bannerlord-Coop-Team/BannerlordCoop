@@ -244,7 +244,7 @@ public class CoopBattleController : CoopMissionController
         siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry,
             hostEpochPolicy, rangedSiegeWeaponPresentation, siegeLadderPresentation);
         siegeWeaponFire = new SiegeWeaponFireReplicator(network, messageBroker, coopMissionComponent.AgentRegistry, session, siegeMachineState, siegeGateHitApplier, hostEpochPolicy, rangedSiegeWeaponPresentation);
-        supplyReporter = new SupplyProgressReporter(relayNetwork, session);
+        supplyReporter = new SupplyProgressReporter(relayNetwork, session, deployment);
 
         hostRegistryRef = hostRegistry;
         ResultCommitter = resultCommitter;
@@ -567,7 +567,8 @@ public class CoopBattleController : CoopMissionController
         Mission?.GetMissionBehavior<SiegeReliefDeployment>()?.Commit();
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
-        Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops);
+        if (Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops))
+            supplyReporter.ReportSupplyProgress();
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();
