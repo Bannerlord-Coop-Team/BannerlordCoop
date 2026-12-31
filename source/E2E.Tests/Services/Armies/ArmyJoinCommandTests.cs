@@ -2,6 +2,7 @@
 using Common.Commands;
 using Coop.Api.Commands;
 using E2E.Tests.Services.MapEvents;
+using GameInterface.Services.Armies.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -36,6 +37,9 @@ public class ArmyJoinCommandTests : MapEventTestBase
         });
 
         Assert.True(result!.Succeeded, result.Output);
+        // Only the merged add runs the owner's army join, which refreshes its army view.
+        Assert.Single(Server.NetworkSentMessages, message =>
+            message is NetworkAddMobilePartyInArmy add && add.MobilePartyId == partyId && add.AddPartyToMergedPartiesBool);
         foreach (var instance in Clients.Append(Server))
         {
             instance.Call(() =>

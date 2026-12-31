@@ -336,7 +336,13 @@ public class ArmyDebugCommand
     {
         private readonly ICommandObjectResolver resolver;
 
-        public ArmyMobilePartyAttachCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+        private readonly IMessageBroker messageBroker;
+
+        public ArmyMobilePartyAttachCoopCommand(ICommandObjectResolver resolver, IMessageBroker messageBroker)
+        {
+            this.resolver = resolver;
+            this.messageBroker = messageBroker;
+        }
 
         public string Prefix => "coop.debug.army";
         public string Name => "mobile_party_attach";
@@ -363,7 +369,7 @@ public class ArmyDebugCommand
             PartyCommands.MovePartyToPosition(party, leader.Position.X, leader.Position.Y, leader.Position.IsOnLand);
             party.Army = army;
             // Clients attach from this message because only that path refreshes the owner's army view.
-            MessageBroker.Instance.Publish(party, new MobilePartyInArmyAdded(army, party, true));
+            messageBroker.Publish(party, new MobilePartyInArmyAdded(army, party, true));
             army.AddPartyToMergedParties(party);
             return party.AttachedTo == leader
                 ? Succeeded($"Attached to {resolver.DisplayId(army)}")
