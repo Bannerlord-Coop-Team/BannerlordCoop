@@ -8,7 +8,9 @@ using Common.Serialization;
 using Common.Tests.Utils;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
+using Coop.Core.Common.Configuration;
 using Coop.Core.Common.Services.Connection.Messages;
+using Coop.Core.Common.Session;
 using Coop.Core.Server;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
@@ -94,6 +96,30 @@ public class ServerJoinAdmissionTests
         Assert.Equal(PasswordPopup, ConnectAndReadPopup(joinsOpen, "wrong"));
     }
 
+    [Theory]
+    [InlineData("", true, "This server needs a password. Ask its owner.")]
+    [InlineData("wrong", false, PasswordPopup)]
+    public void DirectPasswordReject_OffersTheSameDestinationWithoutASecondPopup(
+        string suppliedPassword, bool enableSteamInvites, string expectedPrompt)
+    {
+        using var broker = new TestMessageBroker();
+        using var cancellation = new CancellationTokenSource();
+        using var server = CreateServer(new TestMessageBroker(), new ServerJoinAdmission(), cancellation);
+
+        int port = RunLoopback(broker, server.OnConnectionRequest, suppliedPassword,
+            () => broker.GetMessagesFromType<EndCoopMode>().Any(),
+            intent: JoinIntent.PlayerDirect, enableSteamInvites: enableSteamInvites);
+
+        Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
+        var retry = Assert.IsType<DirectJoinRetry>(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordRetry);
+        Assert.Equal(expectedPrompt, retry.Prompt.ToString());
+        var join = retry.WithPassword(Password);
+        Assert.Equal(IPAddress.Loopback, join.Address);
+        Assert.Equal(port, join.Port);
+        Assert.Equal(enableSteamInvites, join.EnableSteamInvites);
+        Assert.Equal(Password, join.Password);
+    }
+
     [Fact]
     public void OpenJoins_CorrectPassword_Connects()
     {
@@ -105,9 +131,12 @@ public class ServerJoinAdmissionTests
     }
 
     [Theory]
-    [InlineData(false, Password, RestartingPopup)]
-    [InlineData(true, "wrong", PasswordPopup)]
-    public void RejectPopup_OutlivesTheTeardownThatEndsTheSession(bool joinsOpen, string suppliedPassword, string expected)
+    [InlineData(false, Password, RestartingPopup, JoinIntent.PlayerDirect)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.AutoConnect)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.PlayerSteam)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.HostLoopback)]
+    public void RejectPopup_OutlivesTheTeardownThatEndsTheSession(
+        bool joinsOpen, string suppliedPassword, string expected, JoinIntent intent)
     {
         using var broker = new TestMessageBroker();
         var shown = new ConcurrentQueue<string>();
@@ -117,8 +146,9 @@ public class ServerJoinAdmissionTests
         Action<MessagePayload<EndCoopMode>> tearDown = _ => session.Cancel();
         broker.Subscribe(tearDown);
 
-        RunLoopback(broker, joinsOpen, suppliedPassword, () => !shown.IsEmpty, session);
+        RunLoopback(broker, joinsOpen, suppliedPassword, () => !shown.IsEmpty, session, intent);
 
+        Assert.Null(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordRetry);
         Assert.Equal(expected, Assert.Single(shown));
         GC.KeepAlive(tearDown);
     }
@@ -432,7 +462,8 @@ public class ServerJoinAdmissionTests
         bool joinsOpen,
         string suppliedPassword,
         Func<bool> complete,
-        CancellationTokenSource? session = null)
+        CancellationTokenSource? session = null,
+        JoinIntent intent = JoinIntent.AutoConnect)
     {
         var admission = new ServerJoinAdmission();
         if (!joinsOpen) admission.Close();
@@ -440,7 +471,7 @@ public class ServerJoinAdmissionTests
         using var cancellation = new CancellationTokenSource();
         using var server = CreateServer(new TestMessageBroker(), admission, cancellation);
 
-        RunLoopback(broker, server.OnConnectionRequest, suppliedPassword, complete, session);
+        RunLoopback(broker, server.OnConnectionRequest, suppliedPassword, complete, session, intent);
     }
 
     private static CoopServer CreateServer(TestMessageBroker broker, IServerJoinAdmission admission, CancellationTokenSource session,
@@ -465,18 +496,22 @@ public class ServerJoinAdmissionTests
         Mock.Of<IModConfig>(config => config.Data == new ModConfigData { ModOptions = new ModOptionsData { MaxPlayers = maxPlayers } }));
 
     /// <summary>Connects a real client to a loopback server transport and pumps both until <paramref name="complete"/>.</summary>
-    private static void RunLoopback(
+    private static int RunLoopback(
         TestMessageBroker broker,
         Action<ConnectionRequest> onConnectionRequest,
         string suppliedPassword,
         Func<bool> complete,
-        CancellationTokenSource? session = null)
+        CancellationTokenSource? session = null,
+        JoinIntent intent = JoinIntent.AutoConnect,
+        bool enableSteamInvites = false)
     {
         using var ownSession = new CancellationTokenSource();
         var cancellation = session ?? ownSession;
-        using var client = new CoopClient(CreateConfig(null).Object, broker, Mock.Of<IPacketManager>(),
+        using var client = new CoopClient(CreateConfig(suppliedPassword).Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
-            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation);
+            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation,
+            joinAttempt: JoinAttemptPresentation.For(intent),
+            advertisementConfig: new SessionAdvertisementConfig { EnableSteamInvites = enableSteamInvites });
         var serverListener = new EventBasedNetListener();
         serverListener.ConnectionRequestEvent += request => onConnectionRequest(request);
         var serverTransport = new NetManager(serverListener);
@@ -489,6 +524,7 @@ public class ServerJoinAdmissionTests
             clientTransport.Connect(IPAddress.Loopback.ToString(), serverTransport.LocalPort, suppliedPassword);
 
             PumpUntil(serverTransport, clientTransport, cancellation.Token, complete);
+            return serverTransport.LocalPort;
         }
         finally
         {

@@ -6,7 +6,9 @@ using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Coop.Core.Client.Messages;
+using Coop.Core.Common.Configuration;
 using Coop.Core.Common.Network;
+using Coop.Core.Common.Session;
 using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Core.Common.Session.Messages;
 using Coop.Core.Common;
@@ -46,6 +48,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     private readonly IMessageBroker messageBroker;
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
+    private readonly bool promptForPassword;
+    private readonly bool enableSteamInvites;
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
@@ -59,12 +63,16 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         IReliableMessageBatcher<NetPeer> reliableMessageBatcher,
         CancellationTokenSource sessionCancellation,
         // Optional so the tests that build this client directly don't need a recorder.
-        IBattleBenchmarkRecorder battleBenchmark = null)
+        IBattleBenchmarkRecorder battleBenchmark = null,
+        JoinAttemptPresentation joinAttempt = null,
+        SessionAdvertisementConfig advertisementConfig = null)
         : base(config, serializer, reliableMessageBatcher, sessionCancellation, battleBenchmark)
     {
         this.messageBroker = messageBroker;
         this.packetManager = packetManager;
         this.messagePacketHandler = messagePacketHandler;
+        promptForPassword = joinAttempt?.Intent == JoinIntent.PlayerDirect;
+        enableSteamInvites = advertisementConfig?.EnableSteamInvites == true;
     }
 
     public override void OnConnectionRequest(ConnectionRequest request)
@@ -146,6 +154,18 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             Logger.Warning("Connection rejected by server: {Reason}", rejectCode);
             GameThread.RunSafe(() =>
             {
+                if (promptForPassword && rejectCode == ConnectionRejectCode.IncorrectPassword)
+                {
+                    var prompt = string.IsNullOrEmpty(Config.Token)
+                        ? new TextObject("{=str_coop_connection_password_needed}This server needs a password. Ask its owner.")
+                        : GetRejectMessage(rejectCode);
+                    messageBroker.Publish(this, new EndCoopMode
+                    {
+                        PasswordRetry = new DirectJoinRetry(peer.Address, peer.Port, enableSteamInvites, prompt),
+                    });
+                    return;
+                }
+
                 TextObject rejected = GetRejectMessage(rejectCode);
                 messageBroker.Publish(this, new SendPopupMessage(rejected));
                 messageBroker.Publish(this, new EndCoopMode());

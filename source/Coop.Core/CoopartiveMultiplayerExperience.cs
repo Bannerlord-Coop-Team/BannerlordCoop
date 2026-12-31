@@ -32,8 +32,8 @@ using Serilog;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.ScreenSystem;
 
 namespace Coop.Core
 {
@@ -59,7 +59,7 @@ namespace Coop.Core
         private volatile bool coopStarting;
         private volatile bool hostedSession;
         private volatile bool clientConnectedOnce;
-        private bool passwordInquiryPending;
+        private readonly SessionPasswordInquiry passwordInquiry = new SessionPasswordInquiry();
         private int coopStartGeneration;
         // Bumped when a new host attempt starts, so a prior attempt's deferred exit handling drops out.
         private volatile int hostSessionGeneration;
@@ -144,7 +144,7 @@ namespace Coop.Core
 
             AbandonAnyStartingSession();
 
-            configuration = new NetworkConfig()
+            var directConfig = new NetworkConfig()
             {
                 Address = connectMessage.Address.ToString(),
                 Port = connectMessage.Port,
@@ -156,7 +156,7 @@ namespace Coop.Core
                 EnableSteamInvites = connectMessage.EnableSteamInvites,
             };
 
-            if (!StartAsClient(configuration, advertisementConfig, JoinIntent.PlayerDirect))
+            if (!StartAsClient(directConfig, advertisementConfig, JoinIntent.PlayerDirect))
             {
                 InformationText.Show(ConnectionTexts.StartRefused);
             }
@@ -325,45 +325,16 @@ namespace Coop.Core
 
             if (joinInfo.PasswordRequired)
             {
-                PromptForSessionPassword(joinInfo);
+                var prompt = new TextObject("{=str_coop_session_password_required}This server requires a password.");
+                passwordInquiry.Show(prompt, password =>
+                {
+                    joinInfo.Password = password;
+                    StartResolvedJoin(joinInfo);
+                }, () => messageBroker.Publish(this, new SessionJoinAbandoned()));
                 return;
             }
 
             StartResolvedJoin(joinInfo);
-        }
-
-        private void PromptForSessionPassword(SessionJoinInfo joinInfo)
-        {
-            if (passwordInquiryPending) return;
-            passwordInquiryPending = true;
-
-            string title = CoopMenuTexts.ServerPasswordTitle.ToString();
-            string passwordRequired = new TextObject("{=str_coop_session_password_required}This server requires a password.").ToString();
-            string joinText = SharedTexts.Join.ToString();
-            string cancelText = SharedTexts.Cancel.ToString();
-            InformationManager.ShowTextInquiry(new TextInquiryData(
-                title,
-                passwordRequired,
-                true,
-                true,
-                joinText,
-                cancelText,
-                password =>
-                {
-                    passwordInquiryPending = false;
-                    joinInfo.Password = password ?? string.Empty;
-                    StartResolvedJoin(joinInfo);
-                },
-                () =>
-                {
-                    passwordInquiryPending = false;
-                    // The join keeps its Steam lobby membership alive while this prompt is
-                    // open; abandoning tells the join listener to leave, so a later Join
-                    // click starts a fresh attempt instead of no-oping on the stale membership.
-                    messageBroker.Publish(this, new SessionJoinAbandoned());
-                },
-                shouldInputBeObfuscated: true,
-                textCondition: PasswordInputValidator.ValidatePasswordInput));
         }
 
         private void StartResolvedJoin(SessionJoinInfo joinInfo)
@@ -464,7 +435,26 @@ namespace Coop.Core
                 clientConnectedOnce = false;
 
                 messageBroker.Publish(this, new CoopModeEnded());
+
+                if (payload.What.PasswordRetry is DirectJoinRetry retry)
+                    PromptForDirectPassword(retry);
             }, context: nameof(EndCoopMode));
+        }
+
+        private void PromptForDirectPassword(DirectJoinRetry retry)
+        {
+            if (container != null || !GameStateQuery.IsAtMainMenu) return;
+
+            // The failed session's token was cancelled by DestroyContainer.
+            using (GameThread.ActivateCancellation(CancellationToken.None))
+            {
+                if (ScreenManager.TopScreen is CoopConnectionUI) ScreenManager.PopScreen();
+                passwordInquiry.Show(retry.Prompt, password =>
+                {
+                    if (container == null && GameStateQuery.IsAtMainMenu)
+                        messageBroker.Publish(this, retry.WithPassword(password));
+                });
+            }
         }
 
         public int Priority => 0;
@@ -661,7 +651,7 @@ namespace Coop.Core
         public bool StartAsClient(
             INetworkConfig configuration = null,
             SessionAdvertisementConfig advertisementConfig = null,
-            JoinIntent intent = JoinIntent.PlayerDirect)
+            JoinIntent intent = JoinIntent.AutoConnect)
         {
             lock (containerGate)
             {
@@ -758,6 +748,7 @@ namespace Coop.Core
         private void DestroyContainerCore()
         {
             Interlocked.Increment(ref coopStartGeneration);
+            passwordInquiry.Invalidate();
             coopStarting = false;
 
             IContainer oldContainer = container;

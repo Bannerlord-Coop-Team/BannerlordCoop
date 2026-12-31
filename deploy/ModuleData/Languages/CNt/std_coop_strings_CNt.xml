@@ -358,6 +358,7 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="正在載入主機存檔資料……" /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="模組驗證失敗！&#xA;原因：{REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_password_needed" text="此伺服器需要密碼。請向伺服器擁有者詢問。" /> <!-- This server needs a password. Ask its owner. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="無法載入{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="無法從{LOCATION}載入{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop無法套用其修補程式。" /> <!-- Coop could not apply its patches. -->
