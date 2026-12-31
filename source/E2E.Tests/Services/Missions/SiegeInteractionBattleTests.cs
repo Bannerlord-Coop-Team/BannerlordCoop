@@ -29,7 +29,6 @@ using Missions.Messages;
 using Missions.Services.Network;
 using SandBox;
 using SandBox.GauntletUI.Map;
-using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
@@ -384,8 +383,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     [Fact]
     public void SiegeAmbush_StartAfterHostlessReset_PreservesDefenderSeedsAndPriorities()
     {
-        var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true, includeAiParties: true);
-        SeedSiegeMissionSnapshot(battle.MapEventId, isSallyOut: true);
+        var battle = SetupAmbush(includeAiParties: true);
+        Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("outsider", out var ally));
+        AddReinforcement(battle.MapEventId, BattleSideEnum.Attacker, 3, ally.MobilePartyId);
+        RequestSiegeMission(battle, expectedStarts: 3);
         var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
         var builder = Server.Resolve<IBattleTroopReserveBuilder>();
         (int Seed, int Order)[] ReadDefenders() => builder.GetOwnedReserves(mapEvent, "defender", isHost: true)
@@ -395,30 +396,38 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         (int Seed, int Order)[] original = null!;
         Server.Call(() =>
         {
-            builder.PrepareMissionReserves(mapEvent, Server.GetRegisteredObject<MobileParty>(battle.AttackerPlayerPartyId));
             original = ReadDefenders();
             Assert.Equal(DefenderPlayerTroops + DefenderAiTroops, original.Length);
             Assert.All(original, entry => Assert.True(entry.Order > 0));
         });
 
-        var defender = Clients.ElementAt(1);
-        EnterBattle(Clients.First(), battle.MapEventId);
-        EnterBattle(defender, battle.MapEventId, missionReady: false);
-        DepartBattle("attacker", battle.MapEventId);
+        // One ally is still loading when the host leaves. The defender missed the opening
+        // and can request it again without having entered the mission.
+        var clients = Clients.ToArray();
+        var defender = clients[1];
+        EnterBattle(clients[0], battle.MapEventId);
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 0));
+        EnterBattle(clients[2], battle.MapEventId, missionReady: false);
+        Server.SimulateMessage(clients[2].NetPeer, new NetworkMissionEntered("outsider", battle.MapEventId, 0));
+        AssertHost(Server, battle.MapEventId, "attacker");
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
+        AssertNoHost(Server, battle.MapEventId);
         Assert.Empty(Server.Resolve<IBattleTroopLedger>().GetParties(battle.MapEventId));
 
+        defender.InternalMessages.Clear();
         defender.Call(() => defender.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
             Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId)),
             MapEventDisabledMethods);
-        Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.MapEventId == battle.MapEventId);
+        var retry = Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        Assert.Equal(battle.MapEventId, retry.MapEventId);
+        Assert.True(retry.IsSallyOut);
+        Assert.False(retry.IsLateJoin);
         Server.Call(() => Assert.Equal(original, ReadDefenders()));
     }
 
-    [Fact]
-    public void SiegeAmbush_StartRequestBroadcastsSiegeMissionToParticipants()
+    private InteractionContext SetupAmbush(bool includeAiParties)
     {
-        var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true,
-            includeAiParties: false);
+        var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true, includeAiParties: includeAiParties);
         const string engineId = "e2e_ambush_engine";
         foreach (var instance in Clients.Append(Server))
             instance.Call(() => EnsureRangedEngineType(engineId));
@@ -428,22 +437,15 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
             SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(engineId));
         });
+        return battle;
+    }
 
+    [Fact]
+    public void SiegeAmbush_StartRequestBroadcastsSiegeMissionToParticipants()
+    {
+        var battle = SetupAmbush(includeAiParties: false);
         var clients = Clients.ToArray();
-        var attackerClient = clients[0];
-        Server.NetworkSentMessages.Clear();
-        foreach (var client in clients)
-            client.InternalMessages.Clear();
-
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(
-            new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(),
-                (int)BattleStartMode.Mission,
-                battle.MapEventId,
-                battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
-
-        var starts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
-        Assert.Equal(2, starts.Length);
+        var starts = RequestSiegeMission(battle);
         Assert.All(starts, start =>
         {
             Assert.Equal(battle.MapEventId, start.MapEventId);
@@ -468,21 +470,29 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         MapEvent.BattleTypes liveType,
         bool openedAsSiege)
     {
-        var battle = SetupInteraction(liveType, isSiegeAmbush: false, includeAiParties: false);
+        var battle = openedAsSiege
+            ? StartWalls(defenderInside: false, defenderOffline: true)
+            : SetupInteraction(liveType, isSiegeAmbush: false, includeAiParties: false);
         if (openedAsSiege)
-            SeedSiegeMissionSnapshot(battle.MapEventId, isSallyOut: false);
+        {
+            foreach (var instance in Clients.Append(Server))
+                instance.Call(() => instance.GetRegisteredObject<MapEvent>(battle.MapEventId).SetBattleType(liveType));
+            ConnectRegisteredPlayer(Clients.ElementAt(1), "defender");
+        }
         else
+        {
             Server.Call(() => Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(
                 battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle")));
+        }
         Server.NetworkSentMessages.Clear();
 
-        var attackerClient = Clients.First();
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(
+        var defender = Clients.ElementAt(1);
+        defender.Call(() => defender.Resolve<INetwork>().SendAll(
             new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(),
                 (int)BattleStartMode.Mission,
                 battle.MapEventId,
-                battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
+                battle.DefenderPlayerPartyId)), MapEventDisabledMethods);
 
         var siegeStarts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
         var attackStarts = Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
@@ -490,31 +500,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.All(siegeStarts, start => Assert.True(start.IsLateJoin));
         Assert.Equal(openedAsSiege ? 0 : 2, attackStarts.Length);
         Assert.All(attackStarts, start => Assert.Equal("e2e_land_battle", start.MissionInitializer.SceneName));
-    }
-
-    // Joiners only share a snapshot while its mission is open, so claim the mission too, otherwise the next
-    // start request is a new claim and rebuilds the snapshot from the campaign.
-    private void SeedSiegeMissionSnapshot(string mapEventId, bool isSallyOut)
-    {
-        Server.Call(() =>
-        {
-            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
-            var handler = Server.Resolve<BattleMissionStartHandler>();
-            var snapshotsField = AccessTools.Field(typeof(BattleMissionStartHandler),
-                "siegeMissionSnapshots");
-            Assert.NotNull(snapshotsField);
-            var snapshots = Assert.IsType<ConcurrentDictionary<string, NetworkStartSiegeMission>>(
-                snapshotsField.GetValue(handler));
-            snapshots[mapEventId] = new NetworkStartSiegeMission(
-                mapEventId,
-                2,
-                new[] { 1f, 1f, 1f },
-                Array.Empty<SiegeEngineState>(),
-                Array.Empty<SiegeEngineState>(),
-                settlementId: "e2e-siege-settlement",
-                woundedEntryPartyId: null,
-                isSallyOut: isSallyOut);
-        });
     }
 
     // Issue #1842: when the assault mission empties the siege map event lives on, so the next assault on it
