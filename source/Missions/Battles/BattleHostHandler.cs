@@ -1184,6 +1184,8 @@ internal class BattleHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            // The keep start can be queued ahead of this departure and still unrecorded when it arrived.
+            leavingWalls |= siegeDeployment.IsWallsDeparture(mapEventId, controllerId);
             if (!leavingWalls) siegeDeployment.Depart(mapEventId, controllerId);
             MarkDeparted(mapEventId, controllerId);
 

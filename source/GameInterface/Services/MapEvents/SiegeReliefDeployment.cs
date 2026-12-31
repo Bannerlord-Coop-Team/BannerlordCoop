@@ -42,7 +42,7 @@ public sealed class SiegeReliefDeployment : MissionLogic
         attackers = attackerSupplier;
         player = playerSide == BattleSideEnum.Attacker ? attackers : defenders;
         lateJoin = isLateJoin;
-        this.pendingAttackers = pendingAttackers ?? throw new ArgumentNullException(nameof(pendingAttackers));
+        this.pendingAttackers = pendingAttackers;
     }
 
     /// <summary>SetupTeams can spawn the whole party synchronously. Resolve safe ground before it starts.</summary>
