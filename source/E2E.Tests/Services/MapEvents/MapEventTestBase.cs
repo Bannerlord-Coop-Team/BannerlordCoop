@@ -339,8 +339,14 @@ public abstract class MapEventTestBase : IDisposable
     {
         if (Campaign.Current.Models?.EncounterModel != null) return;
 
+        AddGameModel(new DefaultEncounterModel());
+    }
+
+    /// <summary>Adds a vanilla model to the current campaign, which has none in the harness.</summary>
+    protected static void AddGameModel(GameModel model)
+    {
         var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(new DefaultEncounterModel());
+        models.Add(model);
         Campaign.Current._gameModels = new GameModels(models);
     }
 
@@ -882,16 +888,7 @@ public abstract class MapEventTestBase : IDisposable
             {
                 using (new AllowedThread())
                 {
-                    Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-                    Assert.True(instance.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-
-                    // Seed via AddNewElement + AddToCountsAtIndex, which AllowedThread suppresses.
-                    // AddToCounts must not be used here: TroopRosterAddToCountsPatch intentionally
-                    // publishes sync for AddToCounts even on an allowed thread, so seeding through it
-                    // would sync the seed too.
-                    party.MemberRoster.AddNewElement(character, -1);
-                    var index = party.MemberRoster.FindIndexOfTroop(character);
-                    party.MemberRoster.AddToCountsAtIndex(index, count, woundedCountChange: 0, xpChange: 0, removeDepleted: false);
+                    AddTroop(instance, partyId, characterId, count, wounded: 0);
                 }
             });
         }
@@ -901,6 +898,21 @@ public abstract class MapEventTestBase : IDisposable
         {
             Seed(client);
         }
+    }
+
+    /// <summary>Adds troops to the party on this instance only. Call it on an <see cref="AllowedThread"/>.</summary>
+    protected static void AddTroop(EnvironmentInstance instance, string partyId, string characterId, int count, int wounded)
+    {
+        Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+        Assert.True(instance.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+
+        // Seed via AddNewElement + AddToCountsAtIndex, which AllowedThread suppresses.
+        // AddToCounts must not be used here: TroopRosterAddToCountsPatch intentionally
+        // publishes sync for AddToCounts even on an allowed thread, so seeding through it
+        // would sync the seed too.
+        party.MemberRoster.AddNewElement(character, -1);
+        var index = party.MemberRoster.FindIndexOfTroop(character);
+        party.MemberRoster.AddToCountsAtIndex(index, count, wounded, xpChange: 0, removeDepleted: false);
     }
 
     /// <summary>
@@ -1328,11 +1340,7 @@ public abstract class MapEventTestBase : IDisposable
     /// <summary>Collects a client's staged hideout results through the loot screens from the campaign map.</summary>
     protected void CollectHideoutResultsFromMap(EnvironmentInstance client, bool hasWaitingMenu, bool hasLoot)
     {
-        var harmony = new Harmony($"hideout-loot-ui.{Guid.NewGuid()}");
-        harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
-        harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
+        var harmony = PatchLootScreens();
         try
         {
             client.Call(() =>
@@ -1393,6 +1401,17 @@ public abstract class MapEventTestBase : IDisposable
             }, MapTickDisabledMethods);
         }
         finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    /// <summary>Opens the loot screens as bare game states, because the real ones need a UI. Unpatch the result by its id.</summary>
+    protected static Harmony PatchLootScreens()
+    {
+        var harmony = new Harmony($"loot-ui.{Guid.NewGuid()}");
+        harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
+            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+        harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
+            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
+        return harmony;
     }
 
     protected static bool OpenLootPartyScreen()

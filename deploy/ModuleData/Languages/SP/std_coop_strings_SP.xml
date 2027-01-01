@@ -418,8 +418,10 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="No se aplicaron las decisiones de educación de {CHILD} porque esta educación ya no te corresponde." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="Las opciones de educación de {CHILD} cambiaron porque aumentaron los atributos de uno de los padres, así que tus decisiones no se guardaron. Puedes volver a elegir mañana." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="Esperando a que el servidor termine la batalla." /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="Esperando a que el servidor prepare la batalla." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Ya hay una batalla en curso." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_enemy_can_fight" text="El enemigo aún puede luchar." /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="El encuentro de batalla ya no está disponible." /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="No puedes interactuar con el grupo mientras otro jugador interactúa con él" /> <!-- You cannot interact with the party while another player is interacting with it -->
     <string id="str_coop_encounter_player_unavailable" text="No puedes hablar con este jugador ahora mismo" /> <!-- You cannot speak to this player right now -->

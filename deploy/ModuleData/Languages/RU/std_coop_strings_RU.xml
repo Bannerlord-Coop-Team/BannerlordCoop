@@ -418,8 +418,10 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="Выбор в обучении ({CHILD}) не применен: это обучение больше не в вашем ведении." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="Варианты обучения ({CHILD}) изменились, потому что выросли атрибуты одного из родителей, поэтому ваш выбор не сохранен. Вы сможете выбрать снова завтра." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="Ожидание завершения битвы сервером." /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="Ожидание подготовки битвы сервером." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Битва уже идет." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_enemy_can_fight" text="Враг ещё может сражаться." /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="Эта встреча больше недоступна." /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="Нельзя взаимодействовать с отрядом, пока с ним взаимодействует другой игрок" /> <!-- You cannot interact with the party while another player is interacting with it -->
     <string id="str_coop_encounter_player_unavailable" text="Сейчас нельзя поговорить с этим игроком" /> <!-- You cannot speak to this player right now -->

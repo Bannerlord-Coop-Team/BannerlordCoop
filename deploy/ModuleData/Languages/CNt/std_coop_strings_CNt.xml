@@ -418,8 +418,10 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="由於這項教育已不再由您決定，{CHILD}的教育選擇未被套用。" /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="由於一位父母的屬性提升，{CHILD}的教育選項已改變，因此您的選擇未被儲存。您可以明天重新選擇。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="正在等待伺服器結束戰鬥。" /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="正在等待伺服器準備戰鬥。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="已有戰鬥正在進行。" /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_enemy_can_fight" text="敵人仍能戰鬥。" /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="此戰鬥遭遇已無法進行。" /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="其他玩家正在與此部隊互動，您無法與其互動" /> <!-- You cannot interact with the party while another player is interacting with it -->
     <string id="str_coop_encounter_player_unavailable" text="您現在無法與此玩家交談" /> <!-- You cannot speak to this player right now -->
