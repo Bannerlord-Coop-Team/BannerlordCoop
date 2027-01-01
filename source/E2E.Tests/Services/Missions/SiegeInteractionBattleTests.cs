@@ -719,6 +719,56 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_LastPlayerLeaves_OnlyAReportedResultKeepsTheMenuPartyInTheFight(bool reported)
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        try
+        {
+            RequestSiegeMission(battle, expectedStarts: 1);
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+
+            Server.Call(() =>
+            {
+                var tracker = Server.Resolve<IRetreatedMapEventPartyTracker>();
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var party = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId).Party;
+                Assert.False(tracker.IsRetreated(mapEvent, party));
+
+                if (reported)
+                {
+                    // A pending join keeps the host's report from concluding before the mission empties.
+                    var defender = Clients.ElementAt(1);
+                    Server.SimulateMessage(defender.NetPeer, new NetworkBattleStartRequest(
+                        "pending", (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId));
+                    Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+                    Assert.True(Server.Resolve<IBattleHostRegistry>().TryGet(battle.MapEventId, out var host));
+                    Server.SimulateMessage(attacker.NetPeer, new NetworkBattleResultReady(
+                        battle.MapEventId, BattleState.AttackerVictory, host.Epoch));
+                    Assert.Single(Server.InternalMessages.GetMessages<BattleResolvedStateRecorded>());
+                }
+                else
+                {
+                    Server.SimulateMessage(attacker.NetPeer, new NetworkBattleRetreated(battle.MapEventId));
+                }
+
+                Server.SimulateMessage(attacker.NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
+                Assert.True(tracker.RequiresExplicitEntry(mapEvent, party));
+                Assert.Equal(!reported, tracker.IsRetreated(mapEvent, party));
+            }, MapEventDisabledMethods);
+            AssertNoHost(Server, battle.MapEventId);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
+    }
+
+    [Theory]
     [InlineData("attacker")]
     [InlineData("defender")]
     [Trait("Requirement", "BR-054")]

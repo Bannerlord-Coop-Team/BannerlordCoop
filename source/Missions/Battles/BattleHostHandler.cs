@@ -1196,14 +1196,15 @@ internal class BattleHostHandler : IHandler
                 // SAME map event re-flattens every party (the AI/enemy parties the host had been fielding
                 // included). Otherwise their supplied pointers stay at the end and only the re-flattened
                 // rejoiner's party re-spawns.
-                if (!leavingWalls && objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
+                MapEvent abandonedEvent = null;
+                if (!leavingWalls && objectManager.TryGetObject(mapEventId, out abandonedEvent))
                 {
                     if (TryFinalizeAbandonedHideout(mapEventId, abandonedEvent)) return;
                     reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
                 }
 
                 // Battle over as far as this instance is concerned — drop its scope bookkeeping with it.
-                ClearBattleRecords(mapEventId);
+                ClearBattleRecords(mapEventId, abandonedEvent);
                 return;
             }
 
@@ -1542,10 +1543,15 @@ internal class BattleHostHandler : IHandler
 
     // [Server, game thread] The battle instance ended (empty, or a hideout abandoned without a host): drop its per-battle
     // bookkeeping and the host's result with it. Pending returns die too; the succession keeps the epoch watermark.
-    private void ClearBattleRecords(string mapEventId)
+    private void ClearBattleRecords(string mapEventId, MapEvent mapEvent)
     {
-        battleRuntimeStates.Remove(mapEventId);
+        bool hadInstance = battleRuntimeStates.Remove(mapEventId);
         preferredHostHold.Clear(mapEventId);
+
+        // An empty mission can still conclude from the host's report after the last player leaves.
+        if (hadInstance && mapEvent != null && !succession.TryGetReportedResult(mapEventId, out _))
+            retreatedPartyTracker.ResetHostFieldedParties(mapEvent);
+
         succession.ForgetResult(mapEventId);
     }
 
@@ -1569,7 +1575,7 @@ internal class BattleHostHandler : IHandler
         hostRegistry.Remove(mapEventId);
         if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
-        ClearBattleRecords(mapEventId);
+        ClearBattleRecords(mapEventId, mapEvent);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;
     }

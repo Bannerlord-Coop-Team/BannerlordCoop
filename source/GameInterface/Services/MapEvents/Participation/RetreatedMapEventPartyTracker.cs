@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -37,6 +38,20 @@ internal sealed class RetreatedMapEventPartyTracker : IRetreatedMapEventPartyTra
         {
             if (retreatedParties.TryGetValue(mapEvent, out var parties) && parties.ContainsKey(party))
                 parties[party] = PartyState.FieldedByHost;
+        }
+    }
+
+    public void ResetHostFieldedParties(MapEvent mapEvent)
+    {
+        if (mapEvent == null) return;
+
+        lock (gate)
+        {
+            if (!retreatedParties.TryGetValue(mapEvent, out var parties)) return;
+
+            foreach (var entry in parties.ToArray())
+                if (entry.Value == PartyState.FieldedByHost)
+                    parties[entry.Key] = PartyState.Withdrawn;
         }
     }
 
