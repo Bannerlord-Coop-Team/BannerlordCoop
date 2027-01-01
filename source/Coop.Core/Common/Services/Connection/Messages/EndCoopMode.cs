@@ -1,4 +1,5 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Common.Services.Connection.Messages;
 
@@ -7,6 +8,7 @@ namespace Coop.Core.Common.Services.Connection.Messages;
 /// </summary>
 public record EndCoopMode : ICommand
 {
+    internal TextObject? PasswordPrompt { get; set; }
 }
 
 /// <summary>

@@ -32,8 +32,7 @@ namespace GameInterface.Serialization
         [NonSerialized]
         protected T Object;
 
-        [NonSerialized]
-        protected ILogger Logger = LogManager.GetLogger<BinaryPackageBase<T>>();
+        protected static readonly ILogger Logger = LogManager.GetLogger<BinaryPackageBase<T>>();
 
         [field: NonSerialized]
         public IBinaryPackageFactory BinaryPackageFactory

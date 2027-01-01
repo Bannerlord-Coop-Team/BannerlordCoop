@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Client;
@@ -16,6 +16,7 @@ using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.UI.Interfaces;
 using Moq;
 using System.Collections.Concurrent;
+using TaleWorlds.Localization;
 
 namespace E2E.Tests.Services.UI;
 
@@ -50,7 +51,7 @@ public class CoopFinalizerTests
         Assert.Equal(1, fixture.LoadingScreen.HideCount);
         Assert.Single(fixture.Broker.GetMessagesFromType<EndCoopMode>());
         var popup = Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>());
-        Assert.Contains(Reason, popup.Text);
+        Assert.Contains(Reason, popup.Text.ToString());
         Assert.Null(failure);
         Assert.Equal(0, fixture.Queue.Count);
     }
@@ -148,13 +149,13 @@ public class CoopFinalizerTests
         using var fixture = new Fixture();
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
 
-        fixture.Finalizer.SetCloseText(CloseText);
+        fixture.Finalizer.SetCloseText(new TextObject(CloseText));
         Assert.Null(fixture.RejectOnWorker().Join());
         fixture.Pump();
         fixture.Pump();
         fixture.Finalizer.ShowCloseText();
 
-        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(fixture.Broker.GetMessagesFromType<EndCoopMode>());
         Assert.Equal(1, fixture.LoadingScreen.HideCount);
         Assert.Equal(0, fixture.Queue.Count);
@@ -168,12 +169,12 @@ public class CoopFinalizerTests
         Assert.Null(fixture.RejectOnWorker().Join());
 
         // A disconnect reaches the poller while the rejection's teardown still waits in the queue.
-        fixture.Finalizer.SetCloseText(CloseText);
+        fixture.Finalizer.SetCloseText(new TextObject(CloseText));
         fixture.Pump();
         fixture.Pump();
         fixture.Finalizer.ShowCloseText();
 
-        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(fixture.Broker.GetMessagesFromType<EndCoopMode>());
         Assert.Equal(0, fixture.Queue.Count);
     }
@@ -183,7 +184,7 @@ public class CoopFinalizerTests
     {
         using var fixture = new Fixture();
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
-        fixture.Finalizer.SetCloseText(CloseText);
+        fixture.Finalizer.SetCloseText(new TextObject(CloseText));
         Rejection rejection = fixture.RejectOnWorker();
         fixture.WaitUntilQueued();
 
@@ -195,7 +196,7 @@ public class CoopFinalizerTests
         Assert.True(rejectionReturnedDuringHide, "the rejection did not time out while the hide ran");
         Assert.Null(rejection.Join());
         Assert.Equal(1, fixture.LoadingScreen.HideCount);
-        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(fixture.Broker.GetMessagesFromType<EndCoopMode>());
         Assert.Equal(0, fixture.Queue.Count);
     }
@@ -205,7 +206,7 @@ public class CoopFinalizerTests
     {
         using var fixture = new Fixture();
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
-        fixture.Finalizer.SetCloseText(CloseText);
+        fixture.Finalizer.SetCloseText(new TextObject(CloseText));
         Assert.Null(fixture.RejectOnWorker().Join());
 
         // The dropped teardown never reached its popup, so the disconnect handler's ShowCloseText still shows it.
@@ -215,7 +216,7 @@ public class CoopFinalizerTests
         fixture.Finalizer.ShowCloseText();
         fixture.Finalizer.ShowCloseText();
 
-        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(CloseText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(fixture.Broker.GetMessagesFromType<EndCoopMode>());
         Assert.Equal(0, fixture.Queue.Count);
     }
@@ -252,7 +253,7 @@ public class CoopFinalizerTests
                 new ModuleValidator());
             logic.SetupGet(value => value.State).Returns(state);
             logic.Setup(value => value.Disconnect()).Callback(() => state.Disconnect());
-            LoadingScreen.ShowLoadingScreen("Joining", "Validating modules...");
+            LoadingScreen.ShowLoadingScreen(new TextObject("Joining"), new TextObject("Validating modules..."));
             Broker.Clear();
         }
 
@@ -334,9 +335,9 @@ public class CoopFinalizerTests
 
         public void ShowLoadingScreen() => Forced = true;
 
-        public void ShowLoadingScreen(string titleText, string descriptionText = "") => ShowLoadingScreen();
+        public void ShowLoadingScreen(TextObject titleText, TextObject? descriptionText = null) => ShowLoadingScreen();
 
-        public void SetLoadingMessage(string titleText, string descriptionText = "")
+        public void SetLoadingMessage(TextObject titleText, TextObject? descriptionText = null)
         {
         }
 

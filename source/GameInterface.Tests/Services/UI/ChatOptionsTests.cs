@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers.ChatTab;
 using GameInterface.Services.UI.CoopOptions.Providers.ChatTab.Sections;
@@ -19,7 +20,7 @@ public class ChatOptionsTests
 
         var tab = provider.CreateTab(new CoopOptionsData(), messageBroker, _ => { });
 
-        Assert.Equal(ChatOptionsTabProvider.TabName, tab.Name);
+        Assert.Equal(ChatOptionsTabProvider.TabName.ToString(), tab.Name);
         Assert.Equal(ChatOptionsTabProvider.TabId, tab.Id);
 
         var section = Assert.IsType<ChatSection>(Assert.Single(tab.Sections));

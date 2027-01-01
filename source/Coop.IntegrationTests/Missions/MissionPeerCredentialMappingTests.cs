@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Data;
 using Common.Network.Session;
@@ -401,6 +401,8 @@ public class MissionPeerCredentialMappingTests
     [InlineData("steam-mismatch")]
     [InlineData("departure")]
     [InlineData("disconnect")]
+    [InlineData("disconnect-then-credential-mismatch")]
+    [InlineData("disconnect-then-steam-mismatch")]
     [InlineData("local-rotation")]
     [InlineData("instance-change")]
     [InlineData("mission-end")]
@@ -432,6 +434,19 @@ public class MissionPeerCredentialMappingTests
                     case "disconnect":
                         remotePeer.Disconnect();
                         break;
+                    case "disconnect-then-credential-mismatch":
+                    case "disconnect-then-steam-mismatch":
+                        remotePeer.Send(new byte[] { 2 }, DeliveryMethod.ReliableOrdered);
+                        fixture.WaitForBufferedPayloads(2);
+                        remotePeer.Disconnect();
+                        Assert.True(SpinWait.SpinUntil(() => fixture.MissionContext.Invocations.Any(
+                            call => call.Method.Name == nameof(IMissionContext.RemovePeer)), TimeSpan.FromSeconds(5)));
+                        fixture.WaitForBufferedPayloads(2);
+                        if (reason == "disconnect-then-credential-mismatch")
+                            fixture.Announce("direct-host", steamId: 0, Guid.NewGuid());
+                        else
+                            fixture.Announce("direct-host", steamId: 9001, credential);
+                        break;
                     case "local-rotation":
                         fixture.IssueLocalCredential(Guid.NewGuid());
                         break;
@@ -443,6 +458,7 @@ public class MissionPeerCredentialMappingTests
                         break;
                 }
                 fixture.WaitForBufferedPayloads(0);
+                fixture.MissionContext.Verify(context => context.MapPeer(It.IsAny<string>(), It.IsAny<NetPeer>()), Times.Never);
                 fixture.Serializer.Verify(value => value.Deserialize(It.IsAny<byte[]>()), Times.Never);
                 Assert.Empty(fixture.ReceivedPayloads);
             });

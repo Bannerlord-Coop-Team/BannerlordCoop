@@ -1,9 +1,11 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Players;
+using Helpers;
 using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
@@ -16,6 +18,27 @@ namespace GameInterface.Services.MobileParties.Extensions;
 public static class MobilePartyExtensions
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MobileParty>();
+
+    internal const float LandAgentRadius = 0.3f;
+
+    /// <summary>Computes a fresh route and its query parameters without changing the party's cached path.</summary>
+    internal static (bool Found, NavigationPath Path, float Radius, int[] Excluded, int SeaToLand, int LandToSea)
+        QueryPath(this MobileParty party, CampaignVec2 start, CampaignVec2 target, MobileParty.NavigationType navigation)
+    {
+        // Mirror MobileParty.ComputePath without overwriting the party's route. Recheck the radius, multiplier
+        // and cost order on game updates. Vanilla passes sea to land first despite the scene parameter names.
+        const float ExtraCostMultiplier = 2f;
+        var model = Campaign.Current.Models.PartyNavigationModel;
+        var scene = Campaign.Current.MapSceneWrapper;
+        float radius = party.IsCurrentlyAtSea ? model.GetEmbarkDisembarkThresholdDistance() : LandAgentRadius;
+        int[] excluded = model.GetInvalidTerrainTypesForNavigationType(navigation);
+        int seaToLand = party.GetRegionSwitchCostFromSeaToLand();
+        int landToSea = party.GetRegionSwitchCostFromLandToSea();
+        var path = new NavigationPath();
+        bool found = scene.GetPathBetweenAIFaces(start.Face, target.Face, start.ToVec2(), target.ToVec2(),
+            radius, path, excluded, ExtraCostMultiplier, seaToLand, landToSea);
+        return (found, path, radius, excluded, seaToLand, landToSea);
+    }
 
     /// <summary>
     /// Check to see if the Party is controlled by this client or server.
@@ -58,9 +81,38 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+    /// <summary>Whether a player's party at sea stays on water for this target.</summary>
+    internal static bool StaysOnWater(this MobileParty party, CampaignVec2 target) =>
+        party.IsCurrentlyAtSea &&
+        (party.IsMainParty || party.IsPlayerParty()) &&
+        NavigationHelper.IsPositionValidForNavigationType(target, MobileParty.NavigationType.Naval);
+
+#if DEBUG
+    /// <summary>Whether an active player or AI party of <paramref name="kingdom"/> has a hero leader and no army, attachments, map event, settlement or besieger camp.</summary>
+    internal static bool IsIdleAlliedLord(this MobileParty party, Kingdom kingdom) =>
+        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
+        party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
+        party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
+#endif
+
+    /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
+    internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
+    {
+        return party.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == besieger;
+    }
+
     public static void SetCurrentSettlementDirectly(this MobileParty party, Settlement settlement)
     {
         party._currentSettlement = settlement;
+    }
+
+    /// <summary>Hold locally and on the server because the leave reply skips the usual hold in Finish.</summary>
+    internal static void HoldAndPublish(this MobileParty party, IMessageBroker messageBroker)
+    {
+        party.SetMoveModeHold();
+        // Quest replay also runs under AllowedThread, which skips the movement patch's navigation reset.
+        party.SetNavigationModeHold();
+        messageBroker.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
     }
 
     /// <summary>

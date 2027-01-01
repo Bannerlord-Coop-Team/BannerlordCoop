@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Policies;
@@ -37,12 +37,13 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
     private readonly IQuestJournalOwnerResolver journal;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IOutcomeDispatcher outcomes;
+    private readonly IIssueJournalCloser journalCloser;
     private readonly HashSet<IssueBase> pendingDecisions = new HashSet<IssueBase>();
 
     public LordSolutionCoordinator(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnershipRegistry ownership, IPlayerManager players,
         IIssueAcceptPreconditions preconditions, IControllerIdProvider controller, IQuestJournalOwnerResolver journal,
-        IIssueConversationGuard conversationGuard, IOutcomeDispatcher outcomes)
+        IIssueConversationGuard conversationGuard, IOutcomeDispatcher outcomes, IIssueJournalCloser journalCloser)
     {
         this.broker = broker;
         this.network = network;
@@ -55,6 +56,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
         this.journal = journal;
         this.conversationGuard = conversationGuard;
         this.outcomes = outcomes;
+        this.journalCloser = journalCloser;
         broker.Subscribe<RequestLordSolution>(HandleRequest);
         broker.Subscribe<NetworkLordSolutionStarted>(HandleStarted);
         broker.Subscribe<NetworkLordSolutionRejected>(HandleRejected);
@@ -141,14 +143,15 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                     return;
                 }
 
+                var outcome = data.Operation == LordSolutionOperation.AcceptCounterOffer
+                    ? IssueOutcome.LordAcceptedCounterOffer : IssueOutcome.LordRefusedCounterOffer;
+                var threwAfterRemoval = false;
                 try
                 {
-                    IssueOutcome outcome;
                     switch (data.Operation)
                     {
                         case LordSolutionOperation.AcceptCounterOffer:
                             issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
-                            outcome = IssueOutcome.LordAcceptedCounterOffer;
                             break;
                         case LordSolutionOperation.RefuseCounterOffer:
                             // Refusal charges influence and pays gold after the delayed merchant conversation.
@@ -159,19 +162,27 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                                 return;
                             }
                             issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer();
-                            outcome = IssueOutcome.LordRefusedCounterOffer;
                             break;
                         default:
                             Reject(peer, data);
                             return;
                     }
-                    outcomes.AnnounceIfEnded(issue, outcome);
                 }
                 catch (Exception e)
                 {
                     Logger.Error(e, "Applying the lord solution of {issue} failed", data.IssueId);
-                    Reject(peer, data);
+                    // IssueBase.IssueFinalized removes the issue before its later cleanup, so a throw after that still ended it.
+                    if (resolver.IsInManager(issue))
+                    {
+                        Reject(peer, data);
+                        return;
+                    }
+                    threwAfterRemoval = true;
                 }
+                outcomes.AnnounceIfEnded(issue, outcome);
+                // Vanilla's refusal ends the server's journal in OnIssueUpdated after IssueFinalized, so that throw skipped it.
+                if (threwAfterRemoval && data.Operation == LordSolutionOperation.RefuseCounterOffer)
+                    journalCloser.CloseJournal(issue, IssueBase.IssueUpdateDetails.IssueFinishedWithSuccess);
             }
         }, context: nameof(LordSolutionCoordinator));
     }

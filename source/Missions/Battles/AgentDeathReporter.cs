@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
@@ -89,7 +89,7 @@ public class AgentDeathReporter : IAgentDeathReporter
         {
             if (!registry.TryGetAgentInfo(payload.What.Agent, out var info))
             {
-                Logger.Information("[DeathDiag] An agent died but is not in our registry — not ours to broadcast (a puppet or an uncaptured agent)");
+                Logger.Debug("[DeathDiag] An agent died but is not in our registry — not ours to broadcast (a puppet or an uncaptured agent)");
                 return;
             }
             if (info.CurrentAuthority != session.OwnControllerId)
@@ -109,7 +109,7 @@ public class AgentDeathReporter : IAgentDeathReporter
             var attribution = casualties.GetOrDefault(info.AgentId);
 
             var wounded = payload.What.Wounded;
-            Logger.Information("[DeathDiag] Broadcasting death of agent {AgentId} (wounded={Wounded}) to the battle mesh", info.AgentId, wounded);
+            Logger.Debug("[DeathDiag] Broadcasting death of agent {AgentId} (wounded={Wounded}) to the battle mesh", info.AgentId, wounded);
             network.SendAll(new NetworkBattleAgentDied(
                 info.AgentId,
                 wounded,
@@ -122,9 +122,9 @@ public class AgentDeathReporter : IAgentDeathReporter
             // map-event party roster. The server-side mission accounting is suppressed during a coop battle
             // (MapEventPartyPatches), so this is the single source. On a client, SendAll targets the server.
             if (attribution.MapEventPartyId != null)
-                relayNetwork.SendAll(new NetworkRequestBattleCasualty(attribution.MapEventPartyId, attribution.TroopCharacterId, wounded));
+                relayNetwork.SendAll(new NetworkRequestBattleCasualty(attribution.MapEventPartyId, attribution.TroopCharacterId, wounded, attribution.TroopSeed));
 
-            casualties.Forget(info.AgentId);
+            casualties.RecordRemoval(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });
     }

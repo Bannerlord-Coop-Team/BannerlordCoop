@@ -1,4 +1,4 @@
-using Common.Messaging;
+using Coop.Api.Messaging;
 using ProtoBuf;
 using TaleWorlds.CampaignSystem.Settlements;
 

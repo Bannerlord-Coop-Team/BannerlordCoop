@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.CampaignService.Statistics.Data;
 using ProtoBuf;
 

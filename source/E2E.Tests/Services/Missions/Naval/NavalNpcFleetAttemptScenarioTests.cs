@@ -53,8 +53,9 @@ public class NavalNpcFleetAttemptScenarioTests : NavalBattleTestEnvironment
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkNpcFleetAttemptRecorded>().Count());
     }
 
-    // BR-017: a battle whose last player left stays open, and re-engaging it opens a new mission whose host attempts the fleets
-    // again; the old attempt is gone on every machine once the instance empties, and the new one is recorded and sent anew.
+    // BR-017: with no refused finalize kept, a battle whose last player left stays open, and re-engaging it opens a new
+    // mission whose host attempts the fleets again; the old attempt is gone on every machine once the instance empties, and
+    // the new one is recorded and sent anew.
     [Fact]
     public void ReEngagedBattle_ForgetsTheOldAttemptEverywhere_AndRecordsItsNewMissionsAttempt()
     {

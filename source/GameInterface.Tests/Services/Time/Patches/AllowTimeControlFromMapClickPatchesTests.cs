@@ -8,8 +8,8 @@ using Xunit;
 namespace GameInterface.Tests.Services.Time.Patches;
 
 /// <summary>
-/// The HandleMouse transpiler must reroute the double click timeout's TimeControlMode write, which drops a single
-/// click's fast forward back to play, through the map click option check.
+/// The HandleMouse transpiler must reroute the double click timeout's TimeControlMode write, which drops a fast forward
+/// that was already running back to play, through the map click option check.
 /// </summary>
 public class AllowTimeControlFromMapClickPatchesTests
 {

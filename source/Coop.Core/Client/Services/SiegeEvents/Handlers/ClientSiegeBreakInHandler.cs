@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
@@ -17,6 +17,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.SiegeEvents.Handlers;
 
@@ -127,6 +128,7 @@ internal class ClientSiegeBreakInHandler : IHandler
             {
                 Logger.Warning("Server rejected break in request {RequestId}", result.RequestId);
                 if (attempt.UntoldLosses > 0) TellLosses(attempt, attempt.UntoldLosses);
+                else if (isPending) messageBroker.Publish(this, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
                 return;
             }
             // One paid receipt covers the siege, so older attempts for it have nothing left to tell.
@@ -153,8 +155,10 @@ internal class ClientSiegeBreakInHandler : IHandler
             pending.UntoldLosses = Math.Max(pending.UntoldLosses, lost);
             return;
         }
-        messageBroker.Publish(this, new SendInformationMessage(
-            $"The siege changed before your break in went through. {lost} troops were already lost getting there."));
+        var lossesNotice = new TextObject("{=str_coop_siege_break_in_changed_losses}" +
+                "The siege changed before your break in went through. {LOST} troops were already lost getting there.")
+            .SetTextVariable("LOST", lost);
+        messageBroker.Publish(this, new ShowLocalizedInformation(lossesNotice));
     }
 
     public void Dispose()

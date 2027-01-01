@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using Common.Network;
 using Coop.Core.Server;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Telemetry;
@@ -26,6 +27,7 @@ internal class ServerTestComponent : TestComponentBase
 
         RegisterMock<ICoopServer>(builder);
         RegisterMock<IJoinValidationDenialLog>(builder);
+        RegisterMock<IPeerTerminator>(builder);
 
         Container = BuildContainer(builder);
     }

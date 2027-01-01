@@ -46,7 +46,6 @@ public class HeadmanHerdAlternativeProgressTests
             var order = PatchProcessor.GetSortedPatchMethods(now, patches);
             var bootstrap = Assert.Single(patches, patch => patch.owner == "Coop.Testing");
             var harmony = new Harmony(bootstrap.owner);
-            var variables = new Dictionary<string, TextObject>(MBTextManager.TextContext._variables);
             try
             {
                 harmony.Unpatch(now, bootstrap.PatchMethod);
@@ -60,8 +59,6 @@ public class HeadmanHerdAlternativeProgressTests
             }
             finally
             {
-                MBTextManager.TextContext._variables.Clear();
-                foreach (var variable in variables) MBTextManager.TextContext._variables.Add(variable.Key, variable.Value);
                 harmony.Patch(now, prefix: new HarmonyMethod(bootstrap.PatchMethod)
                 {
                     priority = bootstrap.priority,

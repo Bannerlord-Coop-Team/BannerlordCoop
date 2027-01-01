@@ -1,5 +1,6 @@
 ﻿using GameInterface.AutoSync.Templates;
 using GameInterface.Registry.Auto;
+using ProtoBuf.Meta;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -91,13 +92,17 @@ public class AutoSyncDictionaryBuilderBase : AutoSyncBuilderBase
         };
     }
 
+    /// <summary>
+    /// True when a dictionary key or value of <paramref name="type"/> can sync: by value needs protobuf to serialize it, by
+    /// reference needs a registry, so the receiver can resolve it by id.
+    /// </summary>
+    internal static bool CanSyncEntry(Type type, bool isManaged) =>
+        isManaged ? !type.IsValueType : RuntimeTypeModel.Default.CanSerialize(type);
+
     private void ValidateSyncable(MemberInfo memberInfo, Type type, string role)
     {
-        // By value needs protobuf to serialize it; by reference needs the object manager to resolve
-        // it by id on the receiver. A type that can do neither would generate dead (or for structs,
-        // uncompilable) sync code, so fail at build time with an actionable message.
-        if (SyncByValue(type)) return;
-        if (IsManaged(type) && type.IsValueType == false) return;
+        // A type that can do neither would generate dead (or for structs, uncompilable) sync code.
+        if (CanSyncEntry(type, IsManaged(type))) return;
 
         throw new NotSupportedException(
             $"{memberInfo.DeclaringType?.Name}.{memberInfo.Name}: dictionary {role} type {type.Name} is neither " +

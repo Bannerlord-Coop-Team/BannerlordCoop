@@ -11,6 +11,7 @@ using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Election;
+using TaleWorlds.Localization;
 namespace GameInterface.Services.Kingdoms;
 public interface IKingdomInterface : IGameAbstraction
 {
@@ -27,16 +28,19 @@ internal class KingdomInterface : IKingdomInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<KingdomInterface>();
     private readonly IKingdomDecisionVoteManager decisionVoteManager;
-    private readonly IOfflineWarProtection offlineWarProtection;
+    private readonly IOfflineFactionProtection offlineFactionProtection;
     private readonly IKingdomDecisionDataConverter decisionDataConverter;
+    private readonly IRedirectedOfferProposerScope redirectedOfferProposerScope;
     public KingdomInterface(
         IKingdomDecisionVoteManager decisionVoteManager,
-        IOfflineWarProtection offlineWarProtection,
-        IKingdomDecisionDataConverter decisionDataConverter)
+        IOfflineFactionProtection offlineFactionProtection,
+        IKingdomDecisionDataConverter decisionDataConverter,
+        IRedirectedOfferProposerScope redirectedOfferProposerScope)
     {
         this.decisionVoteManager = decisionVoteManager;
-        this.offlineWarProtection = offlineWarProtection;
+        this.offlineFactionProtection = offlineFactionProtection;
         this.decisionDataConverter = decisionDataConverter;
+        this.redirectedOfferProposerScope = redirectedOfferProposerScope;
     }
     public bool AddDecisionPrefix(Kingdom kingdom, KingdomDecision kingdomDecision, bool ignoreInfluenceCost)
     {
@@ -48,8 +52,8 @@ internal class KingdomInterface : IKingdomInterface
             {
                 Logger.Warning("Dropped a {DecisionType} proposal: Coop cannot send this kingdom decision type",
                     kingdomDecision.GetType().Name);
-                MessageBroker.Instance.Publish(this, new SendInformationMessage(
-                    "This kingdom decision can't be proposed in Coop because its type isn't synced."));
+                var notSynced = new TextObject("{=str_coop_kingdom_decision_type_not_synced}This kingdom decision can't be proposed in Coop because its type isn't synced.");
+                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(notSynced));
                 return false;
             }
             float clientRandomNumber = AddDecision(kingdom, kingdomDecision, ignoreInfluenceCost, applyInfluenceCost: false);
@@ -57,11 +61,12 @@ internal class KingdomInterface : IKingdomInterface
                 new DecisionAdded(kingdom, kingdomDecision, ignoreInfluenceCost, clientRandomNumber));
             return false;
         }
-        if (offlineWarProtection.ShouldRefuse(kingdomDecision, out IFaction target))
+        Clan proposerClan = redirectedOfferProposerScope.GetProposer(kingdomDecision);
+        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, proposerClan) is IFaction protectedFaction)
         {
             Logger.Information(
-                "Refused {DecisionType} from AI clan {ProposerClanId} against {TargetId}: no player of the target is online",
-                kingdomDecision.GetType().Name, kingdomDecision.ProposerClan.StringId, target.StringId);
+                "Refused {DecisionType} from clan {ProposerClanId} in {KingdomId}: no player of the protected faction {ProtectedFactionId} is online",
+                kingdomDecision.GetType().Name, proposerClan.StringId, kingdom.StringId, protectedFaction.StringId);
             return false;
         }
         float randomNumber = AddDecision(kingdom, kingdomDecision, ignoreInfluenceCost, applyInfluenceCost: true);

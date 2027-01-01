@@ -6,7 +6,6 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
@@ -369,17 +368,15 @@ public class SiegeLeaveMenuTests : IDisposable
         var disabledMethods = LeaveRoundTripDisabledMethods
             .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.BeginWait)))
             .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.SetMoveModeHold)))
-            .Append(AccessTools.Method(
-                typeof(ArmyPatches),
-                nameof(ArmyPatches.RemoveMobilePartyInArmy)))
             .ToList();
+
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(partyId).Army = Server.GetRegisteredObject<Army>(armyId));
 
         using var encounterFinish = new MethodCallRecorder(
             AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
         leavingClient.Call(() =>
         {
-            Assert.True(leavingClient.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            party._army = ObjectHelper.SkipConstructor<Army>();
             Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             PlayerEncounter.Current._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
 

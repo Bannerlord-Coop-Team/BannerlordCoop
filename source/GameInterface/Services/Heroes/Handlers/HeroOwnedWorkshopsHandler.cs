@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Heroes.Messages;
@@ -53,11 +53,11 @@ internal class HeroOwnedWorkshopsHandler : IHandler
 
     private void Handle_AddOwnedWorkshop(MessagePayload<AddOwnedWorkshop> obj)
     {
-        if (!objectManager.TryGetObjectWithLogging<Hero>(obj.What.HeroId, out var hero)) return;
-        if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
-
         GameThread.RunSafe(() =>
         {
+            if (!objectManager.TryGetObjectWithLogging<Hero>(obj.What.HeroId, out var hero)) return;
+            if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
+
             using (new AllowedThread())
             {
                 if (!hero.OwnedWorkshops.Contains(workshop))
@@ -79,11 +79,11 @@ internal class HeroOwnedWorkshopsHandler : IHandler
 
     private void Handle_RemoveOwnedWorkshop(MessagePayload<RemoveOwnedWorkshop> obj)
     {
-        if (!objectManager.TryGetObjectWithLogging<Hero>(obj.What.HeroId, out var hero)) return;
-        if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
-
         GameThread.RunSafe(() =>
         {
+            if (!objectManager.TryGetObjectWithLogging<Hero>(obj.What.HeroId, out var hero)) return;
+            if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
+
             using (new AllowedThread())
             {
                 hero.RemoveOwnedWorkshop(workshop);

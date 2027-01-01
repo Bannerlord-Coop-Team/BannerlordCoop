@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
@@ -73,7 +73,8 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
                     victimId,
                     attackerId,
                     new Blow(attacker.Index) { InflictedDamage = 30, DamageType = DamageTypes.Cut },
-                    default);
+                    default,
+                    isKnockout: false);
                 InvokeApplyTournamentDamage(controller, message);
 
                 Assert.True(AgentMirror.TryGet(victim, out var mirror));
@@ -353,7 +354,8 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
                 victimId,
                 attackerId,
                 blow,
-                default);
+                default,
+                isKnockout: false);
 
             InvokeApplyTournamentDamage(controller, message);
 
@@ -1036,7 +1038,8 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
                     victimId,
                     attackerId,
                     CreateStrike(attacker, 9),
-                    CreateStrikeCollision(9)));
+                    CreateStrikeCollision(9),
+                    isKnockout: false));
 
             Assert.True(AgentMirror.TryGet(victim, out var mirror));
             Assert.Equal(91f, mirror.Health);

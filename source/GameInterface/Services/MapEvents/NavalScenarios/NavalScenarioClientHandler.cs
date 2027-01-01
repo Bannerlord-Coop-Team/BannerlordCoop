@@ -1,7 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Interfaces;

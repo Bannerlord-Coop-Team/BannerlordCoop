@@ -1,5 +1,7 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Common;
+using Common.Network;
+using Coop.Api.Messaging;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server;
@@ -7,6 +9,8 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
 using Coop.Tests.Mocks;
+using GameInterface.Services.AdvancedStart.Data;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Data;
@@ -31,6 +35,7 @@ namespace Coop.Tests.Server.Connections.States
     {
         private const string TestCharacterObjectId = "CharacterObject_test";
 
+        private readonly Mock<IPeerTerminator> terminator;
         private readonly IConnectionLogic connectionLogic;
         private readonly NetPeer playerPeer;
         private readonly NetPeer differentPeer;
@@ -46,6 +51,7 @@ namespace Coop.Tests.Server.Connections.States
 
             playerPeer = network.CreatePeer();
             differentPeer = network.CreatePeer();
+            terminator = container.Resolve<Mock<IPeerTerminator>>();
             connectionLogic = container.Resolve<ConnectionLogic>(new TypedParameter(typeof(NetPeer), playerPeer));
         }
 
@@ -274,10 +280,9 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkTransferNewHero_ControllerAlreadyRegistered_DisconnectsWithoutAnnouncing()
+        public void NetworkTransferNewHero_RefusedForAnotherReason_DisconnectsWithoutDuplicateAccountReason()
         {
-            // Arrange — two joins for one controller reached character creation before either
-            // finished, so the registry refuses the second registration.
+            // Arrange — the registry refuses a player with no controller id, which isn't a duplicate.
             SetupUnpackedHero();
             var playerRegistryMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
             var rollbackMock = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
@@ -288,17 +293,60 @@ namespace Coop.Tests.Server.Connections.States
 
             // Act
             var payload = new MessagePayload<NetworkTransferNewHero>(
-                playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>()));
+                playerPeer, new NetworkTransferNewHero(string.Empty, Array.Empty<byte>()));
             currentState.Handle_NetworkTransferNewHero(payload);
 
             // Assert — everything after AddPlayer assumes this peer owns the player it just
             // created. Roll back the unpacked graph and eject only this peer without announcing it.
+            terminator.VerifyNoOtherCalls();
             Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
             Assert.NotEqual(ConnectionState.ShutdownRequested, differentPeer.ConnectionState);
+            playerRegistryMock.Verify(p => p.AddPlayer(It.IsAny<Player>()), Times.Once);
             rollbackMock.Verify(rollback => rollback.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
             playerRegistryMock.Verify(p => p.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
             Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
             Assert.IsType<CreateCharacterState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public void RequestAdvancedStartPolicy_CreatePolicyThrows_RepliesWithNullPolicy()
+        {
+            // Arrange
+            serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
+                .Setup(a => a.CreatePolicy())
+                .Throws(new InvalidOperationException("policy failed"));
+            var currentState = connectionLogic.SetState<CreateCharacterState>();
+
+            // Act
+            currentState.Handle_NetworkRequestAdvancedStartPolicy(new MessagePayload<NetworkRequestAdvancedStartPolicy>(
+                playerPeer, new NetworkRequestAdvancedStartPolicy()));
+            GameThread.Run(() => { }, blocking: true);
+
+            // Assert: the joiner waits on this reply, so it still comes, with the window turned off.
+            var reply = Assert.Single(serverComponent.TestNetwork.ImmediateSends, send => send.Payload is NetworkAdvancedStartPolicy);
+            Assert.Equal(playerPeer, reply.Peer);
+            Assert.Null(((NetworkAdvancedStartPolicy)reply.Payload).Policy);
+        }
+
+        [Theory]
+        [InlineData(true, 0)]
+        [InlineData(false, 1)]
+        public void NetworkTransferNewHero_TellsJoinerOnlyWhenStartNotApplied(bool applied, int expectedNotices)
+        {
+            // Arrange
+            var hero = SetupUnpackedHero();
+            var selections = new[] { new AdvancedStartSelection("StartType", "outlaw") };
+            serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
+                .Setup(a => a.ApplySelections(hero, selections)).Returns(applied);
+            var currentState = connectionLogic.SetState<CreateCharacterState>();
+
+            // Act
+            currentState.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
+                playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>(), selections)));
+
+            // Assert
+            var notices = serverComponent.TestNetwork.GetPeerMessagesFromType<NetworkAdvancedStartNotApplied>(playerPeer);
+            Assert.Equal(expectedNotices, notices.Count());
         }
 
         [Fact]
@@ -378,6 +426,9 @@ namespace Coop.Tests.Server.Connections.States
             Player boundPlayer = null;
             playerRegistryMock
                 .Setup(p => p.AddPlayer(It.IsAny<Player>()))
+                .Returns(true);
+            serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
+                .Setup(a => a.ApplySelections(It.IsAny<Hero>(), It.IsAny<AdvancedStartSelection[]>()))
                 .Returns(true);
             playerRegistryMock
                 .Setup(p => p.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()))

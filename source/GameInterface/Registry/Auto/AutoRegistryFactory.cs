@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using GameInterface.AutoSync;
@@ -35,6 +36,12 @@ public interface IAutoRegistryFactory : IDisposable
 internal class AutoRegistryFactory : IAutoRegistryFactory
 {
     const string HarmonyID = "CoopAutoRegistryFactory";
+
+    /// <summary>
+    /// Prefix of the StringId the server gives an object created at runtime (<see cref="AutoRegistryHandler{T}"/>)
+    /// </summary>
+    internal const string CreatedIdPrefix = "Created_";
+
     private readonly Harmony harmony = new Harmony(HarmonyID);
 
     IRegistryCollection Collection { get; }
@@ -85,9 +92,9 @@ internal class AutoRegistryFactory : IAutoRegistryFactory
 
     public void AddRegistry<T>(AutoRegistryBase<T> autoRegistry) where T : class
     {
-        managedTypes.Add(typeof(T));
-
         ValidateConstructorTypes(autoRegistry.Constructors, typeof(T));
+
+        managedTypes.Add(typeof(T));
 
         TypeMapper.AddTypes(new Type[] { 
             typeof(NetworkCreateInstance<T>),

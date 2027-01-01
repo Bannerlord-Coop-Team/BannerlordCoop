@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Tests.Utils;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -14,121 +15,121 @@ namespace GameInterface.Tests.Services.SiegeEvents;
 /// </summary>
 public class SiegeJoinMenuDeferralTrackerTests
 {
-    private readonly SiegeJoinMenuDeferralTracker tracker = new SiegeJoinMenuDeferralTracker();
+    private readonly BattleJoinRequestTracker joinRequests = new BattleJoinRequestTracker();
+    private readonly SiegeJoinMenuDeferralTracker tracker;
     private readonly MapEvent siege = CreateMapEvent(MapEvent.BattleTypes.Siege);
     private readonly PartyBase mainParty = ObjectHelper.SkipConstructor<PartyBase>();
+
+    public SiegeJoinMenuDeferralTrackerTests()
+    {
+        tracker = new SiegeJoinMenuDeferralTracker(joinRequests);
+    }
 
     [Fact]
     public void TryDefer_MainPartyJoinNotApplied_Defers()
     {
-        tracker.Arm(siege, mainParty);
+        var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
 
-        Assert.True(tracker.TryDefer(CreateEncounter(siege), mainParty));
+        Assert.True(tracker.TryDefer(encounter, mainParty));
     }
 
     [Fact]
     public void TryDefer_NonSiegeBattle_DoesNotDefer()
     {
         var fieldBattle = CreateMapEvent(MapEvent.BattleTypes.FieldBattle);
-        tracker.Arm(fieldBattle, mainParty);
+        var encounter = CreateEncounter(fieldBattle);
+        Assert.True(joinRequests.TryStart(mainParty, fieldBattle, "req-1", encounter));
 
-        Assert.False(tracker.TryDefer(CreateEncounter(fieldBattle), mainParty));
+        Assert.False(tracker.TryDefer(encounter, mainParty));
     }
 
     [Fact]
     public void TryDefer_JoinByOtherParty_DoesNotDefer()
     {
-        tracker.Arm(siege, ObjectHelper.SkipConstructor<PartyBase>());
+        var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(ObjectHelper.SkipConstructor<PartyBase>(), siege, "req-1", encounter));
 
-        Assert.False(tracker.TryDefer(CreateEncounter(siege), mainParty));
+        Assert.False(tracker.TryDefer(encounter, mainParty));
     }
 
     [Fact]
     public void TryDefer_MainPartyAlreadyJoined_DropsDeferral()
     {
-        tracker.Arm(siege, mainParty);
         var encounter = CreateEncounter(siege);
-        AttachToMapEvent(mainParty, siege);
-
-        Assert.False(tracker.TryDefer(encounter, mainParty));
-
-        // A leftover deferral would defer again once the main party is off the map event.
-        mainParty._mapEventSide = null;
-        Assert.False(tracker.TryDefer(encounter, mainParty));
-    }
-
-    [Fact]
-    public void Consume_SameEncounterAfterJoin_Opens()
-    {
-        tracker.Arm(siege, mainParty);
-        var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryDefer(encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
-    public void Consume_MainPartyNotJoinedYet_KeepsDeferral()
+    public void TryConsume_SameEncounterAfterJoin_OpensEvenAfterReplyCompletedRequest()
     {
-        tracker.Arm(siege, mainParty);
         var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
+        Assert.True(tracker.TryDefer(encounter, mainParty));
+        Assert.True(joinRequests.TryComplete("req-1", out _));
+        AttachToMapEvent(mainParty, siege);
+
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
+    }
+
+    [Fact]
+    public void TryConsume_MainPartyNotJoinedYet_KeepsDeferral()
+    {
+        var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
 
         AttachToMapEvent(mainParty, siege);
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
-    public void Consume_EncounterChanged_DropsDeferral()
+    public void TryDefer_ReplacementEncounterForSameSiege_CannotTakeOverDeferral()
     {
-        tracker.Arm(siege, mainParty);
-        Assert.True(tracker.TryDefer(CreateEncounter(siege), mainParty));
+        var original = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", original));
+        Assert.True(tracker.TryDefer(original, mainParty));
         var changedEncounter = CreateEncounter(siege);
+
+        Assert.False(tracker.TryDefer(changedEncounter, mainParty));
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.DroppedForChangedEncounter, tracker.Consume(siege, changedEncounter, mainParty));
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, changedEncounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, changedEncounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, original, mainParty));
     }
 
     [Fact]
-    public void Consume_ArmedButNeverDeferred_ClearsSoLaterActivationIsNotDeferred()
+    public void TryConsume_OtherMapEvent_KeepsDeferral()
     {
-        tracker.Arm(siege, mainParty);
         var encounter = CreateEncounter(siege);
-
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
-        Assert.False(tracker.TryDefer(encounter, mainParty));
-    }
-
-    [Fact]
-    public void Consume_OtherMapEvent_KeepsDeferral()
-    {
-        tracker.Arm(siege, mainParty);
-        var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None,
-            tracker.Consume(CreateMapEvent(MapEvent.BattleTypes.Siege), encounter, mainParty));
+        Assert.False(tracker.TryConsume(CreateMapEvent(MapEvent.BattleTypes.Siege), encounter, mainParty));
 
         AttachToMapEvent(mainParty, siege);
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
     public void Clear_DropsDeferral()
     {
-        tracker.Arm(siege, mainParty);
         var encounter = CreateEncounter(siege);
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
         tracker.Clear();
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     /// <summary>Creates a bare map event of the given battle type.</summary>

@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
@@ -182,9 +183,16 @@ public interface ISiegeEventInterface : IGameAbstraction
 
     /// <summary>
     /// Establishes the besieging player's encounter for a starting wall assault by adopting the replicated
-    /// assault map event, so it can then enter the mission.
+    /// assault map event. For the camp leader, an empty-defense assault, whether requested with Lead an assault
+    /// or Send troops, resumes vanilla's assault_town path and resolves without a mission. Other assaults
+    /// continue into the normal mission flow.
     /// </summary>
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
+
+    /// <summary>
+    /// Binds a replicated sally-out or attack on the camp to each participating player's encounter.
+    /// </summary>
+    void PromptSiegeFieldBattle(MapEvent mapEvent);
 
     /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
@@ -511,6 +519,9 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
         ClearReloadedPlayerRestoreRetry();
 
+        // A captive's party can still be in the town that holds it, and its captivity menu must stay open
+        if (Hero.MainHero?.PartyBelongedToAsPrisoner != null) return;
+
         // Vanilla's generic-state menu ranks the besieger camp above settlement presence
         // (DefaultEncounterGameMenuModel.GetGenericStateMenu); the siege entry/join flows also
         // leave the settlement first, so the two states are mutually exclusive in practice.
@@ -669,8 +680,10 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
             if (role == SiegeTerminationRole.Defender)
             {
+                bool isDefenderSiegeMenu = IsSiegePreparationMenu(currentMenu) ||
+                                           currentMenu == "request_meeting_with_besiegers";
                 if (MobileParty.MainParty.CurrentSettlement != settlement ||
-                    (!interruptedActiveAssault && !IsSiegePreparationMenu(currentMenu)))
+                    (!interruptedActiveAssault && !isDefenderSiegeMenu))
                     return;
 
                 SwitchOrActivateMenu(besiegerDefeated ? "siege_attacker_defeated" : "siege_attacker_left");
@@ -854,26 +867,47 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     {
         // The besieging player adopts the already-replicated assault map event as its player encounter. Mirrors
         // the attacker branch of vanilla StartSettlementEncounter, which never runs here because the server
-        // created and replicated the event. Only the parameterless PlayerEncounter.Init() adopts
-        // MainParty.MapEvent (via InitAux); the 3-arg overload the defender uses re-creates the siege event for
-        // an attacker (attacker == MainParty), which would desync it.
+        // created and replicated the event.
         if (MobileParty.MainParty?.BesiegedSettlement != settlement) return;
 
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
-        if (MobileParty.MainParty.MapEvent == null) return;
-        if (PlayerEncounter.Battle == mapEvent) return;
+        if (!AdoptMainPartyBattleAsEncounter(mapEvent)) return;
 
+        // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
+        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party &&
+            mapEvent.IsRunningSiegeAssault() &&
+            mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
+        SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
+    }
+
+    public void PromptSiegeFieldBattle(MapEvent mapEvent)
+    {
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return;
+        bool attacksCamp = mapEvent.Component is SiegeOutsideEventComponent;
+        if (!mapEvent.IsSallyOut && !attacksCamp) return;
+
+        if (AdoptMainPartyBattleAsEncounter(mapEvent))
+            SwitchOrActivateMenu("encounter");
+    }
+
+    // Binds the main party's replicated battle as its PlayerEncounter. Returns true only for a new bind, so callers
+    // open a menu once and an already-bound encounter keeps its menu.
+    private bool AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
+    {
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return false;
+        if (PlayerEncounter.Battle == mapEvent) return false;
+
+        // A replicated battle gives the main party a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
         using (new AllowedThread())
         {
-            if (PlayerEncounter.Current != null)
-            {
-                PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-            }
-
-            PlayerEncounter.Start();
+            PlayerEncounterExtensions.ReplaceEncounterFor(mapEvent);
+            // Parameterless Init binds MainParty.MapEvent, which is mapEvent per the guard above. The 3-arg Init
+            // skips that bind when the main party is the attacker or defender passed to it.
             PlayerEncounter.Init();
         }
+
+        return true;
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)

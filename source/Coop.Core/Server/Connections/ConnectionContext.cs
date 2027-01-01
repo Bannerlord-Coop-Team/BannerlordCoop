@@ -1,16 +1,17 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
-using GameInterface.CoopSessionData;
-using GameInterface.Services.CampaignService.Interfaces;
+using Coop.Core.Server.Services.Save;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Ships;
+using System;
 
 namespace Coop.Core.Server.Connections;
 
@@ -32,18 +33,16 @@ public class ConnectionContext
         IPlayerCreationRollback playerCreationRollback,
         IObjectManager objectManager,
         IHeroInterface heroInterface,
-        ICoopSessionProvider coopSessionProvider,
-        ISaveInterface saveInterface,
+        Func<IJoinSaveTransfer> createJoinSaveTransfer,
         IConnectionMessageQueue connectionMessageQueue,
         ISendCoalescer coalescer,
-        IAttachmentIdMapper attachmentIdMapper,
         IExistingPlayerSender existingPlayerSender,
         ISteamBanList steamBanList,
-        IServerOptionsProvider serverOptionsProvider,
         IJoinCampaignBaselineSender joinCampaignBaselineSender,
         IJoinCampaignKingdomBaseLineSender joinCampaignKingdomBaseLineSender,
         IJoinValidationDenialLog joinValidationDenialLog,
-        ILootShipHold lootShipHold)
+        IAdvancedStartInterface advancedStartInterface,
+        IPeerTerminator peerTerminator)
     {
         MessageBroker = messageBroker;
         Network = network;
@@ -55,18 +54,16 @@ public class ConnectionContext
         PlayerCreationRollback = playerCreationRollback;
         ObjectManager = objectManager;
         HeroInterface = heroInterface;
-        CoopSessionProvider = coopSessionProvider;
-        SaveInterface = saveInterface;
+        CreateJoinSaveTransfer = createJoinSaveTransfer;
         ConnectionMessageQueue = connectionMessageQueue;
         Coalescer = coalescer;
-        AttachmentIdMapper = attachmentIdMapper;
         ExistingPlayerSender = existingPlayerSender;
         SteamBanList = steamBanList;
-        ServerOptionsProvider = serverOptionsProvider;
         JoinCampaignBaselineSender = joinCampaignBaselineSender;
         JoinCampaignKingdomBaseLineSender = joinCampaignKingdomBaseLineSender;
         JoinValidationDenialLog = joinValidationDenialLog;
-        LootShipHold = lootShipHold;
+        AdvancedStartInterface = advancedStartInterface;
+        PeerTerminator = peerTerminator;
     }
 
     public IMessageBroker MessageBroker { get; }
@@ -79,16 +76,17 @@ public class ConnectionContext
     public IPlayerCreationRollback PlayerCreationRollback { get; }
     public IObjectManager ObjectManager { get; }
     public IHeroInterface HeroInterface { get; }
-    public ICoopSessionProvider CoopSessionProvider { get; }
-    public ISaveInterface SaveInterface { get; }
+
+    // Each connection creates its own transfer so snapshot state stays isolated per join.
+    public Func<IJoinSaveTransfer> CreateJoinSaveTransfer { get; }
+
     public IConnectionMessageQueue ConnectionMessageQueue { get; }
     public ISendCoalescer Coalescer { get; }
-    public IAttachmentIdMapper AttachmentIdMapper { get; }
     public IExistingPlayerSender ExistingPlayerSender { get; }
     public ISteamBanList SteamBanList { get; }
-    public IServerOptionsProvider ServerOptionsProvider { get; }
     public IJoinCampaignBaselineSender JoinCampaignBaselineSender { get; }
     public IJoinCampaignKingdomBaseLineSender JoinCampaignKingdomBaseLineSender { get; }
     public IJoinValidationDenialLog JoinValidationDenialLog { get; }
-    public ILootShipHold LootShipHold { get; }
+    public IAdvancedStartInterface AdvancedStartInterface { get; }
+    public IPeerTerminator PeerTerminator { get; }
 }

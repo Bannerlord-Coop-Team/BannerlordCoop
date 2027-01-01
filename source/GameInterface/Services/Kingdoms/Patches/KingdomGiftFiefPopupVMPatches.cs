@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms.Messages;
 using HarmonyLib;
@@ -7,6 +8,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
 using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Kingdoms.Patches;
 
@@ -25,7 +27,9 @@ internal class KingdomGiftFiefPopupVMPatches
             MessageBroker.Instance.Publish(__instance, new GiftSettlementOwnership(__instance._settlementToGive, __instance.CurrentSelectedClan.Clan));
             if (!GameThread.WaitWhilePumping(() => __instance._settlementToGive.OwnerClan == __instance.CurrentSelectedClan.Clan, DateTime.UtcNow.AddSeconds(5)))
             {
-                InformationManager.DisplayMessage( new InformationMessage($"Failed to gift fief to {__instance.CurrentSelectedClan.Clan.Name}."));
+                TextObject failed = new TextObject("{=str_coop_kingdom_gift_fief_failed}Failed to gift fief to {CLAN_NAME}.")
+                    .SetTextVariable("CLAN_NAME", __instance.CurrentSelectedClan.Clan.Name);
+                InformationText.Show(failed);
                 return false;
             }
 

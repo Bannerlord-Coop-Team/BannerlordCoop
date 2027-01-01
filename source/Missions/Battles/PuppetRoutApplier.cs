@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Missions.Messages;
 using Serilog;
 using System;
@@ -144,8 +144,11 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         pendingRetreats.Remove(agentId);
         if (pending.AuthorityRevision < info.AuthorityRevision) return true;
 
-        if (pending.Panicked) ApplyFleeing(info.Agent);
-        info.Agent.IsRunningAway = pending.IsRunningAway;
+        var agent = info.Agent;
+        if (agent == null) return true;
+
+        if (pending.Panicked) ApplyFleeing(agent);
+        agent.IsRunningAway = pending.IsRunningAway;
         // A rally ends the panic too, because the owner's next one notifies again.
         if (!pending.IsRunningAway) info.PanicNotified = false;
         return true;
@@ -191,7 +194,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         // PuppetDeathApplier.
         pendingRetreats.Remove(agentId);
         registry.RemoveAgent(agentId);
-        casualties.Forget(agentId);
+        casualties.RecordRemoval(agentId);
         return true;
     }
 }

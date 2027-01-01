@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Missions.Messages;
 using GameInterface.Services.Entity;
@@ -49,10 +49,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly ILocationConversationAgentGuard conversationAgentGuard;
     private readonly ILocationPartyPuppetRegistrar partyPuppetRegistrar;
     private readonly ILocationNpcAuthorityState authorityState;
-    private readonly IMissionContext missionContext;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
-    //private readonly BoardGameManager boardGameManager;
 
     private string instanceId;
     public string VoiceInstanceId => instanceId;
@@ -63,6 +61,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
         ILocationConversationAgentGuard conversationAgentGuard,
         IBattleAgentBudget agentBudget,
@@ -72,7 +71,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IMissionContext missionContext,
         IMissionWeaponDataMapper missionWeaponDataMapper,
         ILocationNpcAuthorityState authorityState,
-        //BoardGameManager boardGameManager,
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
         MissionMapTimeView mapTimeView,
@@ -82,6 +80,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Location)
     {
         MapTimeView = mapTimeView;
@@ -94,8 +93,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.conversationAgentGuard = conversationAgentGuard;
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
-        this.missionContext = missionContext;
-        //this.boardGameManager = boardGameManager;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single
@@ -113,8 +110,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             npcHoldRegistry, conversationAgentGuard);
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
-            bindingMap, partyAgentMap, rosterBinder, agentBudget, spawnBatchCodec, authorityMigrator, withdrawalState,
-            authorityState);
+            bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
+            withdrawalState, authorityState);
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, authorityState);
 
@@ -518,8 +515,9 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         authorityState.EndMission();
         relayNetwork.SendAll(new NetworkMissionLeft(controllerIdProvider.ControllerId, instanceId));
-        messageBroker.Publish(this, new PlayerLeftLocation());
+        // Stop first: PlayerLeftLocation clears the peer mappings and stream marks the socket still uses.
         network.Stop();
+        messageBroker.Publish(this, new PlayerLeftLocation());
     }
 
     protected override void HandleJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
@@ -628,15 +626,11 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         MissionEquipmentData missionEquipmentData = null,
         AgentEquipmentData? currentEquipment = null)
     {
-        // A remote player's hero CharacterObject often does not resolve to a fully-initialized
-        // object on this client (live campaign: each player has a distinct, not-yet-synced hero),
-        // so GetBodyPropertiesMax / FirstCivilianEquipment NRE internally. Try the supplied
-        // character, then fall back to the local player character so an agent still spawns.
-        // (Proper fix: sync the remote player's hero identity — see doc/LocationSync.md §7.)
+        // Skip this spawn if the remote hero hasn't fully synced. Building the agent
+        // requires a usable character for body properties and equipment.
         if (LooksUsable(character) == false)
         {
-            Logger.Warning("[LocationSync] Remote CharacterObject '{Name}' looks unresolved (null culture/etc). " +
-                "Falling back to the local player character so an agent still spawns. REPORT THIS.",
+            Logger.Warning("[LocationSync] Skipping remote agent spawn because CharacterObject '{Name}' is unresolved.",
                 character?.StringId ?? "<null>");
             return null;
         }

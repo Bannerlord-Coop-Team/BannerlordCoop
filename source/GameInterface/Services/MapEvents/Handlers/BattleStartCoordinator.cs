@@ -1,6 +1,6 @@
-using Common;
+﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -38,6 +38,8 @@ internal class BattleStartCoordinator : IHandler
     private readonly INetwork network;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new();
 
+    internal TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     public BattleStartCoordinator(IMessageBroker messageBroker, INetwork network)
     {
         this.messageBroker = messageBroker;
@@ -63,19 +65,24 @@ internal class BattleStartCoordinator : IHandler
     public bool RequestBlocking(BattleStartMode mode, string mapEventId, string attackerPartyId)
     {
         var requestId = Guid.NewGuid().ToString();
-        var pending = new PendingRequest();
+        var pending = new PendingRequest { Mode = mode };
         pendingRequests[requestId] = pending;
 
         try
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            var deadline = DateTime.UtcNow + RequestTimeout;
 
             // On a client, SendAll targets the server (its only connected peer).
             network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
 
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline))
             {
-                Logger.Error("Timed out waiting for the server to accept the {Mode} battle start. MapEventId={MapEventId}", mode, mapEventId);
+                // The server may already have opened spectator scoreboards. Cancel before a retry can be sent.
+                if (mode == BattleStartMode.Simulation)
+                    network.SendAll(new NetworkCancelBattleSimulation(mapEventId, requestId));
+
+                Logger.Error("Timed out waiting for the server to accept the {Mode} battle start. MapEventId={MapEventId} RequestId={RequestId}",
+                    mode, mapEventId, requestId);
                 return false;
             }
 
@@ -90,15 +97,27 @@ internal class BattleStartCoordinator : IHandler
     /// <summary>[Server -&gt; Client] A mode handler answered; complete the matching blocking request.</summary>
     private void Handle_NetworkBattleStartReply(MessagePayload<NetworkBattleStartReply> payload)
     {
-        if (pendingRequests.TryGetValue(payload.What.RequestId, out var pending))
+        var reply = payload.What;
+        if (!pendingRequests.TryGetValue(reply.RequestId, out var pending))
         {
-            pending.Accepted = payload.What.Accepted;
-            pending.Completed.Set();
+            Logger.Warning("Received battle start reply for unknown or expired RequestId={RequestId} Accepted={Accepted}",
+                reply.RequestId, reply.Accepted);
+            return;
         }
+
+        pending.Accepted = reply.Accepted;
+
+        // Queue the simulation reply behind any cancellation so it can't close the retry's scoreboard.
+        // Mission replies complete immediately so the menu consequence unwinds before the mission opens.
+        if (pending.Mode == BattleStartMode.Simulation)
+            GameThread.RunSafe(pending.Completed.Set);
+        else
+            pending.Completed.Set();
     }
 
     private sealed class PendingRequest
     {
+        public BattleStartMode Mode { get; set; }
         public ManualResetEventSlim Completed { get; } = new(false);
         public bool Accepted { get; set; }
     }

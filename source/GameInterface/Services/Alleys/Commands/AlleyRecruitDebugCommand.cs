@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common;
 using Common.Network;
 using Common.Network.Coalescing;
@@ -71,7 +71,7 @@ public class AlleyRecruitDebugCommand
             if (ModInformation.IsClient) return Failed("Run this command on the server.");
             if (fixture != null) return Failed("The alley recruit fixture is already active.");
 
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
+            if (!AlleyDebugCommand.TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
             if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
                 !ContainerProvider.TryResolve<ISessionAlleyPlayerDataInterface>(out var sessionInterface) ||
                 !ContainerProvider.TryResolve<INetwork>(out var network) ||
@@ -452,7 +452,7 @@ public class AlleyRecruitDebugCommand
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             if (ModInformation.IsServer) return Failed("Run this command on the owning client.");
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
+            if (!AlleyDebugCommand.TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
             if (Mission.Current == null) return Succeeded("ALLEY_RECRUIT_OVERSEER_STATE mission=False present=False");
 
             var behavior = Campaign.Current?.GetCampaignBehavior<AlleyCampaignBehavior>();
@@ -493,7 +493,7 @@ public class AlleyRecruitDebugCommand
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             if (ModInformation.IsServer) return Failed("Run this command on the owning client.");
-            if (!TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
+            if (!AlleyDebugCommand.TryGetAlley(resolver, args[0], args[1], out var alley, out var error)) return Failed(error);
             if (Mission.Current == null) return Failed("Enter the alley location before starting the conversation.");
 
             var behavior = Campaign.Current?.GetCampaignBehavior<AlleyCampaignBehavior>();
@@ -666,26 +666,6 @@ public class AlleyRecruitDebugCommand
 
         inventoryLogic.OwnerCharacter = character;
         inventoryLogic.InitialEquipmentCharacter = character;
-    }
-
-    // Resolves a settlement by name or id plus a numeric alley index to an alley, with a ready-to-show error on failure.
-    private static bool TryGetAlley(ICommandObjectResolver resolver, string settlementId, string indexArg, out Alley alley, out string error)
-    {
-        alley = null;
-        if (!resolver.TryResolveSettlement(settlementId, out var settlement, out error))
-            return false;
-
-        if (!int.TryParse(indexArg, out var index) ||
-            settlement.Alleys == null ||
-            index < 0 ||
-            index >= settlement.Alleys.Count)
-        {
-            error = "The alley index is invalid.";
-            return false;
-        }
-
-        alley = settlement.Alleys[index];
-        return true;
     }
 
     private static string FormatConversationState(ConversationManager manager)

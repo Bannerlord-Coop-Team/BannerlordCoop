@@ -9,7 +9,7 @@ namespace Missions.Agents.Patches;
 /// agent's station before the end, so a machine kept ticking its removed user. The release runs after the end too.
 /// </summary>
 [HarmonyPatch(typeof(Agent), nameof(Agent.OnRemove))]
-[HarmonyPatchCategory(MissionModule.PilotSeatPatchCategory)]
+[HarmonyPatchCategory(MissionModule.StationUsePatchCategory)]
 internal class EndedBattleStationReleasePatch
 {
     // Releases the station the way OnRemove does before the end, while the native removal still holds the agent.

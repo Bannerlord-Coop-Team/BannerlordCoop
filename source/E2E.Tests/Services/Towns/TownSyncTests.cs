@@ -20,7 +20,6 @@ public class TownSyncTests : SyncTestBase
     {
         Server.ObjectManager.TryGetObject(townId, out Town town);
 
-        TestEnvironment.AssertField<Town, float>(nameof(Town._prosperity), 500f);
         TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, defaultValue: town._isCastle);
         TestEnvironment.AssertField<Town, bool>(nameof(Town.GarrisonAutoRecruitmentIsEnabled), false, defaultValue: town.GarrisonAutoRecruitmentIsEnabled);
         TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan));
@@ -33,6 +32,7 @@ public class TownSyncTests : SyncTestBase
 
         //TestEnvironment.AssertReferenceField<Town, int>(nameof(Town._marketData)); // readonly
 
+        TestEnvironment.AssertProperty<Town, float>(nameof(Town.Prosperity), 500f);
         TestEnvironment.AssertReferenceProperty<Town, Hero>(nameof(Town.Governor));
         //TestEnvironment.AssertProperty<Town, int>(nameof(Town.TradeTaxAccumulated), 200);
         TestEnvironment.AssertProperty<Town, float>(nameof(Town.Security), 50f);

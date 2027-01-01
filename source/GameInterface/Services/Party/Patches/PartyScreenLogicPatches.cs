@@ -1,7 +1,9 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Heroes;
+using GameInterface.Services.Party.Handlers;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.Villages;
 using HarmonyLib;
@@ -30,10 +32,39 @@ internal class PartyScreenLogicPatches
         private set => _inCommit = value;
     }
 
+    [HarmonyPatch(nameof(PartyScreenLogic.Initialize))]
+    [HarmonyPostfix]
+    private static void InitializePostfix(PartyScreenLogic __instance, PartyScreenLogicInitializationData initializationData)
+    {
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler)) return;
+
+        // The garrison party owns the troops, but the settlement owns the dungeon prisoners.
+        if (initializationData.LeftOwnerParty?.MobileParty?.IsGarrison == true)
+            handler.RequestRosterXp(__instance, initializationData.LeftMemberRoster);
+        else if (initializationData.LeftPrisonerRoster?.OwnerParty?.IsSettlement == true)
+            handler.RequestRosterXp(__instance, initializationData.LeftPrisonerRoster);
+    }
+
+    [HarmonyPatch(nameof(PartyScreenLogic.AddCommand))]
+    [HarmonyPrefix]
+    private static void AddCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command)
+    {
+        // Sorting on open is automatic, so it must not show the waiting message.
+        if (command.Code == PartyScreenLogic.PartyCommandCode.SortTroops) return;
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler))
+            handler.NotifyRosterXpWait(__instance);
+    }
+
     [HarmonyPatch(nameof(PartyScreenLogic.ValidateCommand))]
     [HarmonyPrefix]
-    public static bool ValidateCommandPrefix(PartyScreenLogic.PartyCommand command, ref bool __result)
+    public static bool ValidateCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command, ref bool __result)
     {
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
+        {
+            __result = false;
+            return false;
+        }
+
         // Force-transfer loot screens only honor member takes and dismissals: the
         // commit validation rejects any prisoner, upgrade, gold, influence, or
         // morale movement, which would fail after the screen already reset.
@@ -69,10 +100,27 @@ internal class PartyScreenLogicPatches
         }
     }
 
+    [HarmonyPatch(nameof(PartyScreenLogic.IsDoneActive))]
+    [HarmonyPostfix]
+    private static void IsDoneActivePostfix(PartyScreenLogic __instance, ref bool __result)
+    {
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
+        {
+            __result = false;
+            __instance.DoneReasonString = SettlementRosterXpHandler.WaitingForXpMessage;
+        }
+    }
+
     [HarmonyPatch(nameof(PartyScreenLogic.DoneLogic))]
     [HarmonyPrefix]
     public static bool DoneLogicPrefix(PartyScreenLogic __instance, ref bool __result, bool isForced)
     {
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
+        {
+            __result = false;
+            return false;
+        }
+
         if (Hero.MainHero.Gold < -__instance.CurrentData.PartyGoldChangeAmount && __instance.CurrentData.PartyGoldChangeAmount < 0)
         {
             MBInformationManager.AddQuickInformation(GameTexts.FindText("str_inventory_popup_player_not_enough_gold", null), 0, null, null, "");

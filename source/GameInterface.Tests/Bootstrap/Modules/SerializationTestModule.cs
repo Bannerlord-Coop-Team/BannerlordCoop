@@ -1,11 +1,12 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using GameInterface.AutoSync;
 using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services.Entity;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using Moq;
@@ -21,6 +22,8 @@ namespace GameInterface.Tests.Bootstrap.Modules
 
             base.Load(builder);
             builder.RegisterType<BinaryPackageFactory>().As<IBinaryPackageFactory>();
+            // One per test scope, so items a test lists never reach another test
+            builder.RegisterType<FakeGameItemList>().AsSelf().As<IGameItemList>().InstancePerLifetimeScope();
 
             builder.RegisterInstance(logger).As<ILogger>();
             builder.RegisterInstance(new Mock<IMessageBroker>().Object).As<IMessageBroker>();

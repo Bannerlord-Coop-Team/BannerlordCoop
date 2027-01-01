@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
@@ -455,6 +455,61 @@ public class BattleNonHostRetreatDespawnTests : MissionTestEnvironment
                 Assert.Equal("C", heldInfo.OriginalOwner);
                 Assert.True(AgentMirror.TryGet(heldAgent, out var heldMirror));
                 Assert.True(heldMirror.IsActive);
+
+                GC.KeepAlive(controller);
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+    }
+
+    /// <summary>
+    /// The engine can delete a troop or horse here while its entry stays registered. The retreat has to remove those
+    /// entries without fading the troop, because by then its slot can belong to another agent.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-051")]
+    public void NonHostRetreat_DeletedTroopAndHorse_AreRemovedWithoutAFade()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("A", "B");
+        var remaining = Clients.Skip(1).First(); // "B"
+
+        try
+        {
+            remaining.Call(() =>
+            {
+                var mock = fixture.CreateMission(remaining);
+                var controller = remaining.Resolve<CoopBattleController>();
+                var registry = remaining.Resolve<INetworkAgentRegistry>();
+
+                controller.Session.TryBegin(mapEventId);
+                remaining.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("B", new[] { "A" }));
+                BattleSpawnGate.BeginBattle(mapEventId);
+
+                mock.PlayerTeam = mock.DefenderTeam;
+
+                Assert.True(remaining.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var retreaterParty));
+                var character = (CharacterObject)Game.Current.PlayerTroop;
+                var origin = new CoopAgentOrigin(character, retreaterParty.Party, -1, null, new UniqueTroopDescriptor(7));
+                var troop = mock.SpawnAgent(new AgentBuildData(character)
+                    .Controller(AgentControllerType.None).Team(mock.AttackerTeam.Shell).TroopOrigin(origin));
+                var horse = mock.SpawnMount();
+                Assert.True(registry.TryRegisterAgent("A", Guid.NewGuid(), troop));
+                Assert.True(registry.TryRegisterAgent("A", Guid.NewGuid(), horse));
+
+                troop.OnDelete();
+                horse.OnDelete();
+
+                remaining.Resolve<IMessageBroker>().Publish(this, new MissionPeerLeft("A", mapEventId));
+
+                Assert.Empty(registry.GetAgents("A"));
+                Assert.True(AgentMirror.TryGet(troop, out var troopMirror));
+                Assert.True(troopMirror.IsActive, "a deleted troop must not be faded");
+                Assert.True(AgentMirror.TryGet(horse, out var horseMirror));
+                Assert.True(horseMirror.IsActive, "a deleted horse must not be faded");
 
                 GC.KeepAlive(controller);
             });

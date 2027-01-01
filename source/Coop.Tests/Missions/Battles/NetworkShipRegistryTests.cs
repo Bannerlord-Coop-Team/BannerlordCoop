@@ -40,6 +40,25 @@ public class NetworkShipRegistryTests
         Assert.Same(first, Assert.Single(registry.Ships));
     }
 
+    // Ships is cached between changes, and a tick may remove ships while iterating it.
+    [Fact]
+    public void Ships_FollowsEveryRegisterAndRemove_WithoutChangingASnapshotAlreadyHeld()
+    {
+        var registry = new NetworkShipRegistry();
+        var first = new NetworkShipInfo(Guid.NewGuid(), "host", null, true, CreateHull(), null);
+        var second = new NetworkShipInfo(Guid.NewGuid(), "host", null, true, CreateHull(), null);
+        registry.TryRegister(first);
+        var held = registry.Ships;
+
+        registry.TryRegister(second);
+        Assert.Equal(new[] { first, second }, registry.Ships);
+
+        foreach (var ship in registry.Ships) registry.Remove(ship.ShipId);
+
+        Assert.Empty(registry.Ships);
+        Assert.Same(first, Assert.Single(held));
+    }
+
     [Fact]
     public void TryRebindHull_KeepsTheShipIdentityOnTheReplacementHull()
     {

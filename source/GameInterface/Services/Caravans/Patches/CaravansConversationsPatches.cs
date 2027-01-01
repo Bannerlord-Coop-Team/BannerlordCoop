@@ -91,7 +91,7 @@ internal class CaravansConversationsPatches
         if (!caravanHostileActionsEnabled)
         {
             __result = false;
-            explanation = new TextObject("{=!} Hostile actions against caravans are temporarily disabled.");
+            explanation = new TextObject("{=str_coop_caravan_hostile_actions_disabled}Hostile actions against caravans are temporarily disabled.");
             return false;
         }
 
@@ -99,7 +99,7 @@ internal class CaravansConversationsPatches
         explanation = new TextObject("");
         if (__instance._lootedCaravans.ContainsKey(MobileParty.ConversationParty))
         {
-            explanation = new TextObject("{=!}This caravan has been looted recently.", null);
+            explanation = new TextObject("{=str_coop_caravan_looted_recently}This caravan has been looted recently.", null);
             __result = false;
             return false;
         }

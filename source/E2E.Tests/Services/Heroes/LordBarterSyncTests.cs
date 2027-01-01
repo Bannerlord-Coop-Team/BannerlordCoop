@@ -1,5 +1,6 @@
 ﻿using Common.Network;
 using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
@@ -9,6 +10,7 @@ using GameInterface.Services.Barters.Handlers;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Barters.Patches;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobilePartyAIs.Patches;
@@ -192,21 +194,12 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.Null(targetHero.PartyBelongedTo);
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
-            Assert.True(LordBarterPatch.TryGetConversationContext(
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
                 barter,
-                client.ObjectManager,
-                out var lordContext,
-                out var lordContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, lordContext);
-            Assert.Equal(settlementId, lordContextId);
-
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter,
-                client.ObjectManager,
-                out var peaceContext,
-                out var peaceContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, peaceContext);
-            Assert.Equal(settlementId, peaceContextId);
+                out var context,
+                out var contextId));
+            Assert.Equal(PeaceConversationContext.Settlement, context);
+            Assert.Equal(settlementId, contextId);
 
             Assert.True(MarriageBarterPatch.TryGetConversationContext(
                 barter,
@@ -262,15 +255,10 @@ public class LordBarterSyncTests : MapEventTestBase
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
-            Assert.True(LordBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var lordContext, out var lordContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, lordContext);
-            Assert.Equal(settlementId, lordContextId);
-
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var peaceContext, out var peaceContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, peaceContext);
-            Assert.Equal(settlementId, peaceContextId);
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                barter, out var context, out var contextId));
+            Assert.Equal(PeaceConversationContext.Settlement, context);
+            Assert.Equal(settlementId, contextId);
         });
     }
 
@@ -299,13 +287,9 @@ public class LordBarterSyncTests : MapEventTestBase
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
-            Assert.True(LordBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var lordContext, out _));
-            Assert.Equal(PeaceConversationContext.MapParty, lordContext);
-
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var peaceContext, out _));
-            Assert.Equal(PeaceConversationContext.MapParty, peaceContext);
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                barter, out var context, out _));
+            Assert.Equal(PeaceConversationContext.MapParty, context);
         });
     }
 
@@ -549,14 +533,25 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     [Fact]
-    public void SafePassage_WithoutPlayerEncounter_IsAccepted()
+    public void SafePassage_WithoutPlayerEncounter_AcceptsOfferPricedOffPlayerPartyAndHero()
     {
-        const int initialPlayerGold = 1_000_000;
-        const int offeredGold = 900_000;
+        // At 2^25 each two-denar stack rounds away in a running float sum.
+        const int initialPlayerGold = 33_554_432;
+        const int tradeGoodValue = 1;
+        const int tradeGoodCount = 2;
+        const int tradeGoodStacks = 3;
+        const int richTargetGold = 100_000_000;
+        const int targetTroopCount = 1_000;
+        const int targetTroopLevel = 35;
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
+        var targetTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var requestId = Guid.NewGuid().ToString("N");
+        var offeredGold = 0;
+
+        // The lord's army makes its military value higher than the player's.
+        SeedPartyTroopOnAll(target.MobilePartyId, targetTroopId, targetTroopCount);
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -567,12 +562,38 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+                var playerParty = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                var targetTroop = Server.GetRegisteredObject<CharacterObject>(targetTroopId);
+                targetTroop.Level = targetTroopLevel;
+
+                // Lord parties spawn with random troops and grain, which change the price.
+                using (new AllowedThread())
+                {
+                    playerParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
+                    targetParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero && troop.Character != targetTroop);
+                    playerParty.ItemRoster.Clear();
+                    for (var i = 0; i < tradeGoodStacks; i++)
+                    {
+                        var tradeGood = new ItemObject { Value = tradeGoodValue };
+                        playerParty.ItemRoster.AddToCounts(tradeGood, tradeGoodCount);
+                    }
+                }
 
                 new GoldBarterBehavior().RegisterEvents();
                 playerHero.Gold = initialPlayerGold;
+                // GetValueOfHero weighs clan leaders 4x and counts clan gold, so 100M raises the lord's value.
+                Assert.Same(targetHero, targetHero.Clan.Leader);
+                targetHero.Gold = richTargetGold;
+
                 VillageHostileFactionStanceHelper.ApplyWarStance(
                     playerHero.MapFaction,
                     targetHero.MapFaction);
+                var vanillaValue = VanillaSafePassageValue(playerHero, playerParty, targetHero, targetParty);
+                var sides = Server.Resolve<ISafePassagePartyResolver>().Resolve(playerParty, targetParty);
+                Assert.Equal(vanillaValue, LordBarterHandler.CalculateSafePassageValue(
+                    playerHero, playerParty, targetHero, sides.PlayerSide, sides.OpponentSide));
+                offeredGold = -vanillaValue;
+
                 Assert.Null(PlayerEncounter.Current);
                 Assert.True(FactionManager.IsAtWarAgainstFaction(
                     playerHero.MapFaction,
@@ -640,6 +661,27 @@ public class LordBarterSyncTests : MapEventTestBase
         }
 
         Server.PumpGameThread();
+    }
+
+    // Vanilla prices safe passage only inside a PlayerEncounter with the lord's party.
+    private static int VanillaSafePassageValue(
+        Hero playerHero, MobileParty playerParty, Hero targetHero, MobileParty targetParty)
+    {
+        Assert.Null(PlayerEncounter.Current);
+        using (new MainHeroSubstitutionScope(playerHero, playerParty))
+        {
+            PlayerEncounter.Start();
+            try
+            {
+                PlayerEncounter.Current._encounteredParty = targetParty.Party;
+                return new SafePassageBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party)
+                    .GetUnitValueForFaction(targetHero.Clan);
+            }
+            finally
+            {
+                Campaign.Current.PlayerEncounter = null;
+            }
+        }
     }
 
     [Fact]
@@ -1098,6 +1140,70 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
+    [Fact]
+    public void JoinKingdomBarter_KingdomlessTarget_PaysGoldOnceAndJoinsDestination()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int initialTargetGold = 50;
+        const int offeredGold = 100_000;
+        var client = Clients.First();
+        var fixture = CreateDefectionFixture(client, targetOrigin: TargetOrigin.Kingdomless);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = initialTargetGold;
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.TargetMobilePartyId, out var targetParty));
+            Assert.Null(targetHero.Clan.Kingdom);
+            Assert.True(ConversationPartyHold.TryEngage(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer,
+                fixture.PlayerPartyId,
+                targetParty,
+                fixture.TargetPartyId,
+                engagerIsDefender: true));
+        });
+        var harmony = AcceptEveryDefectionOffer();
+
+        try
+        {
+
+            var result = SendDefectionBarter(
+                client,
+                fixture,
+                PeaceConversationContext.MapParty,
+                fixture.TargetPartyId,
+                terms: new[]
+                {
+                    new PeaceBarterTerm(PeaceBarterTermType.Gold, fixture.PlayerHeroId, null, null, true, offeredGold),
+                });
+
+            Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+            PumpClients();
+
+            foreach (var instance in Clients.Append(Server))
+            {
+                instance.Call(() =>
+                {
+                    Assert.True(instance.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+                    Assert.True(instance.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
+                    Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(fixture.DestinationKingdomId, out var destinationKingdom));
+                    Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
+                    Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
+                    Assert.Same(destinationKingdom, targetHero.Clan.Kingdom);
+                    Assert.Single(destinationKingdom.Clans, clan => clan == targetHero.Clan);
+                });
+            }
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
     private static bool AcceptLordDefectionOffer(ref float __result)
     {
         __result = 0f;
@@ -1229,8 +1335,8 @@ public class LordBarterSyncTests : MapEventTestBase
 
                 // conversation_leave_faction_barter_consequence passes PartyBelongedTo?.Party, null here.
                 var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
-                Assert.True(LordBarterPatch.TryGetConversationContext(
-                    barter, client.ObjectManager, out var context, out var contextId));
+                Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                    barter, out var context, out var contextId));
                 Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
                 Assert.Equal(player.PartyId, contextId);
             });
@@ -1238,6 +1344,77 @@ public class LordBarterSyncTests : MapEventTestBase
         finally
         {
             client.CampaignMissionContext = null!;
+        }
+    }
+
+    /// <summary>
+    /// Peace with a held lord sends the captor context and waits for the server even if the lord is freed.
+    /// </summary>
+    [Fact]
+    public void PeaceBarter_PrisonerHeldByPlayerParty_SendsCaptorContextAndWaitsForServerAnswer()
+    {
+        var client = Clients.First();
+        var router = Server.Resolve<TestNetworkRouter>();
+        var player = CreatePartyWithRegisteredLeader();
+        var target = CreatePartyWithRegisteredLeader();
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+            TakePrisonerAction.Apply(playerParty.Party, targetHero);
+        });
+        PumpClients();
+        client.NetworkSentMessages.Clear();
+        // Held so this fixture's server answer cannot clear the offer before the lord is released.
+        router.PauseLink(client.NetPeer, Server.NetPeer);
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+                // PartyBelongedToAsPrisoner replicates here, but this environment drops the ChangeState broadcast.
+                targetHero._heroState = Hero.CharacterStates.Prisoner;
+
+                var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
+                var peace = new PeaceBarterable(targetHero, playerHero.MapFaction, targetHero.MapFaction, CampaignTime.Years(1f));
+                barter.AddBarterable<OtherBarterGroup>(peace, true);
+                peace.SetIsOffered(true);
+
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+                var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+                Assert.Equal((int)PeaceConversationContext.PlayerPartyPrisoner, request.Context);
+                Assert.Equal(player.PartyId, request.ContextId);
+
+                using (new AllowedThread())
+                {
+                    targetHero.PartyBelongedToAsPrisoner = null;
+                    targetHero._heroState = Hero.CharacterStates.Active;
+                }
+
+                BarterManager.Instance.LastBarterIsAccepted = false;
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+                Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+                Assert.False(BarterManager.Instance.LastBarterIsAccepted);
+
+                PeaceBarterPatch.CompleteRequest(
+                    new NetworkPeaceBarterResult(request.ContextId, accepted: true, playerGold: 500, requestId: request.RequestId),
+                    client.Resolve<IBarterClientPresentation>());
+                Assert.True(BarterManager.Instance.LastBarterIsAccepted);
+            });
+        }
+        finally
+        {
+            client.Call(() =>
+            {
+                PeaceBarterPatch.ClearPendingRequest();
+                BarterManager.Instance.LastBarterIsAccepted = false;
+            });
         }
     }
 
@@ -1426,7 +1603,9 @@ public class LordBarterSyncTests : MapEventTestBase
                 : guard == PrisonerRecruitGuard.NonLeaderClanmate
                     ? RecruiterRole.NonLeaderClanmate
                     : RecruiterRole.KingdomLeader,
-            targetClanRules: guard == PrisonerRecruitGuard.RulingClanPrisoner);
+            targetOrigin: guard == PrisonerRecruitGuard.RulingClanPrisoner
+                ? TargetOrigin.RulesOrigin
+                : TargetOrigin.ServesOriginRuler);
         var aiCaptor = CreatePartyWithRegisteredLeader();
         var captorInSettlement = guard is PrisonerRecruitGuard.AiCaptorInForeignSettlement or PrisonerRecruitGuard.CaptorPartyClaimedAsOwn;
         // A town the player owns, so only the own-party check refuses the captor's party id.
@@ -1837,12 +2016,163 @@ public class LordBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>
+    /// Vanilla's army menu talks to an attached member while the Coop conversation hold stays on the
+    /// army leader's party. That hold covers a barter with the member, but not once the member has
+    /// left the leader.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
+        bool memberStaysAttached, string? expectedReason)
+    {
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var leader = CreatePartyWithRegisteredLeader();
+        var member = CreatePartyWithRegisteredLeader();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+        var requestId = Guid.NewGuid().ToString("N");
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+            memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
+            memberParty.AttachedTo = leaderParty;
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
+            if (!memberStaysAttached) memberParty.AttachedTo = null;
+        });
+
+        try
+        {
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
+                requestId, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
+            Server.NetworkSentMessages.Clear();
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId,
+                PeaceConversationContext.MapParty,
+                member.PartyId,
+                LordBarterKind.Generic,
+                Array.Empty<PeaceBarterTerm>(),
+                requestId)));
+            TestEnvironment.FlushCoalescer();
+
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.Equal(memberStaysAttached, result.Accepted);
+            Assert.Equal(expectedReason, result.Reason);
+        }
+        finally
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+        }
+
+        Server.PumpGameThread();
+    }
+
+    [Fact]
+    public void MapPartyBarter_WithArmyMember_PlayerHoldingTheMemberGetsTheBarterAndTheLeaderHoldersLeftoverOfferIsRefused()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 100_000;
+        const int initialMemberGold = 50;
+        var clientOne = Clients.First();
+        var clientTwo = Clients.Skip(1).First();
+        var playerOne = CreatePartyWithRegisteredLeader();
+        var playerTwo = CreatePartyWithRegisteredLeader();
+        var leader = CreatePartyWithRegisteredLeader();
+        var member = CreatePartyWithRegisteredLeader();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+        var requestOne = Guid.NewGuid().ToString("N");
+        var requestTwo = Guid.NewGuid().ToString("N");
+
+        NetworkLordBarterResult RequestMemberBarter(EnvironmentInstance client, string requestId, PeaceBarterTerm[] terms)
+        {
+            Server.NetworkSentMessages.Clear();
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic, terms, requestId)));
+            TestEnvironment.FlushCoalescer();
+            return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+        }
+
+        RegisterPlayer(clientOne, playerOne.HeroId, playerOne.MobilePartyId, "PlayerOne");
+        RegisterPlayer(clientTwo, playerTwo.HeroId, playerTwo.MobilePartyId, "PlayerTwo");
+        SetMainHero(playerTwo.HeroId);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
+            heroTwo.Gold = initialPlayerGold;
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerOne.HeroId, out var heroOne));
+            heroOne.Gold = 0;
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(member.HeroId, out var memberHero));
+            memberHero.Gold = initialMemberGold;
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+            memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
+            memberParty.AttachedTo = leaderParty;
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, clientOne.NetPeer, playerOne.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
+        });
+
+        try
+        {
+            clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
+                requestOne, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
+            // Player one cannot afford this, so a term refusal (not a missing authorization) proves the authorization was stored
+            var unaffordable = RequestMemberBarter(clientOne, requestOne,
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerOne.HeroId, null, null, true, offeredGold) });
+            Assert.False(unaffordable.Accepted);
+            Assert.Equal(requestOne, unaffordable.RequestId);
+            Assert.Equal("The lord barter no longer matches the server's available terms.", unaffordable.Reason);
+            Server.Call(() =>
+            {
+                // Models a request that targeted the member before it attached: vanilla targets the leader once the
+                // member is attached, but the server engages the party the request names
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+                Assert.True(ConversationPartyHold.TryEngage(
+                    tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: false));
+            });
+
+            // Player one's leader-hold reservation no longer blocks the lord once player two holds the member.
+            clientTwo.Call(() => clientTwo.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
+                requestTwo, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
+            var result = RequestMemberBarter(clientTwo, requestTwo,
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerTwo.HeroId, null, null, true, offeredGold) });
+            Assert.Null(result.Reason);
+            Assert.True(result.Accepted);
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
+                Assert.Equal(initialPlayerGold - offeredGold, heroTwo.Gold);
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(member.HeroId, out var memberHero));
+                Assert.Equal(initialMemberGold + offeredGold, memberHero.Gold);
+            });
+
+            var leftoverResult = RequestMemberBarter(clientOne, requestOne, Array.Empty<PeaceBarterTerm>());
+            Assert.False(leftoverResult.Accepted);
+            Assert.Equal("The conversation hold on the lord's party ended or belongs to another party.", leftoverResult.Reason);
+        }
+        finally
+        {
+            Server.Call(() =>
+            {
+                ConversationPartyHold.EndEngagement(tracker, clientOne.NetPeer);
+                ConversationPartyHold.EndEngagement(tracker, clientTwo.NetPeer);
+            });
+        }
+
+        Server.PumpGameThread();
+    }
+
     public enum UnsendableLordBarter
     {
         UnresolvedContext,
         LordWithoutId,
         KingdomWithoutId,
-        GoldAtZero,
         ItemWithoutId,
         FiefWithoutId,
         ReleasedPrisonerWithoutId,
@@ -1858,7 +2188,6 @@ public class LordBarterSyncTests : MapEventTestBase
     [InlineData(UnsendableLordBarter.UnresolvedContext, "The conversation with this lord could not be identified.")]
     [InlineData(UnsendableLordBarter.LordWithoutId, "This lord could not be identified.")]
     [InlineData(UnsendableLordBarter.KingdomWithoutId, "The kingdom this lord would join could not be identified.")]
-    [InlineData(UnsendableLordBarter.GoldAtZero, "The offered gold is set to 0.")]
     [InlineData(UnsendableLordBarter.ItemWithoutId, "The offered item cannot be sent.")]
     [InlineData(UnsendableLordBarter.FiefWithoutId, "The offered fief cannot be sent.")]
     [InlineData(UnsendableLordBarter.ReleasedPrisonerWithoutId, "The offered prisoner cannot be sent.")]
@@ -1904,6 +2233,90 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
+    /// <summary>
+    /// Vanilla lists a side's gold even when that side has none, and its amount is capped at the
+    /// owner's gold, so clicking it offers 0 gold. That term changes nothing, so the offer is still
+    /// sent without it, and the server accepts it.
+    /// </summary>
+    [Fact]
+    public void LordBarter_GoldOfferedAtZero_IsSentWithoutItAndAccepted()
+    {
+        const int initialPlayerGold = 1000;
+        const int offeredGold = 500;
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var target = CreatePartyWithRegisteredLeader();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+        var harmony = new Harmony($"e2e.lord-barter-zero-gold.{Guid.NewGuid():N}");
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = 0;
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, targetParty, target.PartyId, engagerIsDefender: true));
+        });
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        shownMessages.Clear();
+        harmony.Patch(
+            AccessTools.Method(typeof(InformationManager), nameof(InformationManager.DisplayMessage)),
+            prefix: new HarmonyMethod(typeof(LordBarterSyncTests), nameof(CaptureShownMessage)));
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+
+                var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
+                barter.AddBarterGroup(new GoldBarterGroup());
+                // CurrentAmount = 1 is what BarterItemVM sets on every listed barterable.
+                var playerGold = new GoldBarterable(playerHero, targetHero, playerParty.Party, targetParty.Party, initialPlayerGold) { CurrentAmount = offeredGold };
+                var lordGold = new GoldBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party, 0) { CurrentAmount = 1 };
+                Assert.Equal(0, lordGold.CurrentAmount);
+                foreach (var gold in new[] { playerGold, lordGold })
+                {
+                    gold.SetIsOffered(true);
+                    barter.AddBarterable<GoldBarterGroup>(gold);
+                }
+
+                LordBarterPatch.BeginPlayerBarterPostfix(barter);
+                Assert.False(LordBarterPatch.ApplyAndFinalizePlayerBarterPrefix(playerHero, barter));
+            });
+
+            TestEnvironment.FlushCoalescer();
+
+            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLordBarter>());
+            var term = Assert.Single(request.Terms);
+            Assert.Equal((int)PeaceBarterTermType.Gold, term.Type);
+            Assert.Equal(player.HeroId, term.OwnerHeroId);
+            Assert.Equal(offeredGold, term.Amount);
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+            Assert.Empty(shownMessages);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            client.Call(LordBarterPatch.ClearPendingRequest);
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+            shownMessages.Clear();
+        }
+
+        Server.PumpGameThread();
+    }
+
     private static bool CaptureShownMessage(InformationMessage message)
     {
         shownMessages.Add(message.Information);
@@ -1926,8 +2339,6 @@ public class LordBarterSyncTests : MapEventTestBase
         {
             UnsendableLordBarter.KingdomWithoutId =>
                 new JoinKingdomAsClanBarterable(targetHero, ObjectHelper.SkipConstructor<Kingdom>(), isDefecting: true),
-            UnsendableLordBarter.GoldAtZero =>
-                new GoldBarterable(playerHero, targetHero, playerParty, targetParty, 1000),
             UnsendableLordBarter.ItemWithoutId =>
                 new ItemBarterable(
                     playerHero, targetHero, playerParty, targetParty, new ItemRosterElement(ObjectHelper.SkipConstructor<ItemObject>(), 1), 1),
@@ -1944,7 +2355,7 @@ public class LordBarterSyncTests : MapEventTestBase
 
         var barter = new BarterData(playerHero, targetHero, playerParty, targetParty, null);
         barter.AddBarterGroup(new DefaultsBarterGroup());
-        term.CurrentAmount = failure == UnsendableLordBarter.GoldAtZero ? 0 : 1;
+        term.CurrentAmount = 1;
         term.SetIsOffered(true);
         barter.AddBarterable<DefaultsBarterGroup>(term, false);
         return barter;
@@ -1957,29 +2368,44 @@ public class LordBarterSyncTests : MapEventTestBase
         NonLeaderClanmate,
     }
 
+    /// <summary>Describes the target clan's starting relationship with the origin kingdom.</summary>
+    public enum TargetOrigin
+    {
+        /// <summary>The target clan serves a separate ruling clan.</summary>
+        ServesOriginRuler,
+        /// <summary>The target clan rules the origin kingdom.</summary>
+        RulesOrigin,
+        /// <summary>The target clan has no kingdom.</summary>
+        Kingdomless,
+    }
+
     private sealed record DefectionFixture(
         string PlayerHeroId,
         string PlayerMobilePartyId,
         string PlayerPartyId,
         string TargetHeroId,
+        string TargetMobilePartyId,
+        string TargetPartyId,
         string DestinationKingdomId,
-        string OriginKingdomId);
+        string? OriginKingdomId);
 
     /// <summary>
-    /// A registered player whose clan belongs to the destination kingdom, and a target leading a clan in
-    /// another kingdom. Set on every instance, like JoinKingdomBarter_SynchronizesDestinationKingdomClanList_UnlessItHasMaxClansPerKingdom.
+    /// A registered player whose clan belongs to the destination kingdom and a target with the requested
+    /// origin status. Set on every instance, like JoinKingdomBarter_SynchronizesDestinationKingdomClanList_UnlessItHasMaxClansPerKingdom.
     /// </summary>
     private DefectionFixture CreateDefectionFixture(
         EnvironmentInstance client,
         RecruiterRole role = RecruiterRole.KingdomLeader,
-        bool targetClanRules = false)
+        TargetOrigin targetOrigin = TargetOrigin.ServesOriginRuler)
     {
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
         var destinationRuler = CreatePartyWithRegisteredLeader();
         var originRuler = CreatePartyWithRegisteredLeader();
         var destinationKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var originKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var originKingdomId = targetOrigin == TargetOrigin.Kingdomless
+            ? null
+            : TestEnvironment.CreateRegisteredObject<Kingdom>();
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -1992,7 +2418,9 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(destinationRuler.HeroId, out var destinationRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(originRuler.HeroId, out var originRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(destinationKingdomId, out var destination));
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(originKingdomId, out var origin));
+                Kingdom? origin = null;
+                if (originKingdomId != null)
+                    Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(originKingdomId, out origin));
 
                 using (new AllowedThread())
                 {
@@ -2013,14 +2441,24 @@ public class LordBarterSyncTests : MapEventTestBase
                         playerClan._leader = destinationRulerHero;
                     }
 
-                    targetHero.Clan._kingdom = origin;
-                    origin._clans.Add(targetHero.Clan);
-                    origin._rulingClan = targetHero.Clan;
-                    if (!targetClanRules)
+                    switch (targetOrigin)
                     {
-                        originRulerHero.Clan._kingdom = origin;
-                        origin._clans.Add(originRulerHero.Clan);
-                        origin._rulingClan = originRulerHero.Clan;
+                        case TargetOrigin.RulesOrigin:
+                            targetHero.Clan._kingdom = origin;
+                            origin!._clans.Add(targetHero.Clan);
+                            origin._rulingClan = targetHero.Clan;
+                            break;
+                        case TargetOrigin.ServesOriginRuler:
+                            targetHero.Clan._kingdom = origin;
+                            origin!._clans.Add(targetHero.Clan);
+                            originRulerHero.Clan._kingdom = origin;
+                            origin._clans.Add(originRulerHero.Clan);
+                            origin._rulingClan = originRulerHero.Clan;
+                            break;
+                        case TargetOrigin.Kingdomless:
+                            break;
+                        default:
+                            throw new ArgumentOutOfRangeException(nameof(targetOrigin), targetOrigin, null);
                     }
                 }
             });
@@ -2031,6 +2469,8 @@ public class LordBarterSyncTests : MapEventTestBase
             player.MobilePartyId,
             player.PartyId,
             target.HeroId,
+            target.MobilePartyId,
+            target.PartyId,
             destinationKingdomId,
             originKingdomId);
     }

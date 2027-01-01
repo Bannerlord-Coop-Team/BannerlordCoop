@@ -203,10 +203,9 @@ public partial class RemoteAgentActionProcessor
         if (state.PendingPilotSeat is not RemoteAction pending
             || (machineId.HasValue && pending.Data.PilotSeat.Value.MachineId != machineId)) return;
 
-        if (!agentRegistry.TryGetAgentInfo(agentId, out var info) || info.Agent is not { } agent
-            || agent.Mission != Mission.Current || !agent.IsActive()
-            || agentRegistry.IsLocallyControlled(agentId)
-            || !IsCurrentActionAuthority(info, pending.ControllerId, pending.BattleHostEpoch))
+        // Skip the revision check here: TryApplyPilotSeat keeps the seat pending until the agent reaches its revision.
+        if (!TryGetCurrentRemoteTarget(
+            agentId, pending.ControllerId, pending.BattleHostEpoch, out var info))
         {
             SetPendingPilotSeat(agentId, state, null);
             return;
@@ -215,12 +214,14 @@ public partial class RemoteAgentActionProcessor
         if (state.PilotSeat != null && state.PilotSeat.ControllerId == pending.ControllerId &&
             state.PilotSeat.Data.Equals(pending.Data.PilotSeat.Value))
         {
+            Agent agent = info.Agent;
             // Native use transitions may change the hands after the action was first applied.
             using (new AllowedThread())
             {
                 if (pending.Data.Equipment.HasValue &&
                     !pending.Data.Equipment.Value.TryApplyForAction(agent)) return;
-                pending.Data.ApplyActionChannels(agent, agentVisualActionAccessor);
+                state.ObserveAppliedActions(pending.Data,
+                    pending.Data.ApplyActionChannels(agent, agentVisualActionAccessor));
             }
         }
         SetPendingPilotSeat(agentId, state, null);

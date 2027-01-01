@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.Messages;
 using LiteNetLib;
@@ -18,10 +18,19 @@ public interface IMissionContext : IDisposable
 
     /// <summary>Counts local mission exits, so state captured during one visit can tell it is from an earlier one.</summary>
     int Generation { get; }
+    void BeginInstance(string instanceId);
+
+    /// <summary>The current credential admits relays. The previous one identifies late packets from the last visit.</summary>
+    (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId);
 
     void MapPeer(string controllerId, NetPeer peer);
     void RemovePeer(NetPeer peer);
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
+
+    bool HasIncompleteUpdateStreams { get; }
+    /// <summary>Stops admitting this controller's updates until the local client leaves, and drops its direct peer mapping.</summary>
+    void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null);
+    bool IsUpdateStreamIncomplete(string controllerId);
 
     /// <summary>
     /// Drop all mirrored membership and peer mappings for the mission we just left. The membership set
@@ -44,10 +53,13 @@ public class MissionContext : IMissionContext, IHandler
     private readonly IControllerIdProvider controllerIdProvider;
 
 
-    private HashSet<string> controllersInMission = new();
+    private readonly Dictionary<string, NetworkMissionPeerEntered> controllersInMission = new();
+    private readonly Dictionary<string, Guid> previousCredentials = new();
+    private string instanceId;
 
     private readonly Dictionary<string, NetPeer> idToPeer = new();
     private readonly Dictionary<NetPeer, string> peerToId = new();
+    private readonly HashSet<string> incompleteStreams = new();
 
     private readonly object gate = new();
     private int generation;
@@ -58,7 +70,7 @@ public class MissionContext : IMissionContext, IHandler
         {
             lock (gate)
             {
-                return controllersInMission
+                return controllersInMission.Keys
                     .Where(controllerId => controllerId != controllerIdProvider.ControllerId)
                     .ToArray();
             }
@@ -104,14 +116,39 @@ public class MissionContext : IMissionContext, IHandler
         Clear();
     }
 
+    // An entry in flight at exit can repopulate the mirror before we request the next visit.
+    public void BeginInstance(string instanceId)
+    {
+        lock (gate)
+        {
+            this.instanceId = instanceId;
+            controllersInMission.Clear();
+            previousCredentials.Clear();
+        }
+    }
+
+    public (Guid? Current, Guid Previous) GetPeerCredentials(string controllerId, string instanceId)
+    {
+        lock (gate)
+        {
+            previousCredentials.TryGetValue(controllerId, out var previous);
+            Guid? current = controllersInMission.TryGetValue(controllerId, out var member) &&
+                member.InstanceId == instanceId ? member.PeerCredential : null;
+            return (current, previous);
+        }
+    }
+
     // Wipes the membership mirror and peer mappings, starting a new generation.
     private void Clear()
     {
         lock (gate)
         {
+            instanceId = null;
             controllersInMission.Clear();
+            previousCredentials.Clear();
             idToPeer.Clear();
             peerToId.Clear();
+            incompleteStreams.Clear();
             generation++;
         }
     }
@@ -159,30 +196,56 @@ public class MissionContext : IMissionContext, IHandler
         }
     }
 
-    private void Handle_MissionPeerEntered(MessagePayload<NetworkMissionPeerEntered> payload)
+    public bool HasIncompleteUpdateStreams
     {
-        var controllerId = payload.What.ControllerId;
-        lock (gate)
+        get
         {
-            controllersInMission.Add(controllerId);
+            lock (gate) return incompleteStreams.Count > 0;
         }
     }
 
-    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload)
+    public void MarkUpdateStreamIncomplete(string controllerId, int? expectedGeneration = null)
     {
-        var controllerId = payload.What.ControllerId;
         lock (gate)
         {
-            controllersInMission.Remove(controllerId);
+            if (expectedGeneration.HasValue && expectedGeneration.Value != generation) return;
+
+            incompleteStreams.Add(controllerId);
             RemoveControllerMapping(controllerId);
         }
     }
 
-    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload)
+    public bool IsUpdateStreamIncomplete(string controllerId)
     {
-        var controllerId = payload.What.ControllerId;
+        lock (gate) return incompleteStreams.Contains(controllerId);
+    }
+
+    private void Handle_MissionPeerEntered(MessagePayload<NetworkMissionPeerEntered> payload)
+    {
+        var entered = payload.What;
         lock (gate)
         {
+            if (instanceId != null && entered.InstanceId != instanceId) return;
+            if (controllersInMission.TryGetValue(entered.ControllerId, out var previous) &&
+                previous.PeerCredential != entered.PeerCredential)
+                previousCredentials[entered.ControllerId] = previous.PeerCredential;
+            controllersInMission[entered.ControllerId] = entered;
+        }
+    }
+
+    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
+        RemoveMember(payload.What.ControllerId, payload.What.InstanceId);
+
+    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
+        RemoveMember(payload.What.ControllerId, payload.What.InstanceId);
+
+    private void RemoveMember(string controllerId, string departedInstanceId)
+    {
+        lock (gate)
+        {
+            if (instanceId != null && instanceId != departedInstanceId) return;
+            if (controllersInMission.TryGetValue(controllerId, out var member))
+                previousCredentials[controllerId] = member.PeerCredential;
             controllersInMission.Remove(controllerId);
             RemoveControllerMapping(controllerId);
         }

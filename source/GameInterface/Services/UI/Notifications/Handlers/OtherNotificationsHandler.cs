@@ -1,7 +1,8 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Services.Kingdoms.Interfaces;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -510,7 +511,7 @@ internal class OtherNotificationsHandler : IHandler
 
             TextObject textObject = new TextObject("{=ahpSGaow}You hear that your companion {COMPANION.LINK}, who was separated from you after a battle, is currently in this settlement.", null);
             StringHelpers.SetCharacterProperties("COMPANION", companion.CharacterObject, textObject, false);
-            InformationManager.ShowInquiry(new InquiryData(new TextObject("{=dx0hmeH6}Tracking", null).ToString(), textObject.ToString(), true, false, new TextObject("{=yS7PvrTD}OK", null).ToString(), "", null, null, "", 0f, null, null, null), false, false);
+            InformationManager.ShowInquiry(new InquiryData(new TextObject("{=dx0hmeH6}Tracking", null).ToString(), textObject.ToString(), true, false, SharedTexts.Ok.ToString(), "", null, null, "", 0f, null, null, null), false, false);
         });
     }
 

@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using System;
 
 namespace GameInterface.Services.MobileParties.Commands;

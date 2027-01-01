@@ -4,6 +4,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Heroes.Messages.LordConversations;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -13,6 +14,7 @@ using GameInterface.Services.TroopRosters.Messages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
@@ -33,6 +35,45 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
     public FreeOrCapturePrisonerHeroesTests(ITestOutputHelper output)
     {
         testEnvironment = new E2ETestEnvironment(output);
+    }
+
+    [Fact]
+    public void ApplyByPeace_LordWithNoDefaultPlayerClan_StaysReleased()
+    {
+        var fixture = CreateFixture();
+        var lordId = CreateCaptiveHero(null, fixture.CaptorPartyId, Occupation.Lord);
+
+        Server.Call(() =>
+        {
+            var lord = Server.GetRegisteredObject<Hero>(lordId);
+            Assert.Null(Clan.PlayerClan);
+            Assert.Null(lord.CompanionOf);
+            Assert.False(lord.IsPlayerCompanion);
+
+            EndCaptivityAction.ApplyByPeace(lord);
+
+            Assert.Equal(Hero.CharacterStates.Released, lord.HeroState);
+        });
+    }
+
+    [Fact]
+    public void ApplyByPeace_CompanionOfAnotherPlayer_BecomesFugitive()
+    {
+        var fixture = CreateFixture();
+        var companionId = CreateCaptiveHero(fixture.OwnerPartyId, fixture.CaptorPartyId, Occupation.Wanderer);
+
+        Server.Call(() =>
+        {
+            var companion = Server.GetRegisteredObject<Hero>(companionId);
+            Campaign.Current.PlayerDefaultFaction = Server.GetRegisteredObject<MobileParty>(fixture.CaptorPartyId).ActualClan;
+            Assert.NotNull(Clan.PlayerClan);
+            Assert.NotSame(Clan.PlayerClan, companion.CompanionOf);
+            Assert.True(companion.IsPlayerCompanion);
+
+            EndCaptivityAction.ApplyByPeace(companion);
+
+            Assert.Equal(Hero.CharacterStates.Fugitive, companion.HeroState);
+        });
     }
 
     [Fact]
@@ -71,7 +112,7 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
 
         RunFreeHeroes(rescuer, fixture, new[] { companionId }, encounter =>
         {
-            new PlayerEncounterInterface(null).UpdateInternalAfterBattle(encounter);
+            rescuer.Resolve<IPlayerEncounterInterface>().UpdateInternalAfterBattle(encounter);
 
             Assert.Empty(openedConversations);
             Assert.Equal(PlayerEncounterState.LootParty, encounter.EncounterState);
@@ -104,7 +145,7 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
 
         RunFreeHeroes(rescuer, fixture, new[] { companionId }, encounter =>
         {
-            new PlayerEncounterInterface(null).UpdateInternalAfterBattle(encounter);
+            rescuer.Resolve<IPlayerEncounterInterface>().UpdateInternalAfterBattle(encounter);
 
             Assert.Empty(openedConversations);
             Assert.Equal(PlayerEncounterState.LootParty, encounter.EncounterState);
@@ -178,6 +219,7 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
         var ownerHeroId = CreateCaptiveHero(fixture.OwnerPartyId, fixture.CaptorPartyId, Occupation.Lord, asPartyLeader: true);
         var lordId = CreateCaptiveHero(null, fixture.CaptorPartyId, Occupation.Lord);
         var rescuer = Clients[0];
+        testEnvironment.ConnectRegisteredPlayer(rescuer, "Rescuer");
         rescuer.NetworkSentMessages.Clear();
         var harmony = new Harmony($"{nameof(FreeOrCapturePrisonerHeroesTests)}.{Guid.NewGuid():N}");
 
@@ -192,14 +234,14 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
                 Assert.Same(lord.CharacterObject, Assert.Single(openedConversations));
                 Assert.Same(lord.CharacterObject, Assert.Single(encounter._capturedAlreadyPrisonerHeroes).Character);
 
-                // The #2584 release consequence dequeues the lord from the list the prefix built.
+                // Answer the liberation dialogue before the server's release replicates.
+                using var player = new MainHeroSubstitutionScope(MobileParty.MainParty.LeaderHero, MobileParty.MainParty);
                 oneToOneConversationHero = lord;
                 harmony.Patch(
                     AccessTools.PropertyGetter(typeof(Hero), nameof(Hero.OneToOneConversationHero)),
                     prefix: new HarmonyMethod(AccessTools.Method(
                         typeof(FreeOrCapturePrisonerHeroesTests), nameof(GetOneToOneConversationHeroPrefix))));
-                Assert.False(LordConversationsCampaignBehaviorPatches
-                    .ConversationTalkLordFreedToLordReleaseOnConsequencePrefix());
+                new LordConversationsCampaignBehavior().conversation_player_liberates_prisoner_on_consequence();
                 harmony.UnpatchAll(harmony.Id);
 
                 encounter._stateHandled = false;
@@ -215,11 +257,15 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
             oneToOneConversationHero = null;
         }
 
+        var liberation = Assert.Single(rescuer.NetworkSentMessages.OfType<NetworkLiberateLordPrisoner>());
+        Assert.Equal(lordId, liberation.ConversationHeroId);
         var releasedIds = rescuer.NetworkSentMessages.OfType<NetworkEndCaptivityAttempted>()
             .Select(message => message.PrisonerId)
             .OrderBy(id => id)
             .ToArray();
         Assert.Equal(new[] { companionId, ownerHeroId }.OrderBy(id => id), releasedIds);
+        testEnvironment.FlushCoalescer();
+        AssertReleasedOnceEverywhere(lordId, fixture.CaptorPartyId);
     }
 
     [Fact]

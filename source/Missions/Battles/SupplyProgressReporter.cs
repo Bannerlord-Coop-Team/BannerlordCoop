@@ -1,4 +1,4 @@
-using Common.Network;
+﻿using Common.Network;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System.Collections.Generic;
@@ -14,6 +14,9 @@ public interface ISupplyProgressReporter
 {
     /// <summary>[Game thread] Advance the report timer; reports at most once per interval.</summary>
     void Tick(float dt);
+
+    /// <summary>[Game thread] Report newly revealed troops without waiting for the next tick.</summary>
+    void ReportSupplyProgress();
 }
 
 /// <inheritdoc cref="ISupplyProgressReporter"/>
@@ -23,14 +26,16 @@ public class SupplyProgressReporter : ISupplyProgressReporter
 
     private readonly INetwork relayNetwork;
     private readonly IBattleSession session;
+    private readonly IBattleDeploymentCoordinator deployment;
 
     private float reportTimer;
     private readonly Dictionary<string, int> lastReport = new();
 
-    public SupplyProgressReporter(INetwork relayNetwork, IBattleSession session)
+    public SupplyProgressReporter(INetwork relayNetwork, IBattleSession session, IBattleDeploymentCoordinator deployment)
     {
         this.relayNetwork = relayNetwork;
         this.session = session;
+        this.deployment = deployment;
     }
 
     public void Tick(float dt)
@@ -44,7 +49,7 @@ public class SupplyProgressReporter : ISupplyProgressReporter
     // [Owner, game thread] Report how far each of our suppliers has spawned so the server's ledger pointer
     // advances; a new owner is then resumed from it on disconnect/migration. Only owned parties have entries
     // (a non-owned side's supplier is empty), and we skip the send when nothing changed.
-    private void ReportSupplyProgress()
+    public void ReportSupplyProgress()
     {
         if (!session.HasInstance) return;
 
@@ -52,13 +57,17 @@ public class SupplyProgressReporter : ISupplyProgressReporter
         bool changed = false;
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
         {
-            foreach (var (partyId, supplied) in supplier.GetSuppliedByParty())
+            var playerPartyId = supplier.PlayerPartyId;
+            foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
-                entries.Add(new SupplyProgressEntry(partyId, supplied));
-                if (!lastReport.TryGetValue(partyId, out var last) || last != supplied)
+                // If we disconnect during placement the host never sees our withheld spawns.
+                if (deployment.ShouldWithhold(partyId == playerPartyId)) continue;
+
+                entries.Add(new SupplyProgressEntry(partyId, committed));
+                if (!lastReport.TryGetValue(partyId, out var last) || last != committed)
                 {
                     changed = true;
-                    lastReport[partyId] = supplied;
+                    lastReport[partyId] = committed;
                 }
             }
         }

@@ -1,6 +1,9 @@
 ﻿using Common.PacketHandlers;
 using Common.Serialization;
 using GameInterface.Surrogates;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
+using Moq;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.Core;
@@ -98,7 +101,7 @@ public class BattleDamageDataMapperTests
         collisionData.IsShieldBroken = true;
         collisionData.IsSneakAttack = true;
 
-        var mapper = new BattleDamageDataMapper();
+        var mapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         BattleDamageData encoded = mapper.Pack(in blow, in collisionData);
 
         new SurrogateCollection();
@@ -170,7 +173,7 @@ public class BattleDamageDataMapperTests
     [Fact]
     public void TryResolve_MissingOwnedData_ReturnsFalse()
     {
-        var mapper = new BattleDamageDataMapper();
+        var mapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         Blow blow = default;
         AttackCollisionData collisionData = default;
         BattleDamageData valid = mapper.Pack(in blow, in collisionData);

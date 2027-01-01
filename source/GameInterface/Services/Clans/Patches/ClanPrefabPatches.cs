@@ -45,7 +45,7 @@ internal static class ClanPrefabPatches
             if (members) editor.AddMemberGroups(node);
             if (members || screen) editor.AddMembershipActions(node);
             if (income) editor.ApplyIncomePermissions(node);
-            if (screen || parties) editor.AddFinanceControls(node);
+            if (parties) editor.AddFinanceControls(node);
             if (governor) editor.AddDisabledGovernorTooltip(node);
         }
     }

@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using GameInterface;
 using GameInterface.Services.MapEvents;
@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
+using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -48,6 +49,7 @@ public sealed class SiegeLadderReplicationTests : IDisposable
 
     public SiegeLadderReplicationTests()
     {
+        Stub(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents", nameof(SkipNative));
         mission.AsSiegeBattle();
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
         SiegeMissionAuthorityGate.IsAuthorityKnown = true;
@@ -180,6 +182,26 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     }
 
     [Fact]
+    public void InstallPose_FallingLadderUsesTheSimulatorsLocalTarget()
+    {
+        StubLadder();
+        Stub(typeof(WeakGameEntity), nameof(WeakGameEntity.SetGlobalFrame), nameof(SkipNative));
+        var setClip = AccessTools.Method(typeof(MBSkeletonExtensions), nameof(MBSkeletonExtensions.SetAnimationAtChannel),
+            new[] { typeof(Skeleton), typeof(int), typeof(int), typeof(float), typeof(float), typeof(float) });
+        harmony.Patch(setClip, prefix: new HarmonyMethod(typeof(SiegeLadderReplicationTests), nameof(SkipNative)));
+        var ladder = AddLadder(LadderState.OnLand);
+        var ladderObject = (SynchedMissionObject)FormatterServices.GetUninitializedObject(typeof(SynchedMissionObject));
+        AccessTools.Field(typeof(SiegeLadder), "_ladderObject").SetValue(ladder, ladderObject);
+        var motion = Motion(LadderAnimationState.PhysicallyDynamic) with { AnimationIndex = -1 };
+
+        new SiegeLadderPresentation().InstallPose(ladder, new SiegeLadderPose(motion, (int)LadderState.BeingPushedBack, 0));
+
+        var frame = AccessTools.Field(typeof(SynchedMissionObject), "_lastSynchedFrame").GetValue(ladderObject);
+        Assert.Equal(motion.LocalSmoothStepTarget, Assert.IsType<MatrixFrame>(frame).origin);
+        Assert.False(ladderObject.SynchronizeCompleted);
+    }
+
+    [Fact]
     public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition()
     {
         BecomeHost();
@@ -213,8 +235,10 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         joinerBroker.Publish(this, Transition(LadderState.FallToLand, Host, snapshot.AuthorityRevision));
         DrainGameThread();
         Assert.Empty(writes);
+        Assert.Empty(transitions);
 
         var replica = AddLadder(LadderState.OnLand);
+        mission.SetState(Mission.State.Continuing);
         joiner.Tick(0.25f);
 
         Assert.Equal(new PoseWrite(pose, SimulatedLocally: false, CaptureSuppressed: true), Assert.Single(writes));
@@ -358,7 +382,8 @@ public sealed class SiegeLadderReplicationTests : IDisposable
             HostEpoch, senderControllerId: sender, authorityRevision: revision);
 
     private static SiegeLadderMotion Motion(LadderAnimationState mode, float speed = 1f)
-        => new(speed, 0.45f, (int)mode, -0.53f, new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f)), 17, 0.98f);
+        => new(speed, 0.45f, (int)mode, -0.53f, new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f)),
+            17, 0.98f, new Vec3(-2f, 0.5f, 4f));
 
     private static NetworkSiegeLadderAnimationState Anchor(SiegeLadderMotion motion, string sender, int revision)
         => new(LadderId, motion, HostEpoch, sender, revision);

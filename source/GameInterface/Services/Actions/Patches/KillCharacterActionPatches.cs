@@ -3,10 +3,12 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Extensions;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Rafts.Interfaces;
 using HarmonyLib;
 using Serilog;
 using System.Collections.Generic;
@@ -19,6 +21,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using KillCharacterActionDetail = TaleWorlds.CampaignSystem.Actions.KillCharacterAction.KillCharacterActionDetail;
 
 namespace GameInterface.Services.Actions.Patches;
 
@@ -37,11 +40,15 @@ internal class KillCharacterActionPatches
     {
         if (ModInformation.IsClient) return false;
 
+        bool isExecution = actionDetail is KillCharacterActionDetail.Executed or KillCharacterActionDetail.ExecutionAfterMapEvent;
+        if (isExecution && !HeroExecutionRules.IsExecutable(victim, out _)) return false;
+
         if (!victim.CanDie(actionDetail) && !isForced) return false;
 
         if (!victim.IsAlive) return false;
 
         MobileParty partyBelongedTo = victim.PartyBelongedTo;
+        bool victimLedParty = partyBelongedTo?.LeaderHero == victim;
         bool skipDeathMarkCheck = false;
         if ((partyBelongedTo?.MapEvent) == null)
         {
@@ -116,6 +123,13 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
+        // The hold above clears a raft's move to shore, and its disabled AI won't give it another.
+        if (victimLedParty && partyBelongedTo is { IsActive: true, IsInRaftState: true } &&
+            ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
+        {
+            raftFleet.ResumeRaft(partyBelongedTo);
+        }
+
         if (victim.GovernorOf != null)
         {
             ChangeGovernorAction.RemoveGovernorOf(victim);

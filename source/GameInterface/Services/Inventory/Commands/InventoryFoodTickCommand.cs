@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using System.Linq;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;

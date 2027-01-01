@@ -4,36 +4,39 @@ namespace Missions.Agents.Packets
 {
     public partial struct AgentData
     {
-        internal const int SnapshotBytes =
-            MovementSnapshotColumns.Vec3Bytes + // Position
-            MovementSnapshotColumns.Vec2Bytes + // InputVector
-            MovementSnapshotColumns.Vec3Bytes + // LookDirection
-            MovementSnapshotColumns.Vec2Bytes + // MovementDirection
-            sizeof(float) +                     // Speed
-            sizeof(uint);                       // MovementFlag
+        internal const int SnapshotBytes = MotionSnapshot.Bytes;
 
-        internal void WriteSnapshot(ref MovementSnapshotColumns columns)
+        // Not a [ProtoMember], so protobuf ignores it.
+        internal MotionSnapshot Motion
         {
-            columns.WriteVec3(Position);
-            columns.WriteVec2(InputVector);
-            columns.WriteVec3(LookDirection);
-            columns.WriteVec2(MovementDirection);
-            columns.WriteSingle(Speed);
-            columns.WriteUInt32(MovementFlag);
+            get => new MotionSnapshot(
+                position: Position,
+                input: InputVector,
+                look: LookDirection,
+                movement: MovementDirection,
+                speed: Speed,
+                movementFlag: MovementFlag);
+            private set
+            {
+                Position = value.Position;
+                InputVector = value.Input;
+                LookDirection = value.Look;
+                MovementDirection = value.Movement;
+                Speed = value.Speed;
+                MovementFlag = value.MovementFlag;
+            }
         }
 
-        // Read each column in the order used by WriteSnapshot.
+        internal bool FitsSnapshot() => Motion.Fits();
+
+        internal void WriteSnapshot(ref MovementSnapshotColumns columns) => Motion.Write(ref columns);
+
         internal static AgentData ReadSnapshot(
             ref MovementSnapshotColumns columns,
             (int ShipIndex, Vec3 Local) deck,
             AgentMountData mount) => new AgentData
         {
-            Position = columns.ReadVec3(),
-            InputVector = columns.ReadVec2(),
-            LookDirection = columns.ReadVec3(),
-            MovementDirection = columns.ReadVec2(),
-            Speed = columns.ReadSingle(),
-            MovementFlag = columns.ReadUInt32(),
+            Motion = MotionSnapshot.Read(ref columns),
             DeckShipIndex = deck.ShipIndex,
             DeckLocal = deck.Local,
             MountData = mount,

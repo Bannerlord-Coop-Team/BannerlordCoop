@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;

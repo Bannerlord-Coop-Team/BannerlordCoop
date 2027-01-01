@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Players;
 using HarmonyLib;
 using Serilog;
 using System;
@@ -18,7 +19,13 @@ internal class DisbandPartyActionPatches
     [HarmonyPrefix]
     public static bool PrefixStartDisband(MobileParty disbandParty)
     {
-        if (disbandParty == null || !disbandParty.IsPlayerParty()) return true;
+        if (disbandParty == null) return true;
+        if (!disbandParty.IsPlayerParty())
+        {
+            // OnGameLoadFinished disbands leaderless army members before the server registers the players.
+            if (!ContainerProvider.TryResolve<ISavedPlayerPartyMatcher>(out var matcher)) return true;
+            if (!matcher.IsSavedPlayerParty(disbandParty)) return true;
+        }
 
         Logger.Warning("Blocked DisbandPartyAction.StartDisband for player party {StringId}", disbandParty.StringId);
 

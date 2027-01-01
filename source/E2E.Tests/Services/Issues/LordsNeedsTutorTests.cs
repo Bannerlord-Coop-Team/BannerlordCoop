@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Server.Connections.Messages;
@@ -308,9 +308,9 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         var router = Server.Resolve<TestNetworkRouter>();
         router.ReceiveContext = TestNetworkReceiveContext.PollerThread;
 
+        QuestScenario.ExpireQuest(Server, Owner, giverId);
         Owner.Call(() =>
         {
-            QuestOf(Owner).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
             Campaign.Current.QuestManager.HourlyTick();
             Campaign.Current.QuestManager.HourlyTick();
         });
