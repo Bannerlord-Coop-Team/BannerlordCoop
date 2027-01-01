@@ -113,7 +113,8 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     private readonly IArmyDeployment armyDeployment;
     private readonly IBattlePlayerPartyResolver playerParties;
 
-    // Idle ridden horses were seen setting off at Start Battle after a leader returned before Ready.
+    // Idle ridden horses were seen setting off at Start Battle after a leader returned before Ready, for a reason
+    // not yet known. Remove this pause once that cause is fixed.
     private const float HaltedMountSeconds = 0.75f;
     private Agent haltedMount;
     private float haltedMountUntil;
@@ -243,7 +244,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         var rider = mission?.MainAgent;
         bool expired = mission == null || mission.CurrentTime >= haltedMountUntil;
         bool leftHorse = !ReferenceEquals(rider?.MountAgent, haltedMount);
-        bool playerMoves = rider?.MovementInputVector.IsNonZero() == true;
+        bool playerMoves = rider != null && rider.MovementInputVector.LengthSquared > 0.0001f;
         if (expired || leftHorse || playerMoves) ReleaseHaltedMount();
     }
 

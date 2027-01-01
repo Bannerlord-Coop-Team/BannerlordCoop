@@ -323,19 +323,19 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    // Vanilla hands Player control back to InitialPlayerAgent at Start Battle, so the army path must not replace either.
+    // Vanilla's Start Battle gives Player control to InitialPlayerAgent, so the army path must not replace the hero before it.
     public void StayingPlayersKeepControlOfTheirHeroesWhenTheHostingLeaderReturnsBeforeReady(bool connectionLost)
     {
         using var fixture = new MissionEngineFixture();
         EnterBattle(fixture, "A");
         var characters = new Dictionary<int, string> { [B] = CreateHeroCharacter(B), [C] = CreateHeroCharacter(C) };
         foreach (int i in Members) missions[i].TrackInitialPlayerAgent = true;
-        foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters.TryGetValue(i, out var c) ? c : null);
-        Agent[] own = new Agent[4];
+        foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters.GetValueOrDefault(i));
+        Agent[] own = new Agent[Ids.Length];
         foreach (int i in new[] { B, C })
             clients[i].Call(() =>
             {
-                own[i] = missions[i].Agents.Single(agent => agent.Character?.IsHero == true && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]);
+                own[i] = PartyHero(i);
                 Mission.Current._initialPlayerAgent = own[i];
             });
         foreach (int i in Members) OpenLayout(i);
@@ -348,13 +348,12 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             foreach (int i in Members) Tick(i);
             PumpAll();
         }
-        // Native deployment hands each player their hero at Start Battle.
+        // Stands in for vanilla's Start Battle handback, which the mesh's Commit does not run.
         foreach (int i in new[] { B, C })
             clients[i].Call(() =>
             {
                 Assert.True(own[i].IsLive());
-                Assert.Same(own[i], missions[i].Agents.Single(agent => agent.Character?.IsHero == true
-                    && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]));
+                Assert.Same(own[i], PartyHero(i));
                 own[i].Controller = AgentControllerType.Player;
                 Mission.Current.MainAgent = own[i];
             });
@@ -417,6 +416,10 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         foreach (var info in AssertEqualRosters(new[] { B, C }).Where(info => !info.Agent.IsMount))
             Assert.Equal(info.Agent.Formation.FormationIndex == FormationClass.Infantry ? "B" : "C", info.CurrentAuthority);
     }
+
+    // The single hero agent of this member's party in its own mission.
+    private Agent PartyHero(int i) => missions[i].Agents.Single(agent => agent.Character?.IsHero == true
+        && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]);
 
     // A hero character for this member's player, so its party's hero troop is a real hero.
     private string CreateHeroCharacter(int i)
