@@ -7,6 +7,7 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using Missions;
+using Missions.Agents.Extensions;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
@@ -342,16 +343,27 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Leave(A, connectionLost);
         PumpAll();
         Return(fixture, A, connectionLost);
-        for (int pass = 0; pass < 2; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (int i in Members) Tick(i);
+            PumpAll();
+        }
         // Native deployment hands each player their hero at Start Battle.
         foreach (int i in new[] { B, C })
             clients[i].Call(() =>
             {
+                Assert.True(own[i].IsLive());
+                Assert.Same(own[i], missions[i].Agents.Single(agent => agent.Character?.IsHero == true
+                    && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]));
                 own[i].Controller = AgentControllerType.Player;
                 Mission.Current.MainAgent = own[i];
             });
         StartBattle();
-        for (int pass = 0; pass < 3; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
+        for (int pass = 0; pass < 3; pass++)
+        {
+            foreach (int i in Members) Tick(i);
+            PumpAll();
+        }
         foreach (int i in new[] { B, C })
             clients[i].Call(() =>
             {

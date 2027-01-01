@@ -389,7 +389,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     {
         var team = BattleTeams.Resolve(side);
         if (_missionAgentSpawnLogic.DeploymentPlan is not DefaultMissionDeploymentPlan plan || plan.IsReinforcementPlanMade(team)) return;
-        // Vanilla MakeDeploymentPlan also notifies the screen, whose boundary marker deployment already removed.
+        // MakeTeamPlans skips its MakeDeploymentPlan once the plan is made, and that call would notify the stale boundary marker.
         if (!plan.IsPlanMade(team)) plan.MakeDeploymentPlanAux(team);
         _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
     }
