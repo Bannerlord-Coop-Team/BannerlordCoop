@@ -28,31 +28,33 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
 
     internal const float AheadOfFrontRank = 4f;
     internal const float SideSpacing = 3f;
+    private const float RetryStep = 3f;
     private const int Attempts = 3;
 
     public void Apply(NetworkArmyPlan plan, BattleArmy army, string ownControllerId)
     {
-        if (plan?.Layout?.Formations == null || army?.Controllers == null) return;
+        // Ordinary battles have no army.
+        if (plan?.Layout?.Formations == null || army == null) return;
         if (Spot(plan, army.Controllers, ownControllerId) is not { } spot) return;
         var mission = Mission.Current;
-        var hero = mission?.MainAgent;
+        var hero = mission.MainAgent;
         if (!hero.IsLive()) return;
         // Teleporting the horse carries its rider, as the movement interpolator relies on.
         var agent = hero.MountAgent.IsLive() ? hero.MountAgent : hero;
         for (int attempt = 0; attempt < Attempts; attempt++)
         {
-            var position = Position(spot.Anchor, spot.Direction, spot.Index, AheadOfFrontRank + (attempt * SideSpacing));
+            var position = Position(spot.Slot.Position, spot.Slot.Direction.Normalized(), spot.Index, AheadOfFrontRank + (attempt * RetryStep));
             if (!TryGround(mission, position, out var ground)) continue;
             agent.TeleportToPosition(ground);
             Logger.Information("[BattleSync] Moved the local hero to spot {Index} of slot {Slot} at {Position}",
-                spot.Index, spot.Slot, ground);
+                spot.Index, spot.Slot.Slot, ground);
             return;
         }
-        Logger.Warning("[BattleSync] No clear ground for the local hero's spot {Index} of slot {Slot}", spot.Index, spot.Slot);
+        Logger.Warning("[BattleSync] No clear ground for the local hero's spot {Index} of slot {Slot}", spot.Index, spot.Slot.Slot);
     }
 
     // The slot whose front rank this controller's hero lines up ahead of, and its place in that line. Null keeps it where it is.
-    internal static (int Slot, Vec2 Anchor, Vec2 Direction, int Index)? Spot(NetworkArmyPlan plan,
+    internal static (ArmyFormation Slot, int Index)? Spot(NetworkArmyPlan plan,
         IReadOnlyList<string> controllers, string ownControllerId)
     {
         var claims = (plan.Claims ?? Array.Empty<ArmyClaim>())
@@ -64,14 +66,15 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
             var slot = laidOut.FirstOrDefault(f => f.Slot == own.Slot);
             if (slot == null) return null;
             int index = Movers(slot, claims).IndexOf(own.ControllerId);
-            return index < 0 ? null : (slot.Slot, slot.Position, slot.Direction.Normalized(), index);
+            if (index < 0) return null;
+            return (slot, index);
         }
         // Heroes nobody seated stay with the generals. The first keeps its place, the rest line up ahead of the first laid-out slot.
         var unseated = controllers.Where(id => claims.All(c => c.ControllerId != id)).ToList();
-        int rest = unseated.IndexOf(ownControllerId) - 1;
+        int place = unseated.IndexOf(ownControllerId);
         var front = laidOut.FirstOrDefault();
-        if (rest < 0 || front == null) return null;
-        return (front.Slot, front.Position, front.Direction.Normalized(), Movers(front, claims).Count + rest);
+        if (place <= 0 || front == null) return null;
+        return (front, Movers(front, claims).Count + place - 1);
     }
 
     // Controllers who move in this slot, in the same order on every client. A player captain keeps the front-middle spot,

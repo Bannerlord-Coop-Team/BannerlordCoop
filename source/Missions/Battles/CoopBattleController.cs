@@ -66,14 +66,13 @@ public class CoopBattleController : CoopMissionController
     /// <summary>Deployment activation + reveal state (exposed for the join catch-up and tests).</summary>
     public IBattleDeploymentCoordinator Deployment { get; }
     public IArmyDeploymentControls ArmyDeployment { get; }
-
-    private readonly IArmyHeroSpacing heroSpacing;
     public IArmyPlanCoordinator ArmyPlans { get; }
     public IArmyCombat ArmyCombat { get; }
     public IArmyHealthReplicator ArmyHealth { get; }
     private readonly IArmyMembers members;
     private readonly IArmyRoster armyRoster;
     private readonly IArmyRecovery armyRecovery;
+    private readonly IArmyHeroSpacing heroSpacing;
     private readonly ArmyReadyInquiry armyReadyInquiry;
 
     /// <summary>Reports a concluded battle's result to the campaign server.</summary>

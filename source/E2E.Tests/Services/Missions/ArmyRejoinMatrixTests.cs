@@ -400,15 +400,25 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         PumpAll();
         var claims = seats switch
         {
-            Seats.CaptainAndTwoSupporters => new[] { (A, true), (B, false), (C, false) },
-            Seats.TwoSupporters => new[] { (B, false), (C, false) },
-            Seats.SupporterUnderNpcCaptain => new[] { (B, false), (C, false) },
-            _ => Array.Empty<(int, bool)>(),
+            Seats.CaptainAndTwoSupporters => new (int Member, bool Captain)[] { (A, true), (B, false), (C, false) },
+            Seats.TwoSupporters => new (int Member, bool Captain)[] { (B, false), (C, false) },
+            Seats.SupporterUnderNpcCaptain => new (int Member, bool Captain)[] { (B, false), (C, false) },
+            _ => Array.Empty<(int Member, bool Captain)>(),
+        };
+        // The player captain, else the first supporter, else the first unseated hero keeps its place. An NPC captain keeps slot 0's.
+        var stayers = seats switch
+        {
+            Seats.TwoSupporters => new[] { A, B },
+            _ => new[] { A },
         };
         foreach (var (i, captain) in claims)
         {
             Guid heroAgent = Guid.Empty;
-            clients[i].Call(() => Assert.True(clients[i].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(PartyHero(i), out var info) && (heroAgent = info.AgentId) != Guid.Empty));
+            clients[i].Call(() =>
+            {
+                Assert.True(clients[i].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(PartyHero(i), out var info));
+                heroAgent = info.AgentId;
+            });
             var request = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(Ids[i], heroAgent, slot: 0, generation: 0, captain));
             clients[i].Call(() =>
             {
@@ -431,7 +441,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             }
         }
         // Each client puts its own hero on the front-middle spot of its formation, the generals' behind the army.
-        var seated = claims.Select(claim => claim.Item1).ToHashSet();
+        var seated = claims.Select(claim => claim.Member).ToHashSet();
         var own = new Dictionary<int, Agent>();
         foreach (int i in Members)
             clients[i].Call(() =>
@@ -442,7 +452,13 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
                 Mission.Current.MainAgent = own[i];
             });
         StartBattle();
+        var before = Members.ToDictionary(i => i, i => own[i].Position.AsVec2);
         foreach (int i in Members) clients[i].Call(battles[i].OnAfterDeploymentFinished);
+
+        foreach (int i in Members)
+            Assert.Equal((Ids[i], stayers.Contains(i)), (Ids[i], own[i].Position.AsVec2.Distance(before[i]) < 0.01f));
+        if (npcCaptain != Guid.Empty)
+            Assert.All(Members, i => Assert.True(own[i].Position.AsVec2.Distance(Vec2.Zero) >= 2f, $"{Ids[i]} is on the NPC captain's spot"));
 
         // Each hero is simulated by its owner, so its owner's placement is what every peer sees.
         foreach (int i in Members)
@@ -450,8 +466,12 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
                 Assert.True(own[i].Position.AsVec2.Distance(own[j].Position.AsVec2) >= 2f,
                     $"{Ids[i]} and {Ids[j]} start {own[i].Position.AsVec2.Distance(own[j].Position.AsVec2):0.00} m apart");
         // Every peer derives the same spots from its frozen plan.
-        var spots = Members.Select(i => string.Join("|", army.Controllers.Select(id =>
-            ArmyHeroSpacing.Spot(battles[i].ArmyDeployment.LocalPlan, army.Controllers, id)?.ToString() ?? "stays"))).ToArray();
+        var spots = Members.Select(i =>
+        {
+            var controllers = battles[i].ArmyDeployment.Army.Controllers;
+            return string.Join("|", controllers.Select(id => ArmyHeroSpacing.Spot(battles[i].ArmyDeployment.LocalPlan, controllers, id)
+                is { } spot ? $"{spot.Slot.Slot}:{spot.Index}" : "stays"));
+        }).ToArray();
         Assert.All(spots, spot => Assert.Equal(spots[0], spot));
     }
 
