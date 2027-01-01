@@ -16,6 +16,6 @@ public class PlayerPartyInteractionHandlerTests
     [InlineData(PlayerPartyInteractionOutcomeType.MercenaryDeclined, "Mercenary offer declined.")]
     public void OutcomeMessages_UsePlayerPartyInteractionResult(PlayerPartyInteractionOutcomeType outcomeType, string expectedMessage)
     {
-        Assert.Equal(expectedMessage, PlayerPartyInteractionHandler.GetOutcomeMessage(outcomeType));
+        Assert.Equal(expectedMessage, PlayerPartyInteractionHandler.GetOutcomeMessage(outcomeType).ToString());
     }
 }

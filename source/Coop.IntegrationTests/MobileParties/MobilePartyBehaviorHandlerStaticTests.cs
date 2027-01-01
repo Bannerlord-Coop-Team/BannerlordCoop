@@ -51,14 +51,10 @@ public class MobilePartyBehaviorHandlerStaticTests
     }
 
     [Theory]
-    [InlineData(false, false, false, true, true, false)]
-    [InlineData(false, false, true, true, true, true)]
-    [InlineData(false, false, false, true, false, true)]
-    [InlineData(false, true, false, true, true, true)]
-    [InlineData(true, true, true, true, false, false)]
-    public void ShouldApplyAuthoritativePosition_ReturnsExpected(
-        bool isSelfEcho,
-        bool forcePosition,
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, true, false, true)]
+    public void PartyPositionAuthority_TakesServerPosition_ReturnsExpected(
         bool isHolding,
         bool currentIsOnLand,
         bool authoritativeIsOnLand,
@@ -69,12 +65,7 @@ public class MobilePartyBehaviorHandlerStaticTests
 
         Assert.Equal(
             expected,
-            MobilePartyBehaviorHandler.ShouldApplyAuthoritativePosition(
-                isSelfEcho,
-                forcePosition,
-                isHolding,
-                currentPosition,
-                authoritativePosition));
+            new PartyPositionAuthority().TakesServerPosition(isHolding, currentPosition, authoritativePosition));
     }
 
     // A raft party ignores the owner's move mode like vanilla does, but a target that only changes IsOnLand is still a new order

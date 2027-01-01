@@ -83,6 +83,9 @@ public class GameInstance
                 }
 
                 Campaign._mapSceneWrapper = new MapScene();
+                // The harness skips scene loading. Joining players still receive the campaign weather snapshot.
+                Campaign.DefaultWeatherNodeDimension = 32;
+                Campaign.Models.MapWeatherModel.InitializeCaches();
             }
         }
 

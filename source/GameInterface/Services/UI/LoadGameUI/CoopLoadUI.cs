@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
-using Common.Network;
 using Common.Network.Session;
+using GameInterface.Localization;
+using GameInterface.Services.UI;
 using GameInterface.Services.UI.Messages;
 using SandBox.View;
 using SandBox.ViewModelCollection.SaveLoad;
@@ -48,37 +49,33 @@ namespace Coop.UI.LoadGameUI
             if (IsCorrupted || IsDisabled)
                 return;
 
+            string publicText = new TextObject("{=str_coop_host_visibility_public}Public").ToString();
+            string publicHint = new TextObject("{=str_coop_host_visibility_public_hint}Listed in Server Discovery for everyone.").ToString();
+            string friendsText = new TextObject("{=str_coop_host_visibility_friends}Friends Only").ToString();
+            string friendsHint = new TextObject("{=str_coop_host_visibility_friends_hint}Listed in Server Discovery for your Steam friends only.").ToString();
+            string noneText = new TextObject("{=str_coop_host_visibility_none}None").ToString();
+            string noneHint = new TextObject("{=str_coop_host_visibility_none_hint}" +
+                "Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work.").ToString();
             var visibilityOptions = new List<InquiryElement>
             {
-                new InquiryElement(
-                    ServerVisibility.Public,
-                    "Public",
-                    null,
-                    true,
-                    "Listed in Server Discovery for everyone."),
-                new InquiryElement(
-                    ServerVisibility.FriendsOnly,
-                    "Friends Only",
-                    null,
-                    true,
-                    "Listed in Server Discovery for your Steam friends only."),
-                new InquiryElement(
-                    ServerVisibility.None,
-                    "None",
-                    null,
-                    true,
-                    "Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work."),
+                new InquiryElement(ServerVisibility.Public, publicText, null, true, publicHint),
+                new InquiryElement(ServerVisibility.FriendsOnly, friendsText, null, true, friendsHint),
+                new InquiryElement(ServerVisibility.None, noneText, null, true, noneHint),
             };
 
+            string title = new TextObject("{=str_coop_host_visibility_title}Server visibility").ToString();
+            string body = new TextObject("{=str_coop_host_visibility_body}Choose who can discover this server.").ToString();
+            string continueText = SharedTexts.Continue.ToString();
+            string cancelText = SharedTexts.Cancel.ToString();
             MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
-                "Server visibility",
-                "Choose who can discover this server.",
+                title,
+                body,
                 visibilityOptions,
                 isExitShown: true,
                 minSelectableOptionCount: 1,
                 maxSelectableOptionCount: 1,
-                "Continue",
-                "Cancel",
+                continueText,
+                cancelText,
                 selected => ShowPasswordInquiry((ServerVisibility)selected.Single().Identifier),
                 _ => { }),
                 pauseGameActiveState: true);
@@ -86,25 +83,22 @@ namespace Coop.UI.LoadGameUI
 
         private void ShowPasswordInquiry(ServerVisibility visibility)
         {
+            string title = CoopMenuTexts.ServerPasswordTitle.ToString();
+            string body = new TextObject("{=str_coop_host_password_body}" +
+                "Set an optional password for this server. Leave it blank to allow anyone to join.").ToString();
+            string hostText = new TextObject("{=str_coop_host_host}Host").ToString();
+            string cancelText = SharedTexts.Cancel.ToString();
             InformationManager.ShowTextInquiry(new TextInquiryData(
-                "Server Password",
-                "Set an optional password for this server. Leave it blank to allow anyone to join.",
+                title,
+                body,
                 true,
                 true,
-                "Host",
-                "Cancel",
+                hostText,
+                cancelText,
                 password => StartHosting(password, visibility),
                 () => { },
                 shouldInputBeObfuscated: true,
-                textCondition: ValidatePassword));
-        }
-
-        private static Tuple<bool, string> ValidatePassword(string password)
-        {
-            bool valid = ConnectionPassword.IsValid(password);
-            return Tuple.Create(valid, valid
-                ? string.Empty
-                : $"Password cannot exceed {ConnectionPassword.MaxLength} characters");
+                textCondition: PasswordInputValidator.ValidatePasswordInput));
         }
 
         private void StartHosting(string password, ServerVisibility visibility)

@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Messaging;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using Missions.Battles;
 using Missions.Messages;

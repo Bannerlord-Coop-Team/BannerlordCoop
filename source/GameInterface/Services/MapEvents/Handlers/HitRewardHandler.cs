@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using GameInterface.Services.MapEvents.Messages;
@@ -127,7 +127,19 @@ public class HitRewardHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetIdWithLogging(data.MapEvent, out var mapEventId)) return;
+            // Fights inside a settlement have no map event, so only a hero attacker or commander earns xp there.
+            bool heroEarnsXp = data.AffectorCharacter.IsHero || data.Hero != null;
+            if (data.MapEvent == null && !heroEarnsXp) return;
+
+            // Both ids are only used for the map event's troop upgrades and scoreboard.
+            string mapEventId = null;
+            string affectorPartyId = null;
+            if (data.MapEvent != null)
+            {
+                if (!objectManager.TryGetIdWithLogging(data.MapEvent, out mapEventId)) return;
+                if (!objectManager.TryGetIdWithLogging(data.AffectorParty, out affectorPartyId)) return;
+            }
+
             if (!objectManager.TryGetIdWithLogging(data.AffectedCharacter, out var affectedCharacterId)) return;
             if (!objectManager.TryGetIdWithLogging(data.AffectorCharacter, out var affectorCharacterId)) return;
 
@@ -136,8 +148,6 @@ public class HitRewardHandler : IHandler
 
             string heroId = null;
             if (data.Hero != null && !objectManager.TryGetIdWithLogging(data.Hero, out heroId)) return;
-
-            if (!objectManager.TryGetIdWithLogging(data.AffectorParty, out var affectorPartyId)) return;
 
             var message = new NetworkBattleHitReward(
                 mapEventId,
@@ -171,8 +181,6 @@ public class HitRewardHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
-
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectedCharacterId, out var affectedCharacter)) return;
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectorCharacterId, out var affectorCharacter)) return;
 
@@ -181,8 +189,6 @@ public class HitRewardHandler : IHandler
 
             Hero hero = null;
             if (data.HeroId != null && !objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out hero)) return;
-
-            if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.AffectorPartyId, out var affectorParty)) return;
 
             bool isTeamKill = data.AffectedAgentSide == data.AffectorAgentSide;
             bool isHorseCharge = data.IsAgentMounted && data.AttackType == AgentAttackType.Collision;
@@ -205,6 +211,11 @@ public class HitRewardHandler : IHandler
                 data.IsSiegeEngineHit,
                 isHorseCharge,
                 data.IsSneakAttack);
+
+            // Troop upgrades and the scoreboard only exist in a map event.
+            if (data.MapEventId == null) return;
+            if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
+            if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.AffectorPartyId, out var affectorParty)) return;
 
             int upgradedCount = 0;
 

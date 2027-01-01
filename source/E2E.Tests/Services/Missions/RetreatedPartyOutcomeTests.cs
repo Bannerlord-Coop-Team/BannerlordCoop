@@ -1,11 +1,11 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Participation;
-using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
+using GameInterface.Utils.LocalEvents;
 using HarmonyLib;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
@@ -83,7 +83,7 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
     }
     
     [Fact]
-    public void AlliedPlayerRetreats_AllyLaterWins_RemainingWinnerReceivesRewardsAndRetreaterDoesNot()
+    public void AlliedPlayerRetreats_AllyLaterWins_RemainingWinnerReceivesRewardsOnceAndRetreaterDoesNot()
     {
         var setup = SetupBattle();
         EnterBattle(Clients.ElementAt(1), setup.MapEventId);
@@ -99,22 +99,26 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             MapEventParty remainingMapEventParty = mapEvent.DefenderSide.Parties.Single(party => ReferenceEquals(party.Party, remainingParty.Party));
             MapEventParty retreaterMapEventParty = mapEvent.DefenderSide.Parties.Single(party => ReferenceEquals(party.Party, retreaterParty.Party));
 
-            mapEvent.BattleState = BattleState.DefenderVictory;
-            mapEvent.CalculateMapEventResults();
+            float remainingRenownBefore = remainingParty.LeaderHero.Clan.Renown;
+            float remainingInfluenceBefore = remainingParty.LeaderHero.Clan.Influence;
+            float retreaterRenownBefore = retreaterParty.LeaderHero.Clan.Renown;
+            float retreaterInfluenceBefore = retreaterParty.LeaderHero.Clan.Influence;
 
+            var enemyParty = Server.GetRegisteredObject<MobileParty>(setup.EnemyPartyId);
+            // The enemy can spawn with just its hero, so give it troops to lose before recording its strength.
+            SetTroops(enemyParty, GameObjectCreator.CreateInitializedObject<CharacterObject>(), 10);
+            mapEvent.RecalculateStrengthOfSides();
+            enemyParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
+            mapEvent.BattleState = BattleState.DefenderVictory;
+
+            Assert.True(mapEvent._mapEventResultsApplied);
             Assert.True(remainingMapEventParty.GainedRenown > 0f);
             Assert.True(remainingMapEventParty.GainedInfluence > 0f);
             Assert.Equal(0f, retreaterMapEventParty.GainedRenown);
             Assert.Equal(0f, retreaterMapEventParty.GainedInfluence);
 
-            float remainingRenownBefore = remainingParty.LeaderHero.Clan.Renown;
-            float remainingInfluenceBefore = remainingParty.LeaderHero.Clan.Influence;
-            float retreaterRenownBefore = retreaterParty.LeaderHero.Clan.Renown;
-            float retreaterInfluenceBefore = retreaterParty.LeaderHero.Clan.Influence;
-            var tracker = Server.Resolve<IRetreatedMapEventPartyTracker>();
-
-            MapEventPatches.CommitCalculatedMapEventResults(mapEvent, party => !tracker.IsRetreated(mapEvent, party.Party));
-
+            Assert.Single(Server.InternalMessages.GetMessages<GenericEvent<Clan, float>>(),
+                change => change.Instance == remainingParty.LeaderHero.Clan && change.GetType().Name == "Clan_Renown_SetLocalMessage");
             Assert.True(remainingParty.LeaderHero.Clan.Renown > remainingRenownBefore);
             Assert.True(remainingParty.LeaderHero.Clan.Influence > remainingInfluenceBefore);
             Assert.Equal(retreaterRenownBefore, retreaterParty.LeaderHero.Clan.Renown);

@@ -28,6 +28,23 @@ public class LogManagerConfigurationOrderTests
     }
 
     [Fact]
+    public void CloseAndFlushWritesTheLastCountAndClosesTheFile()
+    {
+        RunWithFreshLogManager((logManager, addFileSink) =>
+        {
+            var logger = GetLogger(logManager);
+            var path = addFileSink();
+            logger.Information("last event");
+            logger.Information("last event");
+
+            logManager.GetMethod(nameof(LogManager.CloseAndFlush))!.Invoke(null, null);
+            Assert.Equal(new[] { "last event", "[LOG REPEATED +1]" }, File.ReadAllLines(path));
+            // ReadAllLines succeeds on Linux while the sink still has the file open, so reopen it exclusively.
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+        });
+    }
+
+    [Fact]
     public void LevelOverrideAddedAfterGetLogger_FiltersPerSource()
     {
         RunWithFreshLogManager((logManager, _) =>
@@ -85,8 +102,7 @@ public class LogManagerConfigurationOrderTests
                 var filePath = Path.Combine(directory, "Coop_client.log");
                 sink = (IDisposable)Activator.CreateInstance(
                     sinkType, filePath, "{Message:lj}{NewLine}", 30L * 1024 * 1024, 1L * 1024 * 1024, 28L * 1024 * 1024);
-                var configuration = (LoggerConfiguration)logManager.GetProperty(nameof(LogManager.Configuration)).GetValue(null);
-                configuration.WriteTo.Sink((ILogEventSink)sink).MinimumLevel.Information();
+                logManager.GetMethod(nameof(LogManager.AddFileSink))!.Invoke(null, new object[] { sink! });
                 return filePath;
             });
         }

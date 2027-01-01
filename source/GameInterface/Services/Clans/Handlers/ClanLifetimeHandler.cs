@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Clans.Messages.Lifetime;
@@ -57,20 +57,17 @@ internal class ClanLifetimeHandler : IHandler
     private void Handle(MessagePayload<NetworkDestroyClan> obj)
     {
         var payload = obj.What;
-        if (objectManager.TryGetObject<Clan>(payload.ClanId, out var clan) == false)
-        {
-            Logger.Error("Unable to find clan with string id {stringId}", payload.ClanId);
-            return;
-        }
 
-        if (objectManager.Remove(clan) == false)
+        GameThread.RunSafe(() =>
         {
-            Logger.Error("Failed to remove {type} from registry", typeof(Clan));
-            return;
-        }
+            if (!objectManager.TryGetObjectWithLogging<Clan>(payload.ClanId, out var clan)) return;
 
-        GameThread.Run(() =>
-        {
+            if (objectManager.Remove(clan) == false)
+            {
+                Logger.Error("Failed to remove {type} from registry", typeof(Clan));
+                return;
+            }
+
             using (new AllowedThread())
             {
                 DestroyClanAction.ApplyInternal(clan, (DestroyClanAction.DestroyClanActionDetails)payload.Details);

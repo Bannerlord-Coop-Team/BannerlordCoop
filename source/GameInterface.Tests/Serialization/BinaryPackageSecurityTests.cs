@@ -142,7 +142,7 @@ public class BinaryPackageSecurityTests
     [Fact]
     public void SpecializedPackages_RoundTripTypedValues()
     {
-        var factory = new BinaryPackageFactory(null);
+        var factory = new BinaryPackageFactory(null, null);
         var enumPackage = Assert.IsType<EnumBinaryPackage>(factory.GetBinaryPackage(VillageHostileAction.Raid));
         byte[] enumData = BinaryPackageSerializer.Serialize(enumPackage);
         Assert.Equal(VillageHostileAction.Raid,

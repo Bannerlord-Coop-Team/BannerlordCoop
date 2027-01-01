@@ -7,9 +7,12 @@ using Common.Tests.Utils;
 using Coop.Core.Server;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Time;
+using Coop.Tests.Server.Services.Telemetry;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using LiteNetLib;
 using Moq;
@@ -23,6 +26,7 @@ using Xunit;
 namespace Coop.Tests.Server;
 
 /// <summary>Verifies what the server logs and publishes when it binds, or fails to bind, its UDP port.</summary>
+[Collection(nameof(LogOutputCollection))]
 public class CoopServerStartTests
 {
     private const string ListeningPrefix = "Server listening on UDP port ";
@@ -133,6 +137,7 @@ public class CoopServerStartTests
             Mock.Of<IMessagePacketHandler>(),
             Mock.Of<IConnectionMessageQueue>(),
             Mock.Of<IServerJoinAdmission>(),
+            Mock.Of<IServerLoadProgress>(),
             Mock.Of<IPeerTerminator>(),
             Mock.Of<IControllerIdProvider>(),
             Mock.Of<IMissionManager>(),
@@ -142,6 +147,7 @@ public class CoopServerStartTests
             new UdpBindDiagnostics(),
             Mock.Of<ICommonSerializer>(),
             Mock.Of<IReliableMessageBatcher<NetPeer>>(),
-            cancellation);
+            cancellation,
+            Mock.Of<IModConfig>());
     }
 }

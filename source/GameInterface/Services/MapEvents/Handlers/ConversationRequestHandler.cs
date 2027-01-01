@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -399,6 +399,21 @@ internal class ConversationRequestHandler : IHandler
     private bool TryAcceptPlayerVersusPlayer(
         NetPeer requestingPeer, NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
     {
+        if (IsSallyOutAgainstCampLeader(request, attacker, defender))
+        {
+            Logger.Debug(
+                "Allowing sally-out against the camp leader. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.AttackerId, request.DefenderId);
+            return true;
+        }
+
+        if (IsBreakInRestart(request, attacker, defender))
+        {
+            Logger.Debug("Allowing break-in restart. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.AttackerId, request.DefenderId);
+            return true;
+        }
+
         if (IsInSiege(attacker.MobileParty) || IsInSiege(defender.MobileParty))
         {
             Logger.Debug(
@@ -435,6 +450,26 @@ internal class ConversationRequestHandler : IHandler
         if (playerPartyInteractionHandler.TryStartSession(requestingPeer, request, attacker, defender))
             CampaignEventDispatcher.Instance.OnPartyEncounter(attacker, defender);
         return false;
+    }
+
+    // A paid break-in restarts with the camp attacking the player now inside the settlement.
+    private static bool IsBreakInRestart(NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
+    {
+        return request.Source == ConversationRestartSource.PlayerEncounter && !request.ArmyTalkEncounter &&
+            !request.ForcePlayerOutFromSettlement && attacker.MapEvent == null && defender.MapEvent == null &&
+            defender.MobileParty.IsBesiegedByCampLeader(attacker.MobileParty);
+    }
+
+    /// <summary>
+    /// Whether the attacker, a party inside a besieged settlement, is sallying out against the defender, the player leading its besieger camp.
+    /// The party inside the settlement is the attacker here. In <see cref="IsBreakInRestart"/> the camp leader is the attacker.
+    /// </summary>
+    private static bool IsSallyOutAgainstCampLeader(
+        NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
+    {
+        return request.Source == ConversationRestartSource.EncounterManager && !request.ArmyTalkEncounter &&
+            attacker.MapEvent == null && defender.MapEvent == null &&
+            attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
 
     /// <summary>
@@ -572,7 +607,7 @@ internal class ConversationRequestHandler : IHandler
             // Mark both players before broadcasting so a synchronous end callback cannot reinsert the pair.
             conversationPartyTracker.BeginPvpConversation(request.AttackerId, request.DefenderId);
 
-            var attackerName = attacker.LeaderHero?.Name?.ToString() ?? attacker.Name?.ToString() ?? "Another player";
+            var attackerName = attacker.LeaderHero?.Name?.ToString() ?? attacker.Name?.ToString();
             shouldDrainNotifications = EnqueuePvpInteractionNotification(
                 new NetworkPlayerInteractionStarted(request.DefenderId, attackerName));
         }

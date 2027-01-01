@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Missions.Battles;
 using NavalDLC.Missions.MissionLogics;
 using NavalDLC.Missions.Objects;
@@ -39,7 +39,7 @@ public sealed class NavalInspectCoopCommand : ICoopCommand
 
     public string Name => "inspect";
 
-    public string Description => "Reports the coop naval battle session and hull state on this client; summary prints one line per hull.";
+    public string Description => "Reports the coop naval battle session and hull state on this client; summary prints one line per hull. The full form also starts the deck send probe, so repeat it after 10 s for sendProbe data.";
 
     public CoopCommandSide Side => CoopCommandSide.Client;
 
@@ -48,7 +48,7 @@ public sealed class NavalInspectCoopCommand : ICoopCommand
         new ExpectedArgs("mode", "summary (or brief) prints a header and one line per hull instead of the full JSON.", false),
     };
 
-    // Reports the full JSON state, or with summary the compact per-hull lines.
+    // Reports the full JSON state and starts the deck send probe, or with summary the compact per-hull lines.
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
         if (!NavalInspectSummary.TryParseMode(args, out bool summary, out var error))
@@ -111,6 +111,8 @@ public sealed class NavalInspectCoopCommand : ICoopCommand
             }).ToArray(),
         };
 
+        // Started after the read, so the first inspect reports recording=false.
+        controller.MissionComponent.AgentMovementHandler.DeckMovementProbe.StartRecording();
         return new CoopCommandResult(true, "NAVAL_INSPECT " + JsonConvert.SerializeObject(state));
     }
 

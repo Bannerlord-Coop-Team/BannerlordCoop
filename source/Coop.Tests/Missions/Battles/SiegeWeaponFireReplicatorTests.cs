@@ -1,6 +1,9 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -10,10 +13,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
+using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
@@ -21,6 +27,9 @@ namespace Coop.Tests.Missions.Battles;
 [Collection("Mission.Current")]
 public class SiegeWeaponFireReplicatorTests
 {
+    private static readonly UIntPtr HostGateEntityPointer = new(5268);
+    private static readonly UIntPtr PeerGateEntityPointer = new(5269);
+
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
@@ -279,6 +288,231 @@ public class SiegeWeaponFireReplicatorTests
     private static bool ReplayProjectile(RangedSiegeWeapon weapon, NetworkSiegeWeaponFired msg, ref bool __result)
     {
         __result = projectileReplay(weapon, msg);
+        return false;
+    }
+
+    [Fact]
+    public void LocallySimulatedRam_PublishesOneGateHit()
+    {
+        var harmony = new Harmony("coop.tests.ram-gate-hit");
+        bool wasEnabled = BattleSpawnConfig.Enabled;
+        bool wasLocalAuthority = SiegeMissionAuthorityGate.IsLocalAuthority;
+        var hits = new List<GateHitByRam>();
+        void Capture(MessagePayload<GateHitByRam> payload) => hits.Add(payload.What);
+
+        BattleSpawnConfig.Enabled = true;
+        BattleSpawnGate.BeginBattle("ram-gate-hit");
+        SiegeMissionAuthorityGate.IsLocalAuthority = false;
+        SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int> { 42 }, new HashSet<int>());
+        MessageBroker.Instance.Subscribe<GateHitByRam>(Capture);
+        try
+        {
+            PatchGateEngineCalls(harmony);
+            harmony.CreateClassProcessor(typeof(CastleGateHitCapturePatch)).Patch();
+#pragma warning disable SYSLIB0050
+            var gate = (CastleGate)FormatterServices.GetUninitializedObject(typeof(CastleGate));
+            var ram = (BatteringRam)FormatterServices.GetUninitializedObject(typeof(BatteringRam));
+#pragma warning restore SYSLIB0050
+            AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(ram, new MissionObjectId(42, false));
+            AccessTools.Method(typeof(CastleGate), "OnHitTaken").Invoke(gate,
+                new object[] { null, null, default(MissionWeapon), ram, 150 });
+
+            var hit = Assert.Single(hits);
+            Assert.Same(gate, hit.Gate);
+            Assert.Same(ram, hit.Ram);
+            Assert.Equal(150, hit.Damage);
+        }
+        finally
+        {
+            MessageBroker.Instance.Unsubscribe<GateHitByRam>(Capture);
+            harmony.UnpatchAll(harmony.Id);
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasLocalAuthority;
+            BattleSpawnGate.EndBattle();
+            BattleSpawnConfig.Enabled = wasEnabled;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MeleeGateHit_AppliesOnceOnTheBattleHost_AndPuppetSwingsDoNotDamageTheLocalGate(bool hitBeforeHostAssignment)
+    {
+        const int gateId = 44;
+        const int damage = 35;
+        const float initialHitPoints = 100f;
+        const int hostEpoch = 7;
+        const string hostId = "host";
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var hostBroker = new MessageBroker();
+        var network = new Mock<IBattleNetwork>();
+        var peer = new Mock<IBattleSession>();
+        peer.SetupGet(x => x.OwnControllerId).Returns("peer");
+        peer.SetupGet(x => x.HostControllerId).Returns(hostId);
+        peer.SetupGet(x => x.HostEpoch).Returns(hostEpoch);
+        var host = new Mock<IBattleSession>();
+        host.SetupGet(x => x.OwnControllerId).Returns(hostId);
+        bool promoted = !hitBeforeHostAssignment;
+        host.SetupGet(x => x.IsLocalHost).Returns(() => promoted);
+        host.SetupGet(x => x.HostEpoch).Returns(() => promoted ? hostEpoch : hostEpoch - 1);
+        var registry = new Mock<INetworkAgentRegistry>();
+        var machineState = new Mock<ISiegeMachineStateReplicator>();
+        using var sender = new SiegeWeaponFireReplicator(network.Object, MessageBroker.Instance, registry.Object,
+            peer.Object, machineState.Object, new SiegeGateHitApplier(), new HostEpochPolicy(),
+            Mock.Of<IRangedSiegeWeaponPresentation>());
+        using var receiver = new SiegeWeaponFireReplicator(Mock.Of<IBattleNetwork>(), hostBroker,
+            Mock.Of<INetworkAgentRegistry>(), host.Object, machineState.Object, new SiegeGateHitApplier(), new HostEpochPolicy(),
+            Mock.Of<IRangedSiegeWeaponPresentation>());
+        network.Setup(x => x.Send(hostId, It.IsAny<IMessage>())).Callback<string, IMessage>((_, message) =>
+        {
+            var hit = ProtoBuf.Serializer.DeepClone(Assert.IsType<NetworkGateWeaponHit>(message));
+            Assert.Equal("gate-test-axe", hit.WeaponItemId);
+            Assert.Equal(1, hit.WeaponUsageIndex);
+            hostBroker.Publish(this, hit);
+        });
+
+        var harmony = new Harmony("coop.tests.melee-gate-hit");
+        bool wasEnabled = BattleSpawnConfig.Enabled;
+        bool wasLocalAuthority = SiegeMissionAuthorityGate.IsLocalAuthority;
+        var previousObjectManager = MBObjectManager.Instance;
+        IntPtr controllers = Marshal.AllocHGlobal(2 * sizeof(int));
+        BattleSpawnConfig.Enabled = true;
+        BattleSpawnGate.BeginBattle("melee-gate-hit");
+        try
+        {
+            PatchGateEngineCalls(harmony);
+            harmony.CreateClassProcessor(typeof(CastleGateMeleeHitPatch)).Patch();
+            var hitter = CreateAgent(AgentControllerType.Player, controllers);
+            var puppet = CreateAgent(AgentControllerType.None, controllers + sizeof(int));
+            registry.Setup(x => x.IsLocallyControlled(hitter)).Returns(true);
+            var weapon = new MissionWeapon(RegisterTestAxe(), null, null) { CurrentUsageIndex = 1 };
+            var hostGate = CreateGate(mission.Instance, gateId, initialHitPoints, HostGateEntityPointer);
+            var peerGate = CreateGate(mission.Instance, gateId, initialHitPoints, PeerGateEntityPointer);
+
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            hostGate.DestructionComponent.TriggerOnHit(puppet, damage, Vec3.Zero, Vec3.Forward, in weapon, 0, null);
+            Assert.Equal(initialHitPoints, hostGate.DestructionComponent.HitPoint);
+
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            peerGate.DestructionComponent.TriggerOnHit(hitter, damage, Vec3.Zero, Vec3.Forward, in weapon, 0, null);
+            Assert.Equal(initialHitPoints, peerGate.DestructionComponent.HitPoint);
+            DrainGameThread();
+            if (hitBeforeHostAssignment)
+            {
+                receiver.Tick(0f);
+                DrainGameThread();
+                Assert.Equal(initialHitPoints, hostGate.DestructionComponent.HitPoint);
+                promoted = true;
+            }
+
+            receiver.Tick(0f);
+            DrainGameThread();
+
+            Assert.Equal(initialHitPoints - damage, hostGate.DestructionComponent.HitPoint);
+
+            receiver.Tick(0f);
+            DrainGameThread();
+            Assert.Equal(initialHitPoints - damage, hostGate.DestructionComponent.HitPoint);
+
+            // Promotion reaches the session one tick before the prefix sees local authority.
+            peer.SetupGet(x => x.IsLocalHost).Returns(true);
+            peer.SetupGet(x => x.HostControllerId).Returns("peer");
+            peer.SetupGet(x => x.HostEpoch).Returns(hostEpoch + 1);
+            var objects = (MBList<MissionObject>)AccessTools.Field(typeof(Mission), "_missionObjects").GetValue(mission.Instance);
+            objects.Remove(hostGate);
+            peerGate.DestructionComponent.TriggerOnHit(hitter, damage, Vec3.Zero, Vec3.Forward, in weapon, 0, null);
+            Assert.Equal(initialHitPoints - damage, peerGate.DestructionComponent.HitPoint);
+            network.Verify(x => x.Send(It.IsAny<string>(), It.IsAny<IMessage>()), Times.Once);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            Marshal.FreeHGlobal(controllers);
+            AccessTools.Property(typeof(MBObjectManager), nameof(MBObjectManager.Instance)).SetValue(null, previousObjectManager);
+            BattleSpawnGate.EndBattle();
+            BattleSpawnConfig.Enabled = wasEnabled;
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasLocalAuthority;
+        }
+    }
+
+    private static void PatchGateEngineCalls(Harmony harmony)
+    {
+        harmony.Patch(AccessTools.Method(typeof(MBAnimation), nameof(MBAnimation.GetActionCodeWithName)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeWeaponFireReplicatorTests), nameof(UseMockActionCode))));
+        harmony.Patch(AccessTools.Method(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents"),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeWeaponFireReplicatorTests), nameof(SkipScriptComponentCache))));
+        harmony.Patch(AccessTools.Method(typeof(WeakGameEntity), nameof(WeakGameEntity.GetGlobalFrame)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeWeaponFireReplicatorTests), nameof(UseIdentityFrame))));
+        harmony.Patch(AccessTools.Method(typeof(WeakGameEntity), nameof(WeakGameEntity.GetScriptCount)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeWeaponFireReplicatorTests), nameof(GetGateScriptCount))));
+        harmony.Patch(AccessTools.Method(typeof(WeakGameEntity), nameof(WeakGameEntity.GetScriptAtIndex)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeWeaponFireReplicatorTests), nameof(GetGateScript))));
+    }
+
+    private static Agent CreateAgent(AgentControllerType controller, IntPtr slot)
+    {
+#pragma warning disable SYSLIB0050
+        var agent = (Agent)FormatterServices.GetUninitializedObject(typeof(Agent));
+#pragma warning restore SYSLIB0050
+        Marshal.WriteInt32(slot, (int)controller);
+        AccessTools.Field(typeof(Agent), "_controllerTypePointer").SetValue(agent, new UIntPtr((ulong)slot.ToInt64()));
+        return agent;
+    }
+
+    private static ItemObject RegisterTestAxe()
+    {
+        var item = new ItemObject("gate-test-axe");
+        item.AddWeapon(new WeaponComponentData(item, WeaponClass.OneHandedAxe, WeaponFlags.MeleeWeapon), null);
+        item.AddWeapon(new WeaponComponentData(item, WeaponClass.TwoHandedAxe, WeaponFlags.MeleeWeapon), null);
+        var objectManager = MBObjectManager.Init();
+        objectManager.RegisterType<ItemObject>("Item", "Items", 1, autoCreateInstance: false);
+        objectManager.RegisterObject(item);
+        return item;
+    }
+
+    private static CastleGate CreateGate(Mission mission, int gateId, float hitPoints, UIntPtr entityPointer)
+    {
+#pragma warning disable SYSLIB0050
+        var gate = (CastleGate)FormatterServices.GetUninitializedObject(typeof(CastleGate));
+        var destruction = (DestructableComponent)FormatterServices.GetUninitializedObject(typeof(DestructableComponent));
+#pragma warning restore SYSLIB0050
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(gate, new MissionObjectId(gateId, false));
+        AccessTools.Field(typeof(UsableMachine), "<DestructionComponent>k__BackingField").SetValue(gate, destruction);
+        destruction.HitPoint = hitPoints;
+        destruction.HeavyHitParticlesThreshold = float.MaxValue;
+
+        var entity = AccessTools.Constructor(typeof(WeakGameEntity), new[] { typeof(UIntPtr) })
+            .Invoke(new object[] { entityPointer });
+        AccessTools.Field(typeof(ScriptComponentBehavior), "_gameEntity").SetValue(destruction, entity);
+        var missionObjects = (MBList<MissionObject>)AccessTools.Field(typeof(Mission), "_missionObjects").GetValue(mission);
+        missionObjects.Add(gate);
+        return gate;
+    }
+
+    private static bool UseIdentityFrame(ref MatrixFrame __result)
+    {
+        __result = MatrixFrame.Identity;
+        return false;
+    }
+
+    private static bool UseMockActionCode(ref int __result)
+    {
+        __result = 0;
+        return false;
+    }
+
+    private static bool GetGateScriptCount(WeakGameEntity __instance, ref int __result)
+    {
+        if (__instance.Pointer != HostGateEntityPointer && __instance.Pointer != PeerGateEntityPointer) return true;
+        __result = 1;
+        return false;
+    }
+
+    private static bool GetGateScript(WeakGameEntity __instance, ref ScriptComponentBehavior __result)
+    {
+        if (__instance.Pointer != HostGateEntityPointer && __instance.Pointer != PeerGateEntityPointer) return true;
+        __result = Mission.Current.MissionObjects.OfType<CastleGate>()
+            .Single(gate => gate.DestructionComponent.GameEntity.Pointer == __instance.Pointer);
         return false;
     }
 

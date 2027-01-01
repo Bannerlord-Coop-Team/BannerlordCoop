@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
@@ -77,7 +77,7 @@ public class LadderForkReplicationTests : IDisposable
         Stub(typeof(AgentEquipmentData), nameof(AgentEquipmentData.Apply), nameof(Wield));
         Stub(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents", nameof(Skip));
         handler = new WeaponPickupHandler(registry.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            network.Object, broker.Object, objects.Object);
+            network.Object, new MissionWeaponMatcher(), broker.Object, objects.Object);
     }
 
     [Fact]

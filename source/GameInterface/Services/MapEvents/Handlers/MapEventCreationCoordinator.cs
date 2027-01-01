@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -49,12 +49,6 @@ internal class MapEventCreationCoordinator : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventCreationCoordinator>();
 
-    /// <summary>
-    /// Statically accessible instance so the (static) <c>StartBattleInternal</c> Harmony prefix can reach the
-    /// DI-wired coordinator. Set on construction by the auto-activated handler registration.
-    /// </summary>
-    internal static MapEventCreationCoordinator Instance { get; private set; }
-
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
@@ -62,6 +56,8 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
+
+    internal bool IsRequestPending => !pendingRequests.IsEmpty;
 
     public MapEventCreationCoordinator(
         IMessageBroker messageBroker,
@@ -78,8 +74,6 @@ internal class MapEventCreationCoordinator : IHandler
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
 
-        Instance = this;
-
         messageBroker.Subscribe<NetworkRequestCreateMapEvent>(Handle_NetworkRequestCreateMapEvent);
         messageBroker.Subscribe<NetworkMapEventCreated>(Handle_NetworkMapEventCreated);
     }
@@ -88,8 +82,6 @@ internal class MapEventCreationCoordinator : IHandler
     {
         messageBroker.Unsubscribe<NetworkRequestCreateMapEvent>(Handle_NetworkRequestCreateMapEvent);
         messageBroker.Unsubscribe<NetworkMapEventCreated>(Handle_NetworkMapEventCreated);
-
-        if (Instance == this) Instance = null;
     }
 
     /// <summary>
@@ -273,6 +265,17 @@ internal class MapEventCreationCoordinator : IHandler
             return false;
         }
 
+        if (IsSallyOutAgainstFormerCampLeader(attacker, defender, request.Flags))
+        {
+            Logger.Warning(
+                "Rejecting sally-out: the besieger camp is no longer led by the defender. RequestId={RequestId}, AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.RequestId,
+                request.AttackerId,
+                request.DefenderId);
+            SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
+            return false;
+        }
+
         if (!TryConsumeApprovedMapEventStart(request, attacker, defender))
         {
             SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
@@ -292,6 +295,15 @@ internal class MapEventCreationCoordinator : IHandler
         var attackerFaction = attacker.MapFaction;
         return settlement?.IsFortification == true && settlement.SiegeEvent != null &&
             attackerFaction != null && !attackerFaction.IsAtWarWith(settlement.MapFaction);
+    }
+
+    // PvP sally-outs are approved only against the camp leader (ConversationRequestHandler.IsSallyOutAgainstCampLeader),
+    // who can break off the siege before this request arrives.
+    private bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    {
+        return MapEventBattleFactory.WillCreateUnforcedSallyOut(attacker, defender, flags) &&
+            playerManager.Contains(attacker.MobileParty) && playerManager.Contains(defender.MobileParty) &&
+            !attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
 
     private void SendCreatedReply(

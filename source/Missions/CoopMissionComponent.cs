@@ -1,4 +1,5 @@
 ﻿using Common.BattleBenchmark;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Battles;
 using Missions.Missiles.Handlers;
@@ -8,6 +9,7 @@ namespace Missions;
 public interface ICoopMissionComponent
 {
     INetworkAgentRegistry AgentRegistry { get; }
+    INetworkWorldItemRegistry WorldItemRegistry { get; }
     /// <summary>Network identities of naval hulls in this mission.</summary>
     INetworkShipRegistry ShipRegistry { get; }
     IMissileHandler MissileHandler { get; }
@@ -18,15 +20,15 @@ public interface ICoopMissionComponent
     IWeaponPickupHandler WeaponPickupHandler { get; }
     IShieldDamageHandler ShieldDamageHandler { get; }
     ICombatHitPresentationHandler CombatHitPresentationHandler { get; }
-    //IAgentDamageHandler AgentDamageHandler { get; }
     IAgentDeathHandler AgentDeathHandler { get; }
-    //INetworkMissileRegistry NetworkMissileRegistry { get; }
     IBattleBenchmarkRecorder BattleBenchmark { get; }
 }
 
 public class CoopMissionComponent : ICoopMissionComponent
 {
     public INetworkAgentRegistry AgentRegistry { get; }
+
+    public INetworkWorldItemRegistry WorldItemRegistry { get; }
 
     public INetworkShipRegistry ShipRegistry { get; }
 
@@ -43,16 +45,14 @@ public class CoopMissionComponent : ICoopMissionComponent
 
     public ICombatHitPresentationHandler CombatHitPresentationHandler { get; }
 
-    //public IAgentDamageHandler AgentDamageHandler { get; }
-
     public IAgentDeathHandler AgentDeathHandler { get; }
 
     public IBattleBenchmarkRecorder BattleBenchmark { get; }
 
-    //public INetworkMissileRegistry NetworkMissileRegistry { get; }
 
     public CoopMissionComponent(
         INetworkAgentRegistry agentRegistry,
+        INetworkWorldItemRegistry worldItemRegistry,
         INetworkShipRegistry shipRegistry,
         IMissileHandler missileHandler,
         IAgentMovementHandler agentMovementHandler,
@@ -62,13 +62,12 @@ public class CoopMissionComponent : ICoopMissionComponent
         IWeaponPickupHandler weaponPickupHandler,
         IShieldDamageHandler shieldDamageHandler,
         ICombatHitPresentationHandler combatHitPresentationHandler,
-        //IAgentDamageHandler agentDamageHandler,
         IAgentDeathHandler agentDeathHandler,
-        //INetworkMissileRegistry networkMissileRegistry
         IBattleBenchmarkRecorder battleBenchmark
         )
     {
         AgentRegistry = agentRegistry;
+        WorldItemRegistry = worldItemRegistry;
         ShipRegistry = shipRegistry;
         MissileHandler = missileHandler;
         AgentMovementHandler = agentMovementHandler;
@@ -78,9 +77,7 @@ public class CoopMissionComponent : ICoopMissionComponent
         WeaponPickupHandler = weaponPickupHandler;
         ShieldDamageHandler = shieldDamageHandler;
         CombatHitPresentationHandler = combatHitPresentationHandler;
-        //AgentDamageHandler = agentDamageHandler;
         AgentDeathHandler = agentDeathHandler;
-        //NetworkMissileRegistry = networkMissileRegistry;
         BattleBenchmark = battleBenchmark;
     }
 }

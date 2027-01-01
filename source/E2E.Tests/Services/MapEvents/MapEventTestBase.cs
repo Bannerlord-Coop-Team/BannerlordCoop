@@ -1,9 +1,10 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -14,6 +15,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.TroopRosters.Interfaces;
+using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
 using LiteNetLib;
@@ -35,6 +37,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -57,9 +60,9 @@ public abstract class MapEventTestBase : IDisposable
     /// </summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
-    protected MapEventTestBase(ITestOutputHelper output)
+    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null)
     {
-        TestEnvironment = new E2ETestEnvironment(output);
+        TestEnvironment = new E2ETestEnvironment(output, configureDependencies: configureDependencies);
 
         MapEventDisabledMethods = new List<MethodBase>
         {
@@ -158,6 +161,60 @@ public abstract class MapEventTestBase : IDisposable
         );
     }
 
+    protected (MapEventContext Battle, string DefenderHeroId, string TroopId) CreatePlayerDefendedFieldBattle()
+    {
+        var battle = CreateServerMapEvent();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        string? defenderId = null;
+        Server.Call(() =>
+        {
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(defender.LeaderHero, out defenderId));
+        });
+        RegisterAsPlayerParty("Defender", defenderId!, battle.DefenderPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "Defender");
+        return (battle, defenderId!, troopId);
+    }
+
+    protected (MobileParty Attacker, MobileParty Defender, CharacterObject Troop) PrepareFieldBattleAtWar(
+        MapEventContext battle, string troopId, string defeatedPartyId)
+    {
+        var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+        var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+        foreach (var party in new[] { attacker, defender })
+        {
+            KingdomTestSetup.PutInNewKingdomAndActivate(party);
+            var leader = party.LeaderHero;
+            leader.Occupation = Occupation.Lord;
+            if (!party.MemberRoster.Contains(leader.CharacterObject))
+                party.MemberRoster.AddToCounts(leader.CharacterObject, 1);
+            leader.PartyBelongedTo = party;
+        }
+
+        var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+        Server.GetRegisteredObject<MobileParty>(defeatedPartyId).MemberRoster.AddToCounts(troop, 1, false, 1);
+        FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+        Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+        EnsureEncounterModel();
+        new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+        Campaign.Current.Models.BattleRewardModel = new GuaranteedBattleLootModel();
+        return (attacker, defender, troop);
+    }
+
+    // Give the first winner the captures and items regardless of traits and the neutral joiner's contribution.
+    private sealed class GuaranteedBattleLootModel : DefaultBattleRewardModel
+    {
+        public override void GetCaptureMemberChancesForWinnerParties(MapEvent endedMapEvent,
+            MBReadOnlyList<MapEventParty> winnerParties, out MBList<KeyValuePair<MapEventParty, float>> woundedMemberChances,
+            out MBList<KeyValuePair<MapEventParty, float>> healthyMemberChances)
+        {
+            woundedMemberChances = healthyMemberChances = new() { new(winnerParties[0], 1f) };
+        }
+
+        public override MBList<KeyValuePair<MapEventParty, float>> GetLootItemChancesForWinnerParties(
+            MBReadOnlyList<MapEventParty> winnerParties, PartyBase defeatedParty) => new() { new(winnerParties[0], 1f) };
+    }
+
     /// <summary>
     /// Creates a <see cref="CreateServerMapEvent"/> battle fought over a settlement with the given siege battle type.
     /// </summary>
@@ -206,6 +263,16 @@ public abstract class MapEventTestBase : IDisposable
     protected static GauntletMapEventVisual MockMapEventVisual()
         => ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
 
+    protected void ClearMessages()
+    {
+        Server.NetworkSentMessages.Clear();
+        foreach (var client in Clients)
+        {
+            client.NetworkSentMessages.Clear();
+            client.InternalMessages.Clear();
+        }
+    }
+
     // Stub camp joins and side initialization so fixtures can create sieges without town positions or a siege model.
     protected static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
     {
@@ -213,6 +280,13 @@ public abstract class MapEventTestBase : IDisposable
         AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
         AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
     };
+
+    // Assault fixtures supply both leaders and have no world data for fortification bonuses.
+    protected IEnumerable<MethodBase> SiegeAssaultDisabledMethods => MapEventDisabledMethods
+        .Concat(SiegeCreationDisabledMethods)
+        .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
 
     /// <summary>
     /// Creates a registered siege graph. Callers must disable <see cref="SiegeCreationDisabledMethods"/>.
@@ -227,6 +301,92 @@ public abstract class MapEventTestBase : IDisposable
         siegeEvent.BesiegerCamp._besiegerParties.Add(besieger);
         siegeEvent.BesiegerCamp._leaderParty = besieger;
         siegeEvent.BesiegerCamp._faction = besieger.MapFaction;
+    }
+
+    /// <summary>Starts a relief party's attack on the sole besieger, with no garrison joining the battle.</summary>
+    protected MapEventContext CreateOutsideBattle()
+    {
+        var attackerId = CreateServerParty();
+        var defenderId = CreateServerParty();
+        string? battleId = null;
+        Server.Call(() =>
+        {
+            var attacker = Server.GetRegisteredObject<MobileParty>(attackerId);
+            var defender = Server.GetRegisteredObject<MobileParty>(defenderId);
+            CreateReplicableSiegeEvent(GameObjectCreator.CreateInitializedObject<Settlement>(), defender);
+            var component = SiegeOutsideEventComponent.CreateSiegeOutsideMapEvent(attacker.Party, defender.Party);
+            Assert.True(Server.ObjectManager.TryGetId(component.MapEvent, out battleId));
+        }, MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
+            .Append(AccessTools.Method(typeof(SiegeOutsideEventComponent), nameof(SiegeOutsideEventComponent.AddMapEventParties)))
+            .ToList());
+
+        return new MapEventContext(battleId!, attackerId, defenderId);
+    }
+
+    /// <summary>Creates a replicated wall assault on a castle, with its owner and the besieger leading the two sides.</summary>
+    protected (string CastleId, string OwnerPartyId, string BesiegerId) CreateCastleAssault()
+    {
+        var castleId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var ownerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var besiegerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
+
+        Server.Call(() =>
+        {
+            var castle = Server.GetRegisteredObject<Settlement>(castleId);
+            var owner = Server.GetRegisteredObject<MobileParty>(ownerPartyId);
+            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
+            CreateReplicableSiegeEvent(castle, besieger);
+            castle.SetSettlementComponent(Server.GetRegisteredObject<Town>(townId));
+            Assert.True(Server.ObjectManager.TryGetId(owner.ActualClan, out var ownerClanId));
+            TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
+            VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, besieger.MapFaction);
+            SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, castle.Party);
+        }, SiegeAssaultDisabledMethods);
+
+        return (castleId, ownerPartyId, besiegerId);
+    }
+
+    /// <summary>Connects the player with their party and starting menu for this side of a <see cref="CreateCastleAssault"/> battle.</summary>
+    protected void StageClientOnAssault(EnvironmentInstance client, string castleId, string playerPartyId, bool playerIsBesieger)
+    {
+        const string controllerId = "PlayerOne";
+        client.Call(() =>
+        {
+            var playerParty = client.GetRegisteredObject<MobileParty>(playerPartyId);
+            Campaign.Current.MainParty = playerParty;
+            Game.Current.PlayerTroop = playerParty.LeaderHero.CharacterObject;
+            client.Resolve<IControllerIdProvider>().SetControllerId(controllerId);
+            var castle = client.GetRegisteredObject<Settlement>(castleId);
+            Assert.True(castle.IsCastle);
+            Assert.True(castle.Party.MapEvent.IsSiegeAssault);
+            Assert.Null(playerParty.CurrentSettlement);
+
+            Campaign.Current.MapStateData ??= new MapStateData();
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu("encounter", "Encounter", new EncounterGameMenuBehavior().game_menu_encounter_on_init);
+            starter.AddGameMenu("menu_settlement_taken", "Settlement taken", _ => { });
+            var state = Game.Current.GameStateManager.CreateState<MapState>();
+            state._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
+            state._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
+            state._menuContext.GameMenu.StringId = playerIsBesieger ? "encounter" : "join_siege_event";
+            Game.Current.GameStateManager._gameStates.Add(state);
+        });
+
+        string? heroId = null;
+        string? clanId = null;
+        string? characterObjectId = null;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(playerPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out heroId));
+            Assert.True(Server.ObjectManager.TryGetId(party.ActualClan, out clanId));
+            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero.CharacterObject, out characterObjectId));
+        });
+
+        RegisterAsPlayerParty(controllerId, heroId!, playerPartyId, clanId!, characterObjectId!);
+        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
     }
 
     // The harness campaign has no encounter model, which distance checks and party searches read.
@@ -1129,6 +1289,22 @@ public abstract class MapEventTestBase : IDisposable
     // PlayerEncounter
     // ------------------------------------------------------------------
 
+    /// <summary>Makes the first client play the first party and the other client the second, each in an encounter with the battle.</summary>
+    protected void SetClientEncounters(string mapEventId, string firstPartyId, string secondPartyId)
+    {
+        foreach (var client in Clients)
+        {
+            client.Call(() =>
+            {
+                var partyId = client == Clients.First() ? firstPartyId : secondPartyId;
+                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
+                Game.Current.PlayerTroop = MobileParty.MainParty.LeaderHero.CharacterObject;
+            });
+            EnableHeadlessEncounterFinish(client);
+            SetMockPlayerEncounter(client, mapEventId: mapEventId);
+        }
+    }
+
     /// <summary>
     /// Installs a mocked <see cref="PlayerEncounter"/> as <c>PlayerEncounter.Current</c> on the given
     /// <paramref name="instance"/>. <see cref="PlayerEncounter"/> is a per-campaign engine singleton whose
@@ -1287,5 +1463,24 @@ public abstract class MapEventTestBase : IDisposable
         var states = Game.Current.GameStateManager;
         states._gameStates.Add(states.CreateState<InventoryState>());
         return false;
+    }
+
+    /// <summary>Adds a menu with vanilla's own options, read from the menus the behavior registers, because some callbacks are lambdas.</summary>
+    protected static CampaignGameStarter AddVanillaMenu(EncounterGameMenuBehavior behavior, string menuId,
+        params (string OptionId, string Text, bool IsLeave)[] options)
+    {
+        var vanillaMenus = new GameMenuManager();
+        behavior.AddGameMenus(new CampaignGameStarter(vanillaMenus, Campaign.Current.ConversationManager));
+        var vanillaOptions = vanillaMenus.GetGameMenu(menuId).MenuOptions;
+
+        var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+        starter.AddGameMenu(menuId, menuId, _ => { });
+        foreach (var (optionId, text, isLeave) in options)
+        {
+            var vanilla = vanillaOptions.Single(option => option.IdString == optionId);
+            starter.AddGameMenuOption(menuId, optionId, text, vanilla.OnCondition, vanilla.OnConsequence, isLeave: isLeave);
+        }
+
+        return starter;
     }
 }

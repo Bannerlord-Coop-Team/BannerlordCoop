@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Settlements.Interfaces;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Linq;
@@ -68,7 +69,7 @@ internal class PoachersMenuPatches
     {
         if (Behavior.Instance?._poachersParty != null) return;
         args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=CoopPoachersPreparing}Waiting for the poachers party.");
+        args.Tooltip = new TextObject("{=str_coop_issue_poachers_preparing}Waiting for the poachers party.");
     }
 
     [HarmonyPatch(nameof(Behavior.poachers_menu_back_condition))]
@@ -77,6 +78,15 @@ internal class PoachersMenuPatches
     {
         if (Behavior.Instance is Quest quest && quest._poachersParty == null)
             __result = true;
+    }
+
+    [HarmonyPatch(nameof(Behavior.poachers_menu_back_consequence))]
+    [HarmonyPrefix]
+    private static bool BackPrefix()
+    {
+        if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+        settlements.LeaveQuestVillage();
+        return false;
     }
 }
 

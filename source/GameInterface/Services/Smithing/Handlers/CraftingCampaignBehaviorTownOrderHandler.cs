@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Registry.Auto;
@@ -198,6 +199,9 @@ internal class CraftingCampaignBehaviorTownOrderHandler : IHandler
             var craftedItem = data.CraftedItem;
             var town = data.Town;
             var completerHero = data.CompleterHero;
+
+            // Only the smithing UI sets this in vanilla, and the pay and order result below both read it
+            craftingBehavior.SetCurrentItemModifier(data.WeaponModifier);
 
             // Replace TaleWorlds implementation
             int amount = craftingBehavior.CalculateOrderPriceDifference(craftingOrder, craftedItem);

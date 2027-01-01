@@ -33,9 +33,10 @@ public interface IMissionManager
 
     /// <summary>
     /// Resolve a relay target only when source and target are current members of the named instance, naming the
-    /// source's controller so the receiver can gate the forwarded payload on its own view of membership.
+    /// source's controller and credential so the receiver can gate the forwarded payload on its own view of membership.
     /// </summary>
-    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId);
+    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId,
+        out NetPeer peer, out (string ControllerId, Guid PeerCredential) source);
 
     /// <summary>Immediately fence relay traffic tied to a peer before its queued leave or disconnect.</summary>
     void RevokeRelay(NetPeer peer);
@@ -381,10 +382,11 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
         }
     }
 
-    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId)
+    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId,
+        out NetPeer peer, out (string ControllerId, Guid PeerCredential) source)
     {
         peer = null;
-        sourceControllerId = null;
+        source = default;
 
         if (sourcePeer == null || string.IsNullOrEmpty(instanceId))
             return false;
@@ -409,7 +411,7 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
             }
 
             peer = targetMembership.Peer;
-            sourceControllerId = sourceMembership.ControllerId;
+            source = (sourceMembership.ControllerId, sourceMembership.PeerCredential);
             return true;
         }
     }

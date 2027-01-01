@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
@@ -54,7 +54,7 @@ public interface IAgentActionHandler : IPacketHandler, IDisposable
     /// </summary>
     void ConfigureStationSeats(IShipStationSeats seats);
 
-    /// <summary>[Game thread] Reapply retained defend input after continuous movement replay.</summary>
+    /// <summary>[Game thread] Reapply retained defend input and pending stance after continuous movement replay.</summary>
     void RefreshRemoteGuardStatesAfterMovement();
 }
 
@@ -93,6 +93,11 @@ public class AgentActionHandler : IAgentActionHandler
     private readonly Dictionary<Guid, LocalAgentActionState> _localAgentStates =
         new Dictionary<Guid, LocalAgentActionState>();
 
+    // Reused each post-tick poll and cleared after it, so no agent reference outlives the frame.
+    private readonly List<CoopAgentInfo> polledAgents = new List<CoopAgentInfo>();
+    // Built once so sending doesn't allocate a closure every frame.
+    private readonly Action<AgentActionPacket, byte[]> sendToAll;
+
     private float ambientActionSpeedSampleElapsed;
     private bool _disposed;
 
@@ -116,6 +121,8 @@ public class AgentActionHandler : IAgentActionHandler
         public Agent.GuardMode ActionGuardMode;
         public bool Action0WasExplicitlyDiscrete;
         public bool Action1WasExplicitlyDiscrete;
+        public bool HasPublishedAction0;
+        public bool HasPublishedAction1;
         public bool Action0WasDefending;
         public bool Action1WasDefending;
         // A sent reaction makes the next guard snapshot explicit so the receiver can resume replay.
@@ -126,6 +133,7 @@ public class AgentActionHandler : IAgentActionHandler
         public bool AwaitingMountedGuardPose;
         public bool IsMounted;
         public bool IsPlayerControlled;
+        public bool CrouchMode;
         public bool HasAction0DefendingAction;
         public bool HasAction1DefendingAction;
         public int Action0DefendingAction;
@@ -157,9 +165,12 @@ public class AgentActionHandler : IAgentActionHandler
         this.remoteActionProcessor = remoteActionProcessor;
         this.guardReactionHandler = guardReactionHandler;
         this.locationAuthorityState = locationAuthorityState;
+        sendToAll = (packet, data) => client.SendAll(packet, data);
 
         this.packetManager.RegisterPacketHandler(this);
         this.messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        agentRegistry.AgentRemoved += OnAgentRemoved;
+        agentRegistry.AgentsCleared += OnAgentsCleared;
     }
 
     public PacketType PacketType => PacketType.AgentAction;
@@ -198,17 +209,11 @@ public class AgentActionHandler : IAgentActionHandler
 
         if (afterNativeTick)
         {
-            foreach (CoopAgentInfo info in agentRegistry.GetAgents(
-                controllerIdProvider.ControllerId))
-            {
-                PollAgentAction(
-                    info,
-                    afterNativeTick: true,
-                    sampleAmbientActionSpeed,
-                    ref ids,
-                    ref actions,
-                    ref sequences);
-            }
+            PollOwnedAgents(
+                sampleAmbientActionSpeed,
+                ref ids,
+                ref actions,
+                ref sequences);
         }
         else
         {
@@ -240,7 +245,33 @@ public class AgentActionHandler : IAgentActionHandler
             actions,
             sequences,
             client.GetMaxUnreliablePayloadBytes(),
-            (packet, data) => client.SendAll(packet, data));
+            sendToAll);
+    }
+
+    private void PollOwnedAgents(
+        bool sampleAmbientActionSpeed,
+        ref List<Guid> ids,
+        ref List<AgentActionData> actions,
+        ref List<long> sequences)
+    {
+        agentRegistry.GetAgents(controllerIdProvider.ControllerId, polledAgents);
+        try
+        {
+            for (int i = 0; i < polledAgents.Count; i++)
+            {
+                PollAgentAction(
+                    polledAgents[i],
+                    afterNativeTick: true,
+                    sampleAmbientActionSpeed,
+                    ref ids,
+                    ref actions,
+                    ref sequences);
+            }
+        }
+        finally
+        {
+            polledAgents.Clear();
+        }
     }
 
     private void PollAgentAction(
@@ -288,7 +319,10 @@ public class AgentActionHandler : IAgentActionHandler
                 || state.BroadcastEquipmentRevision != state.EquipmentRevision);
         bool isPlayerControlled =
             agent.Controller == AgentControllerType.Player;
+        bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
+        bool crouchChanged = hadState ? state.CrouchMode != crouchMode : crouchMode;
         bool isMounted = agent.HasMount;
+        AgentActionData.FootLocomotionChannels footLocomotion = CaptureFootLocomotion(agent, actionChannels);
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -371,15 +405,19 @@ public class AgentActionHandler : IAgentActionHandler
         bool guardedControllerRoleChanged = guardWasOrIsHeld && state.IsPlayerControlled != isPlayerControlled;
         bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
         bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
+        bool isOrderIssuer = agent == Mission.Current.MainAgent;
+        bool orderGesture = AgentActionData.IsVoiceOwnedOrderGesture(agent, actionChannels);
         bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
         bool action1Discrete = IsDiscreteAction(actionChannels.Channel1);
 
         // Native command actions are untyped, so recognize the main agent's order gesture by action name.
-        if (agent == Mission.Current.MainAgent)
+        if (isOrderIssuer)
         {
             action0Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel0.Index);
             action1Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel1.Index);
         }
+        // Sending the same gesture as a discrete action would restart it after voice replay.
+        if (orderGesture) action1Discrete = false;
 
         // Point-driven location performances replicate semantically. Only non-point ambient actions use this stream.
         bool locationAmbientAgent =
@@ -393,14 +431,12 @@ public class AgentActionHandler : IAgentActionHandler
         bool mountedGuardActive = isPlayerControlled && isMounted && AgentActionData.IsGuardMode(guardMode);
         bool matchingMountedPose = mountedGuardActive && !hasGuardReaction && observedGuard.Mode == guardMode
             && observedGuard.Channel == AgentActionData.SelectGuardChannels(actionChannels, isMounted).Action;
-        int heldGuardChannel = heldGuardUnchanged
-            ? GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard)
-            : -1;
+        int heldGuardChannel = GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard);
         var (omittedGuardChannel, publishMountedGuardPose, awaitingMountedGuardPose) = GetGuardPublication(
             heldGuardChannel,
             in state,
             mountedGuard: (Active: mountedGuardActive, MatchingPose: matchingMountedPose, DirectionChanged: guardChanged),
-            requiresExplicitSnapshot: guardContextChanged || hasGuardReaction);
+            requiresExplicitSnapshot: !heldGuardUnchanged || guardContextChanged || hasGuardReaction);
         bool publishAction0Speed =
             omittedGuardChannel != 0 && CanPublishActionSpeed(
                 actionChannels.Channel0.Index,
@@ -433,14 +469,16 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction1PublishedSpeed,
             state.Action1Speed,
             out bool action1SpeedChanged);
+        bool releasesFootChannel =
+            (state.HasPublishedAction0 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 0, actionChannels.Channel0.Index))
+            || (state.HasPublishedAction1 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 1, actionChannels.Channel1.Index));
+        bool shouldPublishState = defendChanged || guardChanged || guardedMountStateChanged
+            || guardedControllerRoleChanged || publishMountedGuardPose || crouchChanged
+            || equipmentChanged || pilotSeatChanged || releasesFootChannel;
         if (!action0Changed && !action1Changed
-            && !action0SpeedChanged && !action1SpeedChanged
-            && !defendChanged && !guardChanged
-            && !publishMountedGuardPose
-            && !guardedMountStateChanged
-            && !guardedControllerRoleChanged
-            && !equipmentChanged
-            && !pilotSeatChanged)
+            && !action0SpeedChanged && !action1SpeedChanged && !shouldPublishState)
         {
             if (hadState)
             {
@@ -488,22 +526,14 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action0WasExplicitlyDiscrete,
                 action0SpeedChanged)
-            || HasPublishableActionChanged(
+            || (!orderGesture && HasPublishableActionChanged(
                 action1Changed,
                 omittedGuardChannel == 1 || action1GuardLocomotionChurn,
                 action1Discrete,
                 locationAmbientAgent,
                 hadState && state.Action1WasExplicitlyDiscrete,
-                action1SpeedChanged);
-        bool broadcast =
-            defendChanged
-            || guardChanged
-            || publishMountedGuardPose
-            || guardedMountStateChanged
-            || guardedControllerRoleChanged
-            || discreteActionChanged
-            || equipmentChanged
-            || pilotSeatChanged;
+                action1SpeedChanged));
+        bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
@@ -530,6 +560,7 @@ public class AgentActionHandler : IAgentActionHandler
         state.Action1WasDefending = action1Defending;
         state.IsMounted = isMounted;
         state.IsPlayerControlled = isPlayerControlled;
+        state.CrouchMode = crouchMode;
         UpdateDefendingAction(
             actionChannels.Channel0,
             ref state.HasAction0DefendingAction,
@@ -558,7 +589,14 @@ public class AgentActionHandler : IAgentActionHandler
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
             equipment,
-            omittedGuardChannel);
+            omittedGuardChannel,
+            footLocomotion,
+            crouchMode);
+        // A settled guard omission can leave the previous replicated pose installed.
+        if (omittedGuardChannel != 0)
+            state.HasPublishedAction0 = actionData.PublishesActionOn(0);
+        if (omittedGuardChannel != 1)
+            state.HasPublishedAction1 = actionData.PublishesActionOn(1);
         state.SentGuardReaction = hasGuardReaction;
         state.AwaitingMountedGuardPose = awaitingMountedGuardPose;
         _localAgentStates[info.AgentId] = state;
@@ -627,26 +665,35 @@ public class AgentActionHandler : IAgentActionHandler
                     && agent.CurrentlyUsedGameObject == null
                     && (actionChannels.Channel0.Index != ActionIndexCache.act_none.Index
                         || actionChannels.Channel1.Index != ActionIndexCache.act_none.Index);
+                bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
                 bool hasEquipment = AgentEquipmentData.TryCapture(agent, out var equipment);
                 if (!AgentActionData.IsGuardInputHeld(defendFlags, guardMode)
                     && !locationAmbient
+                    && !crouchMode
                     && !pilotSeat.HasValue
                     && !hasEquipment)
                     continue;
 
-                (ids ??= new List<Guid>()).Add(info.AgentId);
+                AgentActionData.FootLocomotionChannels footLocomotion = CaptureFootLocomotion(agent, actionChannels);
                 int omittedGuardChannel = GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard);
-                var action = new AgentActionData(agent, actionChannels, defendFlags, guardMode,
+                var snapshot = new AgentActionData(agent, actionChannels, defendFlags, guardMode,
                     guardReactionChannel: -1,
-                    action0Speed: omittedGuardChannel == 0 ? null : AgentActionData.GetCurrentActionSpeed(agent, 0),
-                    action1Speed: omittedGuardChannel == 1 ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
+                    action0Speed: omittedGuardChannel == 0
+                        ? null : AgentActionData.GetCurrentActionSpeed(agent, 0),
+                    action1Speed: omittedGuardChannel == 1
+                        ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
                     capturedEquipment: hasEquipment ? equipment : null,
-                    omittedGuardChannel: omittedGuardChannel);
+                    omittedGuardChannel: omittedGuardChannel,
+                    footLocomotion: footLocomotion,
+                    crouchMode: crouchMode);
+                // Catch-up reaches only the joiner, so only a broadcast can clear an override for every peer.
+                state.HasPublishedAction0 |= snapshot.PublishesActionOn(0);
+                state.HasPublishedAction1 |= snapshot.PublishesActionOn(1);
+                _localAgentStates[info.AgentId] = state;
+
+                (ids ??= new List<Guid>()).Add(info.AgentId);
                 (actions ??= new List<AgentActionData>()).Add(
-                    PrepareEquipmentSnapshot(
-                        info,
-                        action.WithPilotSeat(pilotSeat),
-                        catchUp: true));
+                    PrepareEquipmentSnapshot(info, snapshot.WithPilotSeat(pilotSeat), catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
 
@@ -798,6 +845,21 @@ public class AgentActionHandler : IAgentActionHandler
             remoteActionProcessor.GetOutgoingBattleHostEpoch());
     }
 
+    // Only removal drops the state: an authority move keeps it so the sequence stays increasing if authority returns.
+    private void OnAgentRemoved(CoopAgentInfo info) =>
+        GameThread.RunSafe(() =>
+        {
+            if (!_disposed) _localAgentStates.Remove(info.AgentId);
+        });
+
+    private void OnAgentsCleared() =>
+        GameThread.RunSafe(() =>
+        {
+            if (!_disposed) _localAgentStates.Clear();
+        });
+
+    internal bool HasLocalActionState(Guid agentId) => _localAgentStates.ContainsKey(agentId);
+
     private void Handle_BattleHostAssigned(
         MessagePayload<BattleHostAssignmentApplied> payload)
     {
@@ -812,6 +874,36 @@ public class AgentActionHandler : IAgentActionHandler
 
         remoteActionProcessor.Receive((AgentActionPacket)packet);
     }
+
+    private AgentActionData.FootLocomotionChannels CaptureFootLocomotion(
+        Agent agent, AgentActionData.ActionChannels actionChannels)
+    {
+        // Only ordinary human agents outside coop location missions, without mounts or game-object
+        // control, use native foot locomotion.
+        if (!agent.IsHuman || agent.HasMount || locationAuthorityState.IsCoopLocationMissionActive
+            || agent.CurrentlyUsedGameObject != null)
+            return AgentActionData.FootLocomotionChannels.None;
+
+        var channels = AgentActionData.FootLocomotionChannels.Captured;
+        if (IsFootLocomotionChannel(actionChannels.Channel0))
+            channels |= AgentActionData.FootLocomotionChannels.Channel0;
+        if (IsFootLocomotionChannel(actionChannels.Channel1))
+            channels |= AgentActionData.FootLocomotionChannels.Channel1;
+        return channels;
+    }
+
+    private static bool IsFootLocomotionChannel(AgentActionData.ActionChannel action) =>
+        action.Index >= 0 && (action.Type == Agent.ActionCodeType.Idle
+            || (action.Type == Agent.ActionCodeType.Other && AgentActionData.IsFootLocomotionAction(action.Index)));
+
+    internal static bool IsFootLocomotion(string actionName) =>
+        actionName == "act_idle"
+        || actionName.StartsWith("act_walk_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_run_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_turn_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_walk_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_run_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_turn_", StringComparison.Ordinal);
 
     private static bool CanPublishActionSpeed(
         int action,
@@ -1184,6 +1276,8 @@ public class AgentActionHandler : IAgentActionHandler
         _disposed = true;
 
         messageBroker.Unsubscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        agentRegistry.AgentRemoved -= OnAgentRemoved;
+        agentRegistry.AgentsCleared -= OnAgentsCleared;
         packetManager.RemovePacketHandler(this);
         remoteActionProcessor.Dispose();
         guardReactionHandler.Dispose();

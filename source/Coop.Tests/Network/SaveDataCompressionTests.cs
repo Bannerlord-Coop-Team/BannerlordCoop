@@ -23,6 +23,6 @@ public class SaveDataCompressionTests
         Assert.InRange(chunks.Last().Length, 1, chunkSize);
         byte[] compressed = chunks.SelectMany(chunk => chunk).ToArray();
         Assert.Equal(compressed.Length, compressedSize);
-        Assert.Equal(data, SaveDataCompression.Decompress(compressed));
+        Assert.Equal(data, SaveDataCompression.Decompress(compressed, data.Length));
     }
 }

@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
+using GameInterface.Localization;
 using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
@@ -23,7 +24,7 @@ internal class ClanPartiesVMPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClanPartiesVMPatches>();
 
-    private const string PlayerHeroRejectedMessage = "Failed to change clan party leader because hero is a player.";
+    private static TextObject PlayerHeroRejectedMessage => new TextObject("{=str_coop_clan_party_leader_player_rejected}Failed to change clan party leader because hero is a player.");
 
     [HarmonyPatch(nameof(ClanPartiesVM.GetCanCreateNewParty))]
     [HarmonyPrefix]
@@ -68,7 +69,7 @@ internal class ClanPartiesVMPatches
             Logger.Error($"Rejecting new clan mobile party because newLeader is a player hero ({newLeader.StringId}).");
 
             // Inform client of rejected clan party leader change
-            InformationManager.DisplayMessage(new InformationMessage(PlayerHeroRejectedMessage));
+            InformationText.Show(PlayerHeroRejectedMessage);
             return false;
         }
 
@@ -123,7 +124,7 @@ internal class ClanPartiesVMPatches
             Logger.Error($"Rejecting change of leader in clan mobile party because newLeader is a player hero ({newLeader.StringId}).");
 
             // Inform client of rejected clan party leader change
-            InformationManager.DisplayMessage(new InformationMessage(PlayerHeroRejectedMessage));
+            InformationText.Show(PlayerHeroRejectedMessage);
             return false;
         }
 
@@ -145,7 +146,7 @@ internal class ClanPartiesVMPatches
             Logger.Error($"Rejecting change of leader in clan mobile party because oldLeader is a player hero ({oldLeader.StringId}).");
 
             // Inform client of rejected clan party leader change
-            InformationManager.DisplayMessage(new InformationMessage(PlayerHeroRejectedMessage));
+            InformationText.Show(PlayerHeroRejectedMessage);
             return false;
         }
 

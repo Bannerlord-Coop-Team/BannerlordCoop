@@ -12,6 +12,7 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -202,6 +203,61 @@ public class BarterClientCompletionTests : MapEventTestBase
         });
     }
 
+    [Fact]
+    public void BanditBarter_AcceptedResult_InsideSettlement_FinishesWithoutLeavingSettlement()
+    {
+        const string banditPartyId = "settlement-bandit-party";
+        const string requestId = "bandit-settlement-completion";
+        var client = Clients.First();
+        var (playerHeroId, playerPartyId, targetHeroId, targetPartyId) = CreateBarterParties(client);
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        EnableHeadlessEncounterFinish(client);
+        SetMockPlayerEncounter(client, targetPartyId);
+
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(targetPartyId, out var targetParty));
+            Assert.True(client.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+            var previousMainParty = Campaign.Current.MainParty;
+            var previousSettlement = playerParty._currentSettlement;
+            Campaign.Current.MainParty = playerParty;
+            playerParty.IsActive = true;
+            playerParty._currentSettlement = settlement;
+
+            try
+            {
+                var barter = CreateBarter(client, playerHeroId, playerPartyId, targetHeroId, targetPartyId);
+                SetStaticField(typeof(BanditBarterPatch), "pendingBarter", barter);
+                SetStaticField(typeof(BanditBarterPatch), "pendingBanditPartyId", banditPartyId);
+                SetStaticField(typeof(BanditBarterPatch), "pendingRequestId", requestId);
+                SetStaticField(typeof(BanditBarterPatch), "pendingUiActive", true);
+
+                AssertResultClosesUi(
+                    () => BanditBarterPatch.CompleteRequest(
+                        new NetworkBanditBarterResult(
+                            banditPartyId,
+                            accepted: true,
+                            playerGold: 500,
+                            requestId: requestId),
+                        new ThrowingBarterClientPresentation()),
+                    expectedAccepted: true,
+                    conversationParty: targetParty,
+                    expectLeaveEncounter: true,
+                    afterComplete: () =>
+                    {
+                        Assert.Null(PlayerEncounter.Current);
+                        Assert.Same(settlement, playerParty.CurrentSettlement);
+                    });
+            }
+            finally
+            {
+                playerParty._currentSettlement = previousSettlement;
+                Campaign.Current.MainParty = previousMainParty;
+            }
+        });
+    }
+
     private (string playerHeroId, string playerPartyId, string targetHeroId, string targetPartyId)
         CreateBarterParties(EnvironmentInstance client)
     {
@@ -251,7 +307,8 @@ public class BarterClientCompletionTests : MapEventTestBase
         Action completeRequest,
         bool expectedAccepted,
         MobileParty? conversationParty = null,
-        bool expectLeaveEncounter = false)
+        bool expectLeaveEncounter = false,
+        Action? afterComplete = null)
     {
         var harmony = new Harmony($"e2e.barter-client-completion.{Guid.NewGuid():N}");
         barterCloseObserved = false;
@@ -281,8 +338,9 @@ public class BarterClientCompletionTests : MapEventTestBase
             Assert.True(barterCloseObserved);
             Assert.True(barterClosedObserved);
             Assert.Equal(expectedAccepted, BarterManager.Instance.LastBarterIsAccepted);
-            if (conversationParty != null)
+            if (conversationParty != null && PlayerEncounter.Current != null)
                 Assert.Equal(expectLeaveEncounter, PlayerEncounter.LeaveEncounter);
+            afterComplete?.Invoke();
         }
         finally
         {
@@ -293,7 +351,8 @@ public class BarterClientCompletionTests : MapEventTestBase
             conversationPartyOverride = null;
             if (conversationParty != null)
             {
-                PlayerEncounter.LeaveEncounter = false;
+                if (PlayerEncounter.Current != null)
+                    PlayerEncounter.LeaveEncounter = false;
                 Campaign.Current.PlayerEncounter = null;
             }
             harmony.UnpatchAll(harmony.Id);

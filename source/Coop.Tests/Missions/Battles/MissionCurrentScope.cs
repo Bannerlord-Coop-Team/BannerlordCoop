@@ -31,6 +31,10 @@ internal sealed class MissionCurrentScope : IDisposable
         .GetField("<MissionTeamAIType>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("Mission.MissionTeamAIType backing field not found");
 
+    private static readonly PropertyInfo CurrentStateProperty = typeof(Mission)
+        .GetProperty(nameof(Mission.CurrentState))
+        ?? throw new InvalidOperationException("Mission.CurrentState not found");
+
     public Mission Instance { get; }
 
     public MissionCurrentScope()
@@ -39,6 +43,7 @@ internal sealed class MissionCurrentScope : IDisposable
         Instance = (Mission)FormatterServices.GetUninitializedObject(typeof(Mission));
 #pragma warning restore SYSLIB0050
         MissionObjectsField.SetValue(Instance, new MBList<MissionObject>());
+        SetState(Mission.State.Continuing);
         CurrentField.SetValue(null, Instance);
         Assert.Same(Instance, Mission.Current);
     }
@@ -50,6 +55,8 @@ internal sealed class MissionCurrentScope : IDisposable
         Assert.True(Mission.Current.IsSiegeBattle);
         return this;
     }
+
+    public void SetState(Mission.State state) => CurrentStateProperty.SetValue(Instance, state);
 
     public void Dispose() => CurrentField.SetValue(null, null);
 }

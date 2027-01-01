@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 using TaleWorlds.MountAndBlade;
@@ -26,6 +26,8 @@ public sealed class NetworkApplyTournamentDamage : IEvent
     public readonly Blow Blow;
     [ProtoMember(9)]
     public readonly AttackCollisionData CollisionData;
+    [ProtoMember(10)]
+    public readonly bool IsKnockout;
 
     public NetworkApplyTournamentDamage(
         string sessionId,
@@ -36,7 +38,8 @@ public sealed class NetworkApplyTournamentDamage : IEvent
         Guid victimAgentId,
         Guid attackerAgentId,
         Blow blow,
-        AttackCollisionData collisionData)
+        AttackCollisionData collisionData,
+        bool isKnockout)
     {
         SessionId = sessionId;
         MatchId = matchId;
@@ -47,5 +50,6 @@ public sealed class NetworkApplyTournamentDamage : IEvent
         AttackerAgentId = attackerAgentId;
         Blow = blow;
         CollisionData = collisionData;
+        IsKnockout = isKnockout;
     }
 }

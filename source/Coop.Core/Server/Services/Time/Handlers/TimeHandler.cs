@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Interaces;

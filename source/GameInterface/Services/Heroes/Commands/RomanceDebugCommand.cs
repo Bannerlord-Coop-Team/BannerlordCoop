@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.RomanceFlow;
@@ -75,8 +75,12 @@ internal class RomanceDebugCommand
         {
             return Succeeded($"{CommandNamespace}.list; {CommandNamespace}.status <player_hero_id> <npc_hero_id>; " +
                 $"{CommandNamespace}.start|compatible|agree|marry|divorce <player_hero_id> <npc_hero_id>; " +
-                $"{CommandNamespace}.fail_practicalities <first_hero_id> <second_hero_id>. " +
-                "Only start, compatible, fail_practicalities, agree, marry, and divorce require the server console. " +
+                $"{CommandNamespace}.fail_practicalities|repair_marriage <first_hero_id> <second_hero_id>. " +
+                "Only start, compatible, fail_practicalities, agree, marry, repair_marriage and divorce require the server console. " +
+#if DEBUG
+                $"On the client, run {CommandNamespace}.barter_open <proposed_to> <proposer> then {CommandNamespace}.barter_submit <gold>. " +
+                $"On either side, run {CommandNamespace}.barter_state <hero>. " +
+#endif
                 "Divorce does not restore pre-marriage clan or party changes.");
         }
     }
@@ -345,6 +349,51 @@ internal class RomanceDebugCommand
                     : Failed($"Marriage between {playerHero.Name} and {targetHero.Name} did not complete.");
             });
         }
+    }
+
+    /// <summary>Finishes a saved marriage without replaying the wedding, relation gain or payment.</summary>
+    public sealed class RomanceRepairMarriageCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly IMarriageCompletion completion;
+
+        public RomanceRepairMarriageCoopCommand(ICommandObjectResolver resolver, IMarriageCompletion completion)
+        {
+            this.resolver = resolver;
+            this.completion = completion;
+        }
+
+        public string Prefix => CommandNamespace;
+        public string Name => "repair_marriage";
+        public string Description => "Finishes a mutual marriage with mismatched clans or romance.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("first_hero_id", "First hero name or id; quote names with spaces.", true),
+            new ExpectedArgs("second_hero_id", "Second hero name or id; quote names with spaces.", true),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (ModInformation.IsClient) return Failed("Command can only be run on the server.");
+
+            return RunOnGameThread(CommandNamespace + ".repair_marriage", () =>
+            {
+                if (!resolver.TryResolveHero(args[0], out var first, out var error) ||
+                    !resolver.TryResolveHero(args[1], out var second, out error)) return Failed(error);
+
+                var before = DescribePair(first, second);
+                if (!completion.TryRepair(first, second, out error)) return Failed($"{error} {before}");
+                return Succeeded($"Before: {before}\nAfter: {DescribePair(first, second)}");
+            });
+        }
+
+        private static string DescribePair(Hero first, Hero second) =>
+            $"{DescribeHero(first)}, {DescribeHero(second)}, romance={Romance.GetRomanticLevel(first, second)}";
+
+        private static string DescribeHero(Hero hero) =>
+            $"{hero.StringId} (spouse={hero.Spouse?.StringId ?? "none"}, clan={hero.Clan?.StringId ?? "none"}, " +
+            $"party={hero.PartyBelongedTo?.StringId ?? "none"}, governor={hero.GovernorOf?.StringId ?? "none"})";
     }
 
     public sealed class RomanceDivorceCoopCommand : ICoopCommand

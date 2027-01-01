@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
@@ -46,7 +46,7 @@ public class RaidDebugCommands
                 case "toggle":
                     return Succeeded(ApplyRaidAiInterventionConfig(!MapEventConfig.AllowRaidAiIntervention));
                 case "status":
-                    return Succeeded(RaidAiInterventionConfigHandler.StatusText);
+                    return Succeeded(RaidAiInterventionConfigHandler.StatusText.ToString());
                 default:
                     return Failed("Invalid action. Use on, off, toggle, or status.");
             }
@@ -62,13 +62,13 @@ public class RaidDebugCommands
             if (ContainerProvider.TryResolve<RaidAiInterventionConfigHandler>(out var handler))
                 handler.SetAndBroadcast(allow);
 
-            return RaidAiInterventionConfigHandler.StatusText;
+            return RaidAiInterventionConfigHandler.StatusText.ToString();
         }
 
         if (ContainerProvider.TryResolve<INetwork>(out var network))
             network.SendAll(new NetworkRequestRaidAiInterventionConfigChange(allow));
 
-        return RaidAiInterventionConfigHandler.StatusText + " (server update requested)";
+        return RaidAiInterventionConfigHandler.StatusText.ToString() + " (server update requested)";
     }
 
 #if DEBUG

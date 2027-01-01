@@ -8,13 +8,17 @@ namespace Missions.Agents.Handlers;
 /// <summary>Game-thread deck send measurements and DEBUG receiver fault injection, owned by one movement handler.</summary>
 public interface INavalDeckMovementProbe
 {
+    /// <summary>Whether sends are recorded; off until <see cref="StartRecording"/> and again after <see cref="Reset"/>.</summary>
+    bool IsRecording { get; }
+    /// <summary>Starts keeping sends for <see cref="Inspect"/> until the next reset.</summary>
+    void StartRecording();
     /// <summary>Records one successfully sent AI deck pose, separately for each recipient.</summary>
     void Record(string recipient, Guid agent, AgentData data, bool ai, float time);
     /// <summary>Discards a departed recipient's measurements.</summary>
     void RemoveRecipient(string recipient);
-    /// <summary>Starts fresh when the mission's deck seam changes.</summary>
+    /// <summary>Starts fresh and stops recording when the mission's deck seam changes.</summary>
     void Reset();
-    /// <summary>Reports the last ten simulation seconds of actual per-agent sends.</summary>
+    /// <summary>Reports the recorded sends from the last ten simulation seconds; empty until recording starts.</summary>
     object Inspect(float time);
 #if DEBUG
     /// <summary>Replaces the selected remote agent's rejection budget; zero cancels it.</summary>
@@ -30,15 +34,23 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
     private const float WindowSeconds = 10f;
     private const float IdleSpeed = NavalDeckPoses.IdleDeckSpeed;
     private readonly Dictionary<(string Recipient, Guid Agent), Queue<(float Time, Guid Ship, float Speed)>> sends = new();
+    private bool recording;
 #if DEBUG
     private Guid rejectAgent;
     private int remaining;
     private long injected;
 #endif
 
+    public bool IsRecording => recording;
+
+    public void StartRecording() => recording = true;
+
     // Retains successful sends only, so budget deferral and recipient cadence remain visible.
     public void Record(string recipient, Guid agent, AgentData data, bool ai, float time)
     {
+        // Record runs for every movement send, so nothing is kept until recording starts.
+        if (!recording) return;
+
         var key = (recipient, agent);
         if (!ai || data.DeckShip == Guid.Empty)
         {
@@ -64,6 +76,7 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
     public void Reset()
     {
         sends.Clear();
+        recording = false;
 #if DEBUG
         rejectAgent = Guid.Empty;
         remaining = 0;
@@ -83,7 +96,8 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
         {
             windowSeconds = WindowSeconds,
             idleSpeedMetresPerSecond = IdleSpeed,
-            measurement = "Successful AI deck pose sends per recipient, in simulation seconds. Idle intervals require both endpoint speeds <= 0.1 m/s; intervening motion is not sampled. Seated crews send no poses.",
+            recording,
+            measurement = "Successful AI deck pose sends per recipient, in simulation seconds. Idle intervals require both endpoint speeds <= 0.1 m/s; intervening motion is not sampled. Seated crews send no poses. recording=false means no sends were kept since the last reset.",
             agents = sends.OrderBy(pair => pair.Key.Recipient).ThenBy(pair => pair.Key.Agent).Select(pair =>
             {
                 var samples = pair.Value.ToArray();

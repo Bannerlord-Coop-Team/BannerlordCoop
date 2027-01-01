@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using GameInterface.Surrogates;
@@ -61,10 +61,10 @@ public class NetworkMissionJoinInfoSerializationTests
     {
         var missionEquipment = new MissionEquipmentData(new List<MissionWeaponData>
         {
-            new MissionWeaponData(null, null, null, 0, 0, null),
-            new MissionWeaponData("remaining-weapon", null, null, 4, 0, null),
-            new MissionWeaponData(null, null, null, 0, 0, null),
-            new MissionWeaponData(null, null, null, 0, 0, null),
+            new MissionWeaponData(null, null, null, 0, 0),
+            new MissionWeaponData("remaining-weapon", null, null, 4, 0),
+            new MissionWeaponData(null, null, null, 0, 0),
+            new MissionWeaponData(null, null, null, 0, 0),
         });
         var currentEquipment = new AgentEquipmentData(
             EquipmentIndex.Weapon1,

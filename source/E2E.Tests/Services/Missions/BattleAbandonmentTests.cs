@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
@@ -26,19 +26,9 @@ using GameInterface.Tests.Utils;
 
 namespace E2E.Tests.Services.Missions;
 
-/// <summary>
-/// BR-017 (Abandoned Battle Resolution): "If no players remain in an active battle mission — through
-/// disconnection, retreat, or leaving — the server shall destroy the battle instance."
-/// <para>
-/// Destroying the battle INSTANCE means the server-side instance record is fully torn down: the host
-/// assignment is removed, the battle's troop reserves are forgotten, the mission-mode claim is released
-/// (broadcast as Unclaimed), and the mission-membership record is pruned. The MAP EVENT itself persists,
-/// reflecting the last synchronized battle state (the casualty-synced rosters), unresolved and unfinalized —
-/// it remains available for resolution at the players' discretion: a re-engaging player starts a NEW battle
-/// mission (BR-054/BR-002, with a fresh host election per BR-102), or players choose player simulation —
-/// BR-003's mission/simulation mutual exclusion resets when the instance is destroyed.
-/// </para>
-/// </summary>
+/// <summary>BR-017 (Abandoned Battle Resolution): the server destroys the battle instance once no players remain in its
+/// mission. These tests cover that teardown and what it leaves open; doc/BattleRequirements.md BR-017 has the full
+/// rules.</summary>
 public class BattleAbandonmentTests : MissionTestEnvironment
 {
     public BattleAbandonmentTests(ITestOutputHelper output) : base(output) { }
@@ -148,6 +138,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(TimeControlEnum.Play_2x);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(connected.NetPeer));
         });
+        Server.PumpGameThread();
 
         Assert.Equal(1, Server.NetworkSentMessages.GetMessages<NetworkMapEventLockChanged>().Last().PlayersInMapEvent);
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x,
@@ -195,12 +186,14 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         // the "last synchronized battle state" the abandoned map event must retain.
         Server.Call(() =>
         {
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true));
-
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var seeds = mapEvent.DefenderSide.Parties[0].Troops.Where(element => element.Troop == troop)
+                .Select(element => element.Descriptor.UniqueSeed).ToArray();
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[0]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[1]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true, troopSeed: seeds[2]));
+
             Assert.Equal(2, CountAvailable(mapEvent.DefenderSide.Parties[0].Troops, troop));
         });
 
@@ -543,10 +536,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             });
         }
 
-        // Nothing resolved or finalized the event server-side: no conclusion, no finalize attempt, and
-        // FinalizeEventAux never ran (its server postfix would have published MapEventFinalized).
+        // Nothing resolved or finalized the event server-side: no conclusion, and FinalizeEventAux never ran (its
+        // server postfix would have published MapEventFinalized).
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventConcluded>());
-        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalized>());
     }
 

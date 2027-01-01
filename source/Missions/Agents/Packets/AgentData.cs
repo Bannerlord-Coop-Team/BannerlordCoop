@@ -174,7 +174,8 @@ namespace Missions.Agents.Packets
                 : new Vec2(0f, throttle);
         }
 
-        // Add rider pose fields to WriteSnapshot, ReadSnapshot and SnapshotBytes too.
+        // Add rider pose fields to WriteSnapshot, ReadSnapshot and SnapshotBytes too. Position through MovementFlag go
+        // through Motion, which MotionSnapshot encodes.
         [ProtoMember(1)]
         public Vec3 Position { get; private set; }
         [ProtoMember(2)]

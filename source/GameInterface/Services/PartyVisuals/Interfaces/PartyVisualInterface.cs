@@ -3,13 +3,15 @@ using Common.Network;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyVisuals.Extensions;
 using GameInterface.Services.PartyVisuals.Messages;
+using SandBox.GauntletUI.Map;
+using SandBox.View.Map;
 using SandBox.View.Map.Managers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.PartyVisuals.Interfaces;
 
-/// <summary>Applies server-side party visual changes and replicates them to clients.</summary>
+/// <summary>Applies party visual changes, replicating them from the server, and refreshes map nameplates.</summary>
 public interface IPartyVisualInterface : IGameAbstraction
 {
     /// <summary>Replicates visual creation when a party is added on a headless server.</summary>
@@ -30,8 +32,11 @@ public interface IPartyVisualInterface : IGameAbstraction
     /// <summary>Replicates visual removal and removes the local visual when the server has a visual manager.</summary>
     void RemoveVisual(MobileParty party);
 
-    /// <summary>Refreshes the server nameplate after a player party is parked.</summary>
-    void RefreshParkedNameplate(MobileParty party);
+    /// <summary>Re-evaluates the party's map nameplate against its current visibility.</summary>
+    void RefreshNameplate(MobileParty party);
+
+    /// <summary>Rebuilds every map nameplate from current party visibility. Does nothing without a map screen.</summary>
+    void ResetNameplates();
 }
 
 /// <inheritdoc cref="IPartyVisualInterface"/>
@@ -87,11 +92,16 @@ internal sealed class PartyVisualInterface : IPartyVisualInterface
             party.RemovePartyVisual();
     }
 
-    public void RefreshParkedNameplate(MobileParty party)
+    public void RefreshNameplate(MobileParty party)
     {
-        // PartyIsVisibleGetterPatch shows active parties on the server even when _isVisible is false.
-        // The native setter returns early when _isVisible is already false, so refresh explicitly.
+        // The native IsVisible setter only raises this when _isVisible changes, which misses forced or already-set visibility
         CampaignEventDispatcher.Instance?.OnPartyVisibilityChanged(party.Party);
+    }
+
+    public void ResetNameplates()
+    {
+        // Nameplates are only added on visibility events, so one missed while loading would never appear
+        MapScreen.Instance?.GetMapView<GauntletMapPartyNameplateView>()?._dataSource?.Reset();
     }
 
     private void SendCreateVisual(MobileParty party)

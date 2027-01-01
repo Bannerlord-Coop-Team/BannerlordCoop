@@ -8,7 +8,7 @@ namespace Missions.Agents.Packets;
 /// <summary>Packs and restores the rider, deck and mount columns of one datagram in snapshot order.</summary>
 public interface IMovementSnapshotCodec
 {
-    /// <summary>Packs columns and extras up to <paramref name="limit"/> bytes. Returns false for small or oversized batches so the caller can serialize the protobuf arrays.</summary>
+    /// <summary>Packs columns and extras up to <paramref name="limit"/> bytes. Returns false for small, oversized or out-of-range batches so the caller can serialize the protobuf arrays.</summary>
     bool TryPack(IPacket packet, int limit, out IPacket packed);
 
     /// <summary>Restores packed snapshots or returns an unpacked packet unchanged.</summary>
@@ -53,6 +53,13 @@ internal sealed class MovementSnapshotCodec : IMovementSnapshotCodec
 
         // Skip scanning extras when the rider columns alone exceed the envelope limit.
         if (count > limit / RiderRowBytes) return null;
+
+        // An out-of-range value would wrap in the quantized columns, so the batch goes as protobuf instead.
+        for (int i = 0; i < count; i++)
+        {
+            if (!agents[i].FitsSnapshot()) return null;
+            if (agents[i].MountData != null && !agents[i].MountData.FitsSnapshot()) return null;
+        }
 
         var layout = SnapshotLayout.ForRiders(agents, count);
         int packedBytes = layout.TotalBytes;
@@ -100,6 +107,11 @@ internal sealed class MovementSnapshotCodec : IMovementSnapshotCodec
 
         // Skip scanning extras when the fixed columns alone exceed the envelope limit.
         if (count > limit / AgentMountData.SnapshotBytes) return null;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!mounts[i].FitsSnapshot()) return null;
+        }
 
         var layout = SnapshotLayout.ForMounts(mounts, count);
         int packedBytes = layout.TotalBytes;

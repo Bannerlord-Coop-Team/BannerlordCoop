@@ -45,6 +45,11 @@ internal static class MapEventHostileActionConsequences
             if (attackerFaction == null || defenderFaction == null || attackerFaction == defenderFaction)
                 return;
 
+            // Rejoining or simulating the same battle must not start the war again.
+            if (ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace) &&
+                peace.MadePeace(mapEvent, attackerFaction, defenderFaction))
+                return;
+
             if (Campaign.Current.Models.EncounterModel.IsEncounterExemptFromHostileActions(attackerParty, defenderParty))
                 return;
 

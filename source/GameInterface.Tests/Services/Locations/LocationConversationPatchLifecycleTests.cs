@@ -1,5 +1,6 @@
 ﻿using Autofac;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.Locations.Conversations.Patches;
 using GameInterface.Services.Locations.Messages.Conversation;

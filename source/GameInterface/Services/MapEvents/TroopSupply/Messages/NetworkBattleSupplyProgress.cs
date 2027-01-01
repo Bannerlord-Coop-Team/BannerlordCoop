@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 
@@ -45,10 +45,16 @@ public class NetworkBattleSupplyProgress : IEvent
     [ProtoMember(3)]
     public readonly bool IsFlush;
 
-    public NetworkBattleSupplyProgress(string mapEventId, SupplyProgressEntry[] entries, bool isFlush = false)
+    /// <summary>The reserve refresh being acknowledged. Periodic reports and older clients leave it at zero.</summary>
+    [ProtoMember(4)]
+    public readonly long AllocationRevision;
+
+    public NetworkBattleSupplyProgress(string mapEventId, SupplyProgressEntry[] entries, bool isFlush = false,
+        long allocationRevision = 0)
     {
         MapEventId = mapEventId;
         Entries = entries;
         IsFlush = isFlush;
+        AllocationRevision = allocationRevision;
     }
 }

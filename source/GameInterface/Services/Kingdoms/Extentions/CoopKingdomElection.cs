@@ -118,14 +118,14 @@ namespace GameInterface.Services.Kingdoms.Extentions
             return this._chosenOutcome;
         }
 
-        public DecisionOutcome ChooseCallToWarRefusal()
+        /// <summary>
+        /// Makes the given outcome the election's choice, as a ruler's pick would.
+        /// </summary>
+        public DecisionOutcome ChooseOutcome(DecisionOutcome outcome)
         {
             this.DetermineOfficialSupport();
-            this._chosenOutcome = this._possibleOutcomes.FirstOrDefault(outcome =>
-                outcome is ProposeCallToWarAgreementDecision.ProposeCallToWarAgreementDecisionOutcome { ShouldCallToWar: false }
-                || outcome is AcceptCallToWarAgreementDecision.AcceptCallToWarAgreementDecisionOutcome { ShouldAcceptCallToWar: false });
-
-            return this._chosenOutcome ?? this.ChooseOutcomeWithCurrentVotes();
+            this._chosenOutcome = outcome;
+            return outcome;
         }
 
         public void ApplyChosenOutcomeCoop()
@@ -174,11 +174,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             Kingdom proposingKingdom = peaceDecision.Kingdom;
-            bool offerAlreadyPending = playerKingdom.UnresolvedDecisions
-                .OfType<MakePeaceKingdomDecision>()
-                .Any(existing => existing._isProposedByOpponent
-                                 && existing.FactionToMakePeaceWith == proposingKingdom);
-            if (offerAlreadyPending || playerKingdom.RulingClan == null)
+            if (HasPendingPlayerPeaceOffer(playerKingdom, proposingKingdom) || playerKingdom.RulingClan == null)
             {
                 return true;
             }
@@ -191,8 +187,17 @@ namespace GameInterface.Services.Kingdoms.Extentions
                 applyResults: true,
                 isProposedByOpponent: true);
 
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, peaceDecision.ProposerClan);
             return true;
+        }
+
+        // One open offer per proposing kingdom, so a repeated NPC peace vote doesn't stack offers on the player kingdom.
+        internal static bool HasPendingPlayerPeaceOffer(Kingdom playerKingdom, Kingdom proposingKingdom)
+        {
+            return playerKingdom.UnresolvedDecisions
+                .OfType<MakePeaceKingdomDecision>()
+                .Any(existing => existing._isProposedByOpponent
+                                 && existing.FactionToMakePeaceWith == proposingKingdom);
         }
 
         internal static bool IsPendingPlayerPeaceOffer(KingdomDecision decision)
@@ -236,8 +241,14 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new StartAllianceDecision(playerKingdom.RulingClan, proposingKingdom);
+            // AddDecision can resolve the offer at once, and the redirect check above reads this set,
+            // so add it first. Drop it unless it is still pending, whether refused or already resolved.
             _opponentProposedAllianceDecisions.Add(playerDecision);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, allianceDecision.ProposerClan);
+            if (!playerKingdom.UnresolvedDecisions.Contains(playerDecision))
+            {
+                _opponentProposedAllianceDecisions.Remove(playerDecision);
+            }
 
             return true;
         }
@@ -274,10 +285,25 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new AcceptCallToWarAgreementDecision(playerKingdom.RulingClan, proposingKingdom, callToWarDecision.KingdomToCallToWarAgainst);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, callToWarDecision.ProposerClan);
 
             return true;
         }
+
+        private static void AddRedirectedOffer(Kingdom playerKingdom, KingdomDecision offer, Clan originalProposer)
+        {
+            if (!ContainerProvider.TryResolve(out IRedirectedOfferProposerScope proposerScope))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+                return;
+            }
+
+            using (proposerScope.Enter(offer, originalProposer))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+            }
+        }
+
         public DecisionOutcome GetAiChoiceCoop(MBReadOnlyList<DecisionOutcome> possibleOutcomes)
         {
             this.DetermineOfficialSupport();

@@ -1,12 +1,12 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Tests.Utils;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Handlers;
 using Coop.Core.Server.Services.Players.Messages;
-using Coop.Core.Server.Services.Save.Messages;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Entity;
@@ -18,6 +18,7 @@ using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.Stances.Interfaces;
 using HarmonyLib;
@@ -371,7 +372,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PlayerDisconnected_PublishesConnectionStateChangedWhetherPartyExists(bool partyExists)
+    public void PlayerDisconnected_PublishesConnectionStateChangedAndPlayerLeftWhetherPartyExists(bool partyExists)
     {
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
@@ -393,6 +394,8 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party), Times.Once);
         playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        var playerLeft = Assert.Single(broker.GetMessagesFromType<PlayerLeft>());
+        Assert.Equal(player.HeroId, playerLeft.HeroId);
     }
 
     [Fact]

@@ -17,6 +17,16 @@ namespace Coop.CrashReporting
         private static string build = "unknown";
         private static string role = "unknown";
         private static string phase = "boot";
+        private static string addons;
+
+        internal static void SetAddons(string value)
+        {
+            lock (SyncRoot)
+            {
+                addons = value;
+                Rebuild();
+            }
+        }
 
         internal static void Initialize(string buildValue, string roleValue)
         {
@@ -67,6 +77,9 @@ namespace Coop.CrashReporting
                 ("Role", roleValue),
                 ("Phase", phaseValue),
             };
+
+            if (addons != null)
+                values.Add(("CoopAddons", addons));
 
             var number = 1;
             foreach (string previousPhase in Phases)

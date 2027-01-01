@@ -1,8 +1,9 @@
 ﻿// Ignore Spelling: Finalizer
 
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
+using Coop.Api;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections.Messages;
@@ -14,6 +15,7 @@ using GameInterface.Services.UI.Messages;
 using System.Globalization;
 using System;
 using System.Threading;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -84,8 +86,8 @@ public class CampaignState : ClientStateBase
         }
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Creating remote player heroes...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            new TextObject("{=str_coop_connection_creating_remote_heroes}Creating remote player heroes..."));
 
         if (waitingForJoinCatchUp)
             joinCatchUpDrainBudget = GameThread.Instance.LimitFrameDrain(
@@ -227,16 +229,15 @@ public class CampaignState : ClientStateBase
 
     private void SetCatchUpLoadingMessage()
     {
-        string description = lastJoinPacketsRemaining switch
+        TextObject description = lastJoinPacketsRemaining switch
         {
-            > 0 => "Catching up to the host... " +
-                   lastJoinPacketsRemaining.ToString("N0", CultureInfo.InvariantCulture) +
-                   " packets remaining",
-            0 => "Finishing synchronization...",
-            _ => "Catching up to the host...",
+            > 0 => new TextObject("{=str_coop_connection_catching_up_remaining}Catching up to the host... {COUNT} packets remaining")
+                .SetTextVariable("COUNT", lastJoinPacketsRemaining.ToString("N0", CultureInfo.InvariantCulture)),
+            0 => new TextObject("{=str_coop_connection_finishing_sync}Finishing synchronization..."),
+            _ => new TextObject("{=str_coop_connection_catching_up}Catching up to the host..."),
         };
 
-        loadingInterface.SetLoadingMessage("Loading Host Campaign", description);
+        loadingInterface.SetLoadingMessage(ConnectionTexts.LoadingHostCampaignTitle, description);
     }
 
     internal void Handle_CampaignTimeSampleReceived(MessagePayload<CampaignTimeSampleReceived> obj)
@@ -300,6 +301,7 @@ public class CampaignState : ClientStateBase
         messageBroker.Publish(this, new PlayerKillFeedColorResendRequested());
         loadingInterface.HideLoadingScreen();
         messageBroker.Publish(this, new ClientCampaignReady());
+        messageBroker.Publish(this, new ClientJoined());
     }
 
     internal void Handle_MissionStateEntered(MessagePayload<MissionStateEntered> obj)
@@ -309,7 +311,7 @@ public class CampaignState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize("Client has been stopped");
+        coopFinalizer.Finalize(ConnectionTexts.ClientStoppedReason);
     }
 
     public override void EnterMissionState()

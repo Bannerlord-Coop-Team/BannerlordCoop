@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 #if DEBUG
 using Coop.Core.Common.Commands;
 #endif

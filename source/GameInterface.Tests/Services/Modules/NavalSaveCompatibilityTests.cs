@@ -37,7 +37,7 @@ public class NavalSaveCompatibilityTests : IDisposable
     {
         ModInformation.IsNavalEnabled = true;
 
-        string refusal = new NavalSaveCompatibility().GetHostRefusal("vanilla", VanillaSave);
+        string refusal = new NavalSaveCompatibility().GetHostRefusal("vanilla", VanillaSave).ToString();
 
         Assert.Contains("'vanilla' was made without NavalDLC", refusal);
     }
@@ -47,7 +47,7 @@ public class NavalSaveCompatibilityTests : IDisposable
     {
         ModInformation.IsNavalEnabled = false;
 
-        string refusal = new NavalSaveCompatibility().GetHostRefusal("naval", NavalSave);
+        string refusal = new NavalSaveCompatibility().GetHostRefusal("naval", NavalSave).ToString();
 
         Assert.Contains("'naval' was made with NavalDLC", refusal);
     }

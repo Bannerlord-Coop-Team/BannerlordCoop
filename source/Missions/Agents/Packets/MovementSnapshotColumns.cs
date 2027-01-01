@@ -9,7 +9,6 @@ namespace Missions.Agents.Packets;
 /// </summary>
 internal ref struct MovementSnapshotColumns
 {
-    public const int Vec2Bytes = 2 * sizeof(float);
     public const int Vec3Bytes = 3 * sizeof(float);
 
     private readonly Span<byte> bytes;
@@ -53,6 +52,27 @@ internal ref struct MovementSnapshotColumns
         return (ushort)value;
     }
 
+    public void WriteInt16(short value) => WriteUInt16(unchecked((ushort)value));
+    public short ReadInt16() => unchecked((short)ReadUInt16());
+
+    public void WriteInt24(int value)
+    {
+        bytes[offset] = (byte)value;
+        bytes[offset + count] = (byte)(value >> 8);
+        bytes[offset + (2 * count)] = (byte)(value >> 16);
+        offset += 3 * count;
+    }
+
+    public int ReadInt24()
+    {
+        int value = bytes[offset] |
+                    (bytes[offset + count] << 8) |
+                    (bytes[offset + (2 * count)] << 16);
+        offset += 3 * count;
+        // Sign-extend bit 23.
+        return (value << 8) >> 8;
+    }
+
     public void WriteUInt32(uint value)
     {
         bytes[offset] = (byte)value;
@@ -92,12 +112,6 @@ internal ref struct MovementSnapshotColumns
     public void WriteSingle(float value) => WriteUInt32(new FloatBits { Value = value }.Bits);
     public float ReadSingle() => new FloatBits { Bits = ReadUInt32() }.Value;
 
-    public void WriteVec2(Vec2 value)
-    {
-        WriteSingle(value.X);
-        WriteSingle(value.Y);
-    }
-
     public void WriteVec3(Vec3 value)
     {
         WriteSingle(value.X);
@@ -105,7 +119,6 @@ internal ref struct MovementSnapshotColumns
         WriteSingle(value.Z);
     }
 
-    public Vec2 ReadVec2() => new Vec2(ReadSingle(), ReadSingle());
     public Vec3 ReadVec3() => new Vec3(ReadSingle(), ReadSingle(), ReadSingle());
 
     [StructLayout(LayoutKind.Explicit)]

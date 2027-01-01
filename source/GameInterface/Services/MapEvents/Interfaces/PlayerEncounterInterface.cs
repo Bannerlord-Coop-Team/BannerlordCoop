@@ -1,6 +1,10 @@
 ﻿using Common;
 using Common.Logging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Messages.Conversation;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System.Linq;
@@ -41,10 +45,15 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
     private const string EncounterMeetingMenuId = "encounter_meeting";
 
     private readonly ISiegeEventInterface siegeEventInterface;
+    private readonly ISettlementInterface settlements;
+    private readonly IMessageBroker messageBroker;
 
-    public PlayerEncounterInterface(ISiegeEventInterface siegeEventInterface)
+    public PlayerEncounterInterface(ISiegeEventInterface siegeEventInterface,
+        ISettlementInterface settlements, IMessageBroker messageBroker)
     {
         this.siegeEventInterface = siegeEventInterface;
+        this.settlements = settlements;
+        this.messageBroker = messageBroker;
     }
 
     public void UpdateInternalAfterBattle(PlayerEncounter playerEncounter)
@@ -160,7 +169,7 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
         using (new Common.Util.AllowedThread())
         {
-            ReplaceEncounterFor(battle);
+            PlayerEncounterExtensions.ReplaceEncounterFor(battle);
             PlayerEncounter.Init();
             var leader = ConversationHelper.GetConversationCharacterPartyLeader(otherParty);
             var player = new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty, noHorse: true);
@@ -168,21 +177,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
             GameMenu.ActivateGameMenu(EncounterMeetingMenuId);
             CampaignMapConversation.OpenConversation(player, other);
         }
-    }
-
-    private static void ReplaceEncounterFor(MapEvent battle)
-    {
-        if (PlayerEncounter.Battle == battle) return;
-
-        var current = PlayerEncounter.Current;
-        if (current != null)
-        {
-            // Finish would otherwise finalize the stale encounter's battle.
-            current._mapEvent = null;
-            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-        }
-
-        PlayerEncounter.Start();
     }
 
     internal static bool ShouldReleaseWithoutConversation(Hero hero, Clan localPlayerClan)
@@ -202,8 +196,19 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
         // a won siege's leader gets the aftermath choice and an army member the leader's pick, like vanilla DoEnd
         // (#3903); this finishes the encounter itself, otherwise the stale assault menu stays up with only Leave
-        if (siegeEventInterface?.TryRouteToAftermath(playerEncounter._mapEvent) == true)
+        if (siegeEventInterface.TryRouteToAftermath(playerEncounter._mapEvent))
             return;
+
+        if (playerEncounter._mapEvent.IsVillageFieldBattle())
+        {
+            // The leave reply calls Finish, which would otherwise finalize the destroyed field battle again.
+            // It can't name the battle then, so tell the server here that the post-battle screens are done.
+            var mapEventId = playerEncounter._mapEvent.StringId;
+            playerEncounter._mapEvent = null;
+            messageBroker.Publish(null, new ConversationEnded(mapEventId));
+            settlements.LeaveQuestVillage();
+            return;
+        }
 
         PlayerEncounter.Finish(true);
     }

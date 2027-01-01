@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.AutoSync;
 using GameInterface.Registry;
 using GameInterface.Registry.Auto;

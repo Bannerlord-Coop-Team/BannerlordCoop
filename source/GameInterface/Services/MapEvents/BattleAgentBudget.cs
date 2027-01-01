@@ -6,9 +6,9 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.MapEvents;
 
 /// <summary>
-/// BR-110: the Bannerlord engine can only render a maximum of <see cref="MaxRenderedAgents"/> agents, so no
-/// coop spawn path may push a mission's live agent count — humans and mounts alike — past that ceiling. Spawn
-/// systems consult the remaining capacity before spawning and defer what does not fit.
+/// BR-110: the engine renders at most <see cref="MaxRenderedAgents"/> agents, humans and mounts alike, so spawn
+/// systems check the remaining capacity and defer what does not fit. Reinforcements also stay within the
+/// configured battle size, which counts active humans only (see <see cref="RemainingBattleSizeSlots"/>).
 /// </summary>
 public interface IBattleAgentBudget
 {
@@ -36,6 +36,11 @@ public interface IBattleAgentBudget
     /// the equipment the origin's troop fights in (a hero's battle equipment, a regular's character
     /// equipment). A null origin spawns nothing and costs 0.</summary>
     int SlotsForOrigin(IAgentOriginBase origin);
+
+    /// <summary>Troops <paramref name="mission"/> can still field under <paramref name="battleSize"/>: the battle
+    /// size minus active humans on both sides, never below 0. Unlike <see cref="CountLiveAgents"/>, mounts and
+    /// removed agents do not count.</summary>
+    int RemainingBattleSizeSlots(Mission mission, int battleSize);
 }
 
 /// <inheritdoc cref="IBattleAgentBudget"/>
@@ -43,8 +48,8 @@ public interface IBattleAgentBudget
 /// Stateless — it reads the live agent count off the mission each call — so its DI lifetime is moot. Spawn
 /// systems consult it so puppets stay buffered and re-drain, withheld reinforcement troops re-field on tick,
 /// and unallocated wave troops stay unsupplied for the native wave logic to re-request as casualties free
-/// slots. A null mission — no engine to overload, e.g. a supplier driven outside a mission — always has
-/// capacity and never clamps.
+/// slots. For render capacity, a null mission — no engine to overload, e.g. a supplier driven outside a
+/// mission — always has capacity and never clamps.
 /// </remarks>
 public class BattleAgentBudget : IBattleAgentBudget
 {
@@ -89,5 +94,16 @@ public class BattleAgentBudget : IBattleAgentBudget
             ? null
             : (character.IsHero ? character.HeroObject.BattleEquipment : character.Equipment);
         return SlotsForEquipment(equipment);
+    }
+
+    /// <inheritdoc/>
+    public int RemainingBattleSizeSlots(Mission mission, int battleSize)
+    {
+        int activeHumans = 0;
+        foreach (var agent in mission.Agents)
+        {
+            if (agent.IsActive() && agent.IsHuman) activeHumans++;
+        }
+        return Math.Max(0, battleSize - activeHumans);
     }
 }

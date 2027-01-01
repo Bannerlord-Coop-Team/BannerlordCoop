@@ -1,4 +1,7 @@
-﻿using Missions.Messages;
+﻿using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
+using Missions.Messages;
+using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -11,11 +14,41 @@ public interface IBattleDamageDataMapper
         BattleDamageData damageData,
         out Blow blow,
         out AttackCollisionData collisionData);
+    /// <summary>Names a missile by its item's object-manager id and usage; the id is null when the item has none.</summary>
+    void PackMissileWeapon(MissionWeapon weapon, out string itemId, out int usageIndex);
+    /// <summary>The missile's weapon usage, or null for a hit with no missile id or one that can't be resolved.</summary>
+    WeaponComponentData ResolveMissileWeapon(string itemId, int usageIndex);
 }
 
 /// <summary>Maps routed-damage engine structs to a versioned, field-owned wire representation.</summary>
 public class BattleDamageDataMapper : IBattleDamageDataMapper
 {
+    private readonly IObjectManager objectManager;
+    private readonly IWeaponUsageResolver weaponUsageResolver;
+
+    public BattleDamageDataMapper(IObjectManager objectManager, IWeaponUsageResolver weaponUsageResolver)
+    {
+        this.objectManager = objectManager;
+        this.weaponUsageResolver = weaponUsageResolver;
+    }
+
+    public void PackMissileWeapon(MissionWeapon weapon, out string itemId, out int usageIndex)
+    {
+        objectManager.TryGetIdWithLogging(weapon.Item, out itemId);
+        usageIndex = weapon.CurrentUsageIndex;
+    }
+
+    // Melee hits carry no missile id, and the sender already logged a missile it couldn't name.
+    public WeaponComponentData ResolveMissileWeapon(string itemId, int usageIndex)
+    {
+        if (string.IsNullOrEmpty(itemId))
+            return null;
+
+        return weaponUsageResolver.TryResolveWeaponUsage(itemId, usageIndex, out WeaponComponentData weapon)
+            ? weapon
+            : null;
+    }
+
     public BattleDamageData Pack(in Blow blow, in AttackCollisionData collisionData)
     {
         return new BattleDamageData(

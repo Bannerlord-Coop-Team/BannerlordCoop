@@ -7,10 +7,6 @@ namespace GameInterface.Services.Rafts.Patches;
 /// <summary>
 /// Only the server starts or ends a raft; clients get the synced IsInRaftState.
 /// </summary>
-/// <remarks>
-/// Patches the public entry points instead of ApplyInternal, otherwise ApplyInternal is compiled before the AutoSync
-/// _isDisabled patches and inlines the unpatched EnableAi/DisableAi, so a raft's AI state never reaches clients.
-/// </remarks>
 [HarmonyPatch(typeof(RaftStateChangeAction))]
 [HarmonyPatchCategory(GameInterface.HARMONY_NAVAL_CATEGORY)]
 internal class RaftStateChangeActionPatches

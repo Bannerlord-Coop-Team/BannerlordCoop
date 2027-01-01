@@ -30,8 +30,9 @@ internal static class PartiesThinkPatch
     {
         if (ModInformation.IsClient)
         {
-            if (MobileParty.MainParty.DefaultBehavior == AiBehavior.EscortParty)
-                MobileParty.MainParty.Ai.Tick(dt);
+            MobileParty mainParty = MobileParty.MainParty;
+            if (NeedsClientAiTick(mainParty))
+                mainParty.Ai.Tick(dt);
 
             return false;
         }
@@ -50,5 +51,13 @@ internal static class PartiesThinkPatch
         }
 
         return false;
+    }
+
+    // Vanilla MobilePartyAi.TickInternal holds the main party once its engage target leaves sight; only a tick reaches it.
+    private static bool NeedsClientAiTick(MobileParty mainParty)
+    {
+        bool isEscorting = mainParty.DefaultBehavior == AiBehavior.EscortParty;
+        bool isEngagingUnseenTarget = mainParty.DefaultBehavior == AiBehavior.EngageParty && !mainParty.TargetParty.IsVisible;
+        return isEscorting || isEngagingUnseenTarget;
     }
 }

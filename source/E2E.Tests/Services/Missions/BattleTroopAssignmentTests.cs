@@ -68,10 +68,9 @@ public class BattleTroopAssignmentTests : MissionTestEnvironment
             EnterBattle(solo, mapEventId); // join the battle: server elects host + sends owned reserves
 
             // Fed exactly its own party's reserve: one party, that party, nothing supplied yet.
-            var supplied = ownSupplier.GetSuppliedByParty();
-            var only = Assert.Single(supplied);
+            var only = Assert.Single(ownSupplier.GetCommittedSupplyByParty());
             Assert.Equal(soloOwnPartyId, only.partyId);
-            Assert.Equal(0, only.supplied);
+            Assert.Equal(0, only.committed);
             Assert.Equal(soloOwnPartyId, ownSupplier.PlayerPartyId);
 
             // The troops the player receives control of equal the troops assigned from its own party.

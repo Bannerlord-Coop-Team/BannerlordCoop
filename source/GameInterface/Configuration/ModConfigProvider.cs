@@ -54,9 +54,9 @@ public readonly struct ModOptions
     [ProtoMember(16)]
     public readonly LordDefectionRetryMode LordDefectionRetries { get; } = LordDefectionRetryMode.Vanilla;
     [ProtoMember(17)]  
-    public readonly bool EnableHeroExecutions { get; } = false;
+    public readonly bool EnableHeroExecutions { get; } = true;
     [ProtoMember(18)]
-    public readonly bool EnablePlayerClanMemberExecutions { get; } = false;
+    public readonly bool EnablePlayerClanMemberExecutions { get; } = true;
     [ProtoMember(19)]
     public readonly bool EnablePlayerExecutions { get; } = false;
     [ProtoMember(20)]
@@ -95,6 +95,8 @@ public readonly struct ModOptions
     public readonly bool MaxClansPerKingdomCountsMercenaries { get; } = false;
     [ProtoMember(36)]
     public readonly bool MapClickChangesTime { get; } = true;
+    [ProtoMember(37)]
+    public readonly bool BlockAiDiplomacyOnOfflinePlayers { get; } = false;
 
     public ModOptions(ModOptions previous, bool voiceEnabled)
     {
@@ -114,6 +116,7 @@ public readonly struct ModOptions
         GoldFoodInfluenceChangeInBattles = modOptionsData.GoldFoodInfluenceChangeInBattles ?? GoldFoodInfluenceChangeInBattles;
         GoldFoodInfluenceChangeForDisconnectedPlayers = modOptionsData.GoldFoodInfluenceChangeForDisconnectedPlayers ?? GoldFoodInfluenceChangeForDisconnectedPlayers;
         BlockAiWarDeclarationsOnOfflinePlayers = modOptionsData.BlockAiWarDeclarationsOnOfflinePlayers ?? BlockAiWarDeclarationsOnOfflinePlayers;
+        BlockAiDiplomacyOnOfflinePlayers = modOptionsData.BlockAiDiplomacyOnOfflinePlayers ?? BlockAiDiplomacyOnOfflinePlayers;
         PlayerBattleAiJoinWindowHours = modOptionsData.PlayerBattleAiJoinWindowHours ?? PlayerBattleAiJoinWindowHours;
         PostBattleAiAmnestySeconds = modOptionsData.PostBattleAiAmnestySeconds ?? PostBattleAiAmnestySeconds;
         SpeedLimitWhilePlayersInBattle = modOptionsData.SpeedLimitWhilePlayersInBattle ?? SpeedLimitWhilePlayersInBattle;

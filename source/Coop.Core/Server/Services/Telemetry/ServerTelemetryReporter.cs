@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Session.Messages;
 using Serilog;

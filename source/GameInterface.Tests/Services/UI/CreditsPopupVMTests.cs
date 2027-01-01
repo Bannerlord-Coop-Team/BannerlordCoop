@@ -47,6 +47,6 @@ public class CreditsPopupVMTests
 
     private static string ExpectedSectionText(IReadOnlyList<string> names)
     {
-        return names.Count == 0 ? CreditsPopupVM.EmptySectionText : string.Join("\n", names);
+        return names.Count == 0 ? CreditsPopupVM.EmptySectionText.ToString() : string.Join("\n", names);
     }
 }
