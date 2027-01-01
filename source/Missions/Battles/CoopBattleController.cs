@@ -146,7 +146,6 @@ public class CoopBattleController : CoopMissionController
         IBattleTeamResolver teamResolver,
         IBattleAgentFader agentFader,
         IBattlePlayerPartyResolver playerParties,
-        ILocalMountHold localMountHold,
         MissionMapTimeView mapTimeView,
 #if DEBUG
         SiegeInteractionDebugBehavior siegeInteractionDebugBehavior,
@@ -189,8 +188,7 @@ public class CoopBattleController : CoopMissionController
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
             armyRecovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
             EnqueueArmyAction, FinishArmyDeployment);
-        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment, playerParties,
-            localMountHold: localMountHold);
+        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment, playerParties);
         Deployment = deployment;
         coopMissionComponent.AgentMovementHandler.ConfigurePlacement(deployment.IsArmyPreview);
         ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.AllArmiesActive);

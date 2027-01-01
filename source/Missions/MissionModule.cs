@@ -168,7 +168,6 @@ public class MissionModule : Module
             .As<IOwnedFormationReplicatorFactory>()
             .InstancePerDependency();
         builder.RegisterType<BattlePlayerPartyResolver>().As<IBattlePlayerPartyResolver>().InstancePerDependency();
-        builder.RegisterType<LocalMountHold>().As<ILocalMountHold>().InstancePerDependency();
         builder.RegisterType<GuardedHitWindow>()
             .As<IGuardedHitWindow>()
             .InstancePerDependency();

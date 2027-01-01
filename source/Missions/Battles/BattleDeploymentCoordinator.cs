@@ -44,8 +44,6 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// that first commit.
     /// </summary>
     bool OnLocalDeploymentFinished(Action replicateCommittedTroops = null);
-
-    /// <summary>After native completion: hold AI while another army still deploys, and hold our hero's horse until the player moves.</summary>
     void OnAfterDeploymentFinished();
 
     /// <summary>This client was just promoted to host (migration): release the adopted NPCs if the battle is live.</summary>
@@ -111,7 +109,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     private readonly IArmyDeployment armyDeployment;
     private readonly IBattlePlayerPartyResolver playerParties;
-    private readonly ILocalMountHold localMountHold;
 
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
@@ -121,10 +118,8 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         IBattlePlayerPartyResolver playerParties,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
-        Action<Action> enqueueDeferred = null,
-        ILocalMountHold localMountHold = null)
+        Action<Action> enqueueDeferred = null)
     {
-        this.localMountHold = localMountHold;
         this.armyDeployment = armyDeployment;
         this.playerParties = playerParties;
         this.network = network;
@@ -144,7 +139,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void Dispose()
     {
-        localMountHold?.End();
         autoFinishPending = false;
         messageBroker.Unsubscribe<NetworkBattleDeploymentFinished>(Handle_NetworkBattleDeploymentFinished);
         messageBroker.Unsubscribe<NetworkBattleActivated>(Handle_NetworkBattleActivated);
@@ -225,8 +219,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         // Native completion can release AI while a different army is still placing troops.
         if (session.IsLocalHost && armyDeployment.WaitingForArmies)
             Mission.Current.AllowAiTicking = false;
-        // After vanilla's unpause and Player handback, so neither undoes the hold.
-        localMountHold?.Begin();
     }
 
     public void OnPromotedToHost()
@@ -256,7 +248,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
-        localMountHold?.Tick();
         // A host that already deployed gets no remote finish from an entirely absent army.
         if (committed && !activator.IsActivated && session.IsLocalHost && !armyDeployment.WaitingForArmies)
             ActivateAfterDeployment();
