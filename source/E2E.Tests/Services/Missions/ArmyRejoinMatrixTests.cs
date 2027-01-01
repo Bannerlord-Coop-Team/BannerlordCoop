@@ -329,6 +329,56 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    // Vanilla hands Player control back to InitialPlayerAgent at Start Battle, so the army path must not replace either.
+    public void StayingPlayersKeepControlOfTheirHeroesWhenTheHostingLeaderReturnsBeforeReady(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        EnterBattle(fixture, "A");
+        var characters = new Dictionary<int, string>();
+        foreach (int i in new[] { B, C })
+        {
+            characters[i] = CreateRegisteredObject<CharacterObject>();
+            foreach (var client in clients)
+                client.Call(() =>
+                {
+                    Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characters[i], out var character));
+                    Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[i], out var hero));
+                    character.HeroObject = hero;
+                    Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mobileParties[i], out var party));
+                    party.Party.SetCustomName(new TaleWorlds.Localization.TextObject(Ids[i]));
+                });
+        }
+        foreach (int i in Members) missions[i].TrackInitialPlayerAgent = true;
+        foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters.TryGetValue(i, out var c) ? c : null);
+        Agent[] own = new Agent[4];
+        foreach (int i in new[] { B, C })
+            clients[i].Call(() =>
+            {
+                own[i] = missions[i].Agents.Single(agent => agent.Character?.IsHero == true && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]);
+                own[i].Controller = AgentControllerType.Player;
+                Mission.Current.MainAgent = own[i];
+                missions[i].InitialPlayerAgent = own[i];
+            });
+        foreach (int i in Members) OpenLayout(i);
+        PumpAll();
+        Leave(A, connectionLost);
+        PumpAll();
+        Return(fixture, A, connectionLost);
+        for (int pass = 0; pass < 2; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
+        StartBattle();
+        for (int pass = 0; pass < 3; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
+        foreach (int i in new[] { B, C })
+            clients[i].Call(() =>
+            {
+                Assert.Equal((Ids[i], AgentControllerType.Player), (Ids[i], own[i].Controller));
+                Assert.Same(own[i], Mission.Current.MainAgent);
+                Assert.Same(own[i], Mission.Current.InitialPlayerAgent);
+            });
+    }
+
+    [Theory]
     [InlineData("enemy", false)]
     [InlineData("enemy", true)]
     [InlineData("C", false)]

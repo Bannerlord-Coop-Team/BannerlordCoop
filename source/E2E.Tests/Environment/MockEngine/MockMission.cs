@@ -25,7 +25,7 @@ public sealed class MockMission
 
     public Agent MainAgent { get; set; }
     public bool TrackInitialPlayerAgent { get; set; }
-    public Agent InitialPlayerAgent { get; private set; }
+    public Agent InitialPlayerAgent { get; set; }
     public int InitialPlayerBuildCount { get; private set; }
     public PartyBase MainParty { get; set; }
     public float DamageToPlayerMultiplier { get; set; } = 1f;
