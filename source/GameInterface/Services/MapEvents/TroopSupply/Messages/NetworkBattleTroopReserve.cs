@@ -1,7 +1,8 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 using System;
+using System.Collections.Generic;
 
 namespace GameInterface.Services.MapEvents.TroopSupply.Messages;
 
@@ -75,13 +76,19 @@ public class NetworkBattleTroopReserve : IEvent
     [ProtoMember(8)]
     public readonly int BattleSize;
 
+    /// <summary>On a host refresh, maps parties outside the new scope to the players who field them.</summary>
+    [ProtoMember(10)]
+    public readonly Dictionary<string, string> RemoteOwners;
+
     public NetworkBattleTroopReserve(string mapEventId, int side, PartyReserve[] parties, int sideTotalTroops,
-        int playerOwnedPartyCount, long allocationRevision, int battleSize, bool flushRequested = false)
+        int playerOwnedPartyCount, long allocationRevision, int battleSize, bool flushRequested = false,
+        Dictionary<string, string> remoteOwners = null)
     {
         MapEventId = mapEventId;
         Side = side;
         Parties = parties ?? Array.Empty<PartyReserve>();
         FlushRequested = flushRequested;
+        RemoteOwners = remoteOwners;
         SideTotalTroops = sideTotalTroops;
         PlayerOwnedPartyCount = playerOwnedPartyCount;
         AllocationRevision = allocationRevision;

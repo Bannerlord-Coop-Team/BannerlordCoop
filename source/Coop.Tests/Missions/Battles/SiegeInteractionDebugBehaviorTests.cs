@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.LiveTesting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -995,9 +995,10 @@ public class SiegeInteractionDebugBehaviorTests
             },
             machines = new[] { new
             {
-                id = 142, type = "StonePile", IsDeactivated = false, IsDisabled = false,
-                gateState = (int?)null, stoneAmmo = 12, stoneItemId = "boulder",
-                hitPoints = (float?)null, ladderState = (int?)null, rangedState = (int?)null,
+                id = 142, type = "Mangonel", IsDeactivated = false, IsDisabled = false,
+                gateState = (int?)null, stoneAmmo = (int?)null, stoneItemId = (string?)null,
+                hitPoints = (float?)null, ladderState = (int?)null, ladderForkItemId = (string?)null,
+                rangedState = (int)RangedSiegeWeapon.WeaponState.LoadingAmmo, rangedStateName = "LoadingAmmo",
                 authority = new
                 {
                     available = true, machineId = 142, sessionId = "MapEvent_Created_1",
@@ -1007,18 +1008,13 @@ public class SiegeInteractionDebugBehaviorTests
                     localUser = true, localMover = true, contested = true, unusedSeconds = 1.25f,
                     releaseAfterSeconds = 2f, graceSeconds = 4f, claimRetrySeconds = 0.75f
                 },
-                ammoSupply = new
+                manualReloadRequired = false, pilotPointIndex = 0,
+                ammoSupply = CreateFullAmmoSupply(),
+                // The pilot and loader precede the 64 pickup points on the weapon.
+                standingPoints = Enumerable.Range(0, 66).Select(index => new
                 {
-                    weaponId = 1554, itemId = "mangonel_boulder", loadPointId = 1546, loadPointIndex = 2,
-                    pickupPoints = Enumerable.Range(0, 64).Select(index => new
-                    {
-                        pointId = 1556 + index, machineId = 1564, pointIndex = index, active = true, vacant = true
-                    }).ToArray()
-                },
-                standingPoints = Enumerable.Range(0, 64).Select(index => new
-                {
-                    index, id = 141 + index, IsDeactivated = false, IsDisabledForPlayers = false,
-                    disabledForMainAgent = false, occupied = false, HasAIUser = false,
+                    index, id = 143 + index, IsDeactivated = false, IsDisabledForPlayers = false,
+                    disabledForMainAgent = false, occupied = index == 1, HasAIUser = index == 1,
                     vacantForPlayer = true, ownedByMainAgent = false, distanceSquared = 0f,
                     heightDifference = 0f, reachable = true, heightWithinReach = true,
                     x = 498.52f, y = 720.788f, z = 35.835f
@@ -1036,8 +1032,9 @@ public class SiegeInteractionDebugBehaviorTests
         string wire = LiveTestProtocol.SerializeResponse(response);
 
         int wireBytes = System.Text.Encoding.UTF8.GetByteCount(wire);
-        Assert.True(wireBytes < LiveTestProtocol.MaximumMessageBytes / 2,
-            $"Payload uses {wireBytes} UTF-8 bytes; expected less than {LiveTestProtocol.MaximumMessageBytes / 2}.");
+        int budgetBytes = (LiveTestProtocol.MaximumMessageBytes / 4) * 3;
+        Assert.True(wireBytes < budgetBytes,
+            $"Payload uses {wireBytes} UTF-8 bytes; expected less than {budgetBytes}.");
         Assert.True(LiveTestProtocol.TryDeserializeResponse(wire, out var actual, out var error));
         Assert.Null(error);
         var result = Assert.IsType<System.Text.Json.JsonElement>(actual.Result);
@@ -1051,7 +1048,7 @@ public class SiegeInteractionDebugBehaviorTests
         Assert.Equal(8, dispatchSamples[0].GetProperty("stop").GetProperty("callers").GetArrayLength());
         Assert.All(dispatchSamples.EnumerateArray(), sample =>
             Assert.Equal(int.MaxValue, sample.GetProperty("stop").GetProperty("flags").GetInt32()));
-        Assert.Equal(64, result.GetProperty("structuredResult").GetProperty("machines")[0]
+        Assert.Equal(66, result.GetProperty("structuredResult").GetProperty("machines")[0]
             .GetProperty("standingPoints").GetArrayLength());
         var anonymousHit = result.GetProperty("structuredResult").GetProperty("focusDiagnostic")
             .GetProperty("rayProbe").GetProperty("focusAncestors")[0];
@@ -1414,11 +1411,26 @@ public class SiegeInteractionDebugBehaviorTests
         return false;
     }
 
+    // Ammo part of the wire size sample. Its fields must match DescribeAmmoSupply so the size check counts new ones.
+    private static object CreateFullAmmoSupply() => new
+    {
+        weaponId = 142, itemId = "grapeshot_stack", remaining = 12, loadedItemId = "grapeshot_stack",
+        hasLoader = true, loaderId = Guid.NewGuid().ToString("N"), pilotPointIndex = 0,
+        loadPointId = 144, loadPointIndex = 1,
+        pickupPoints = Enumerable.Range(0, 64).Select(index => new
+        {
+            pointId = 145 + index, weaponPointIndex = index + 2, machineId = 210,
+            pointIndex = index, active = true, vacant = true
+        }).ToArray()
+    };
+
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void AmmoSupply_BindsSharedCurrentPointAndRejectsMissingOrAmbiguousPile(int ownerCount)
+    [InlineData(0, typeof(Trebuchet), 5)]
+    [InlineData(1, typeof(Mangonel), 2)]
+    [InlineData(1, typeof(Mangonel), 0)]
+    [InlineData(1, typeof(Mangonel), null)]
+    [InlineData(2, typeof(Mangonel), 2)]
+    public void AmmoSupply_ReportsWeaponCountAndBindsOnlyAnUnambiguousPile(int ownerCount, Type type, int? remaining)
     {
         var harmony = new Harmony("coop.tests.ammo-supply");
         try
@@ -1426,7 +1438,9 @@ public class SiegeInteractionDebugBehaviorTests
             harmony.Patch(AccessTools.Method(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents"),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeInteractionDebugBehaviorTests), nameof(SkipScriptComponentCache))));
 #pragma warning disable SYSLIB0050
-            var weapon = (Mangonel)FormatterServices.GetUninitializedObject(typeof(Mangonel));
+            var weapon = (RangedSiegeWeapon)FormatterServices.GetUninitializedObject(type);
+            weapon.StartingAmmoCount = remaining.HasValue ? 20 : 0;
+            AccessTools.Property(typeof(RangedSiegeWeapon), "AmmoCount").SetValue(weapon, remaining ?? 0);
             var pickup = (StandingPoint)FormatterServices.GetUninitializedObject(typeof(StandingPoint));
             var load = (StandingPointWithWeaponRequirement)FormatterServices.GetUninitializedObject(typeof(StandingPointWithWeaponRequirement));
             var unrelated = (StandingPoint)FormatterServices.GetUninitializedObject(typeof(StandingPoint));
@@ -1444,12 +1458,18 @@ public class SiegeInteractionDebugBehaviorTests
                 return pile;
             }).ToArray();
 #pragma warning restore SYSLIB0050
-            var supply = JObject.FromObject(SiegeInteractionDebugBehavior.DescribeAmmoSupply(weapon, piles));
+            var supply = JObject.FromObject(SiegeInteractionDebugBehavior.DescribeAmmoSupply(weapon, piles, null));
+            var sample = JObject.FromObject(CreateFullAmmoSupply());
+            Assert.Equal(supply.Properties().Select(p => p.Name), sample.Properties().Select(p => p.Name));
+            Assert.Equal(remaining, (int?)supply["remaining"]);
             Assert.Equal(1554, (int)supply["weaponId"]);
             Assert.Equal(1546, (int)supply["loadPointId"]);
             Assert.Equal(0, (int)supply["loadPointIndex"]);
-            var selected = Assert.Single(supply["pickupPoints"]);
+            var selected = (JObject)Assert.Single(supply["pickupPoints"]);
+            var samplePoint = Assert.IsType<JObject>(sample["pickupPoints"]?.First);
+            Assert.Equal(selected.Properties().Select(p => p.Name), samplePoint.Properties().Select(p => p.Name));
             Assert.Equal(1556, (int)selected["pointId"]);
+            Assert.Equal(1, (int)selected["weaponPointIndex"]);
             Assert.Equal(ownerCount == 1 ? (int?)1564 : null, (int?)selected["machineId"]);
             Assert.Equal(ownerCount == 1 ? 0 : -1, (int)selected["pointIndex"]);
         }

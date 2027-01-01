@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
@@ -31,11 +31,15 @@ internal record NetworkStartSiegeMission : ICommand
 
     /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
     [ProtoMember(10)]
-    public string WoundedEntryPartyId { get; }
+    public string WoundedEntryPartyId { get; init; }
+
+    /// <summary>The server already has an open mission for this assault.</summary>
+    [ProtoMember(11)]
+    public bool IsLateJoin { get; init; }
 
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,
-        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false)
+        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false, bool isLateJoin = false)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
@@ -45,6 +49,7 @@ internal record NetworkStartSiegeMission : ICommand
         SettlementId = settlementId;
         IsSallyOut = isSallyOut;
         IsLordsHall = isLordsHall;
+        IsLateJoin = isLateJoin;
         WoundedEntryPartyId = woundedEntryPartyId;
     }
 }

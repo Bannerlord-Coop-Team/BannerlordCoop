@@ -1,12 +1,15 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
 using GameInterface;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
@@ -14,6 +17,7 @@ using Missions.Agents.Patches;
 using Missions.Battles;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
+using Moq;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
@@ -504,7 +508,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 worldItem,
                 EquipmentIndex.Weapon2,
@@ -582,7 +589,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 null,
                 EquipmentIndex.Weapon2,

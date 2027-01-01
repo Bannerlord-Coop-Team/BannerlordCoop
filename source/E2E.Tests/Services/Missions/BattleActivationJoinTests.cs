@@ -2,16 +2,19 @@
 using System.Linq;
 using System.Threading;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -44,6 +47,53 @@ public class BattleActivationJoinTests : MissionTestEnvironment
     private static void TriggerJoinHandshake(EnvironmentInstance host, string joinerControllerId, string instanceId)
     {
         host.Call(() => host.Resolve<IMessageBroker>().Publish(host, new NetworkMissionPeerEntered(joinerControllerId, instanceId)));
+    }
+
+    [Fact]
+    public void Deployment_ReportsWithheldTroopsAtRevealBeforeTheNextTick()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, partyIds) = SetupCoopBattle("host", "owner");
+        var owner = Clients.Last();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var ledger = Server.Resolve<IBattleTroopLedger>();
+        var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, owner.ObjectManager, new BattleAgentBudget());
+        CoopBattleController controller = null!;
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        try
+        {
+            owner.Call(() =>
+            {
+                var mission = CreateConnectedMission(fixture, owner, battleId);
+                controller = owner.Resolve<CoopBattleController>();
+                Assert.True(controller.Session.TryBegin(battleId));
+                var party = owner.GetRegisteredObject<MobileParty>(partyIds[1]);
+                Campaign.Current.MainParty = party;
+                Assert.True(owner.ObjectManager.TryGetId(Assert.Single(party.MapEvent.DefenderSide.Parties), out var partyId));
+                var entries = new[] { new TroopReserveEntry(1, troopId, 0) };
+                ledger.SetReserve(battleId, partyId, entries);
+                supplier.SetReserve(new[] { new PartyReserve(partyId, 0, entries, isReceiverPlayerParty: true) }, 1, 1, 100);
+                CoopTroopSupplierRegistry.Register(supplier);
+                var origin = Assert.Single(supplier.SupplyTroops(1));
+                var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).Controller(AgentControllerType.AI)
+                    .Team(mission.DefenderTeam.Shell).TroopOrigin(origin));
+                owner.Resolve<IMessageBroker>().Publish(this, new AgentSpawnedInBattle(agent));
+                controller.OnMissionTick(1f);
+            });
+            Assert.Single(ledger.GetRemaining(battleId, supplier.PlayerPartyId));
+
+            owner.Call(controller.OnDeploymentFinished);
+
+            var mesh = owner.Resolve<MockBattleNetwork>();
+            var batch = Assert.Single(mesh.NetworkSentMessages.GetMessages<NetworkSpawnBattleAgents>());
+            Assert.Equal(SpawnBatchPurpose.Deployment, batch.Purpose);
+            Assert.True(ledger.TryGetReserve(battleId, supplier.PlayerPartyId, out _, out var supplied));
+            Assert.Equal(1, supplied);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+        }
     }
 
     [Fact]
@@ -160,6 +210,8 @@ public class BattleActivationJoinTests : MissionTestEnvironment
 
         int spawnIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkSpawnBattleAgents);
+        int joinInfoIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
+            message => message is NetworkMissionJoinInfo);
         int deploymentIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkBattleDeploymentFinished);
         int activationIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
@@ -169,6 +221,7 @@ public class BattleActivationJoinTests : MissionTestEnvironment
             hostBattleNetwork.NetworkSentMessages.Messages[spawnIndex]);
         Assert.Equal(SpawnBatchPurpose.CatchUp, catchUp.Purpose);
         Assert.InRange(deploymentIndex, 0, int.MaxValue);
+        Assert.True(spawnIndex < joinInfoIndex);
         Assert.True(spawnIndex < activationIndex);
         Assert.True(deploymentIndex < activationIndex);
 

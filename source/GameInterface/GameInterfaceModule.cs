@@ -9,6 +9,7 @@ using Autofac.Core.Registration;
 using Autofac.Core.Resolving.Pipeline;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.PacketHandlers;
 using GameInterface.AutoSync;
@@ -16,7 +17,10 @@ using GameInterface.Configuration;
 using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services;
+using GameInterface.Services.Addons;
+using GameInterface.Services.Addons.Commands;
 using GameInterface.Services.Villages;
+using GameInterface.Services.Settlements;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Alleys;
 using GameInterface.Services.Bandits;
@@ -42,6 +46,7 @@ using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.Locations.Hosting;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Logging;
 #if DEBUG
@@ -111,8 +116,6 @@ public class GameInterfaceModule : Module
     // TODO move to config
     public const string HarmonyId = "Bannerlord.Coop";
 
-    internal const string CoopNavalAssemblyName = "Coop.Naval";
-
     // GameInterface's War Sails types that the scanning registrations skip while NavalDLC co-op is off. Load registers its
     // naval patch category, naval registries and explicit naval registrations behind ModInformation.IsNavalEnabled instead.
     internal static readonly Type[] NavalOnlyTypes =
@@ -170,6 +173,8 @@ public class GameInterfaceModule : Module
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&
                            typeof(ICoopCommand).IsAssignableFrom(type) &&
+                           // AddonAssemblyModule registers it with the addon list it needs
+                           type != typeof(AddonListCommand) &&
                            ShouldRegister(type))
             .As(type => type.GetInterfaces()
                 .Where(interfaceType => interfaceType != typeof(ICoopCommand)))
@@ -191,6 +196,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ControllerIdProvider>().As<IControllerIdProvider>().SingleInstance();
         builder.RegisterType<TimeControlModeConverter>().As<ITimeControlModeConverter>().SingleInstance();
         builder.RegisterType<OrderAttackRule>().As<IOrderAttackRule>().InstancePerDependency();
+        builder.RegisterType<MarriageCompletion>().As<IMarriageCompletion>().InstancePerDependency();
         builder.RegisterType<RomanceRetryHistory>().As<IRomanceRetryHistory>().SingleInstance();
         builder.RegisterType<RomanceRetryCooldown>().As<IRomanceRetryCooldown>().InstancePerDependency();
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
@@ -233,13 +239,17 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ChatPlayerName>().As<IChatPlayerNameResolver>().InstancePerDependency();
         builder.RegisterType<ChatFactionMembership>().As<IChatFactionMembership>().InstancePerDependency();
         builder.RegisterType<ChatEventLog>().As<IChatEventLog>().InstancePerDependency();
+        // The handler keeps whether registrations are pending, so the service is that same instance.
+        builder.Register(context => context.Resolve<SavedPlayerPartyMatcher>()).As<ISavedPlayerPartyMatcher>();
         builder.RegisterType<PlayerPartyRestorer>().As<IPlayerPartyRestorer>().InstancePerDependency();
         builder.RegisterType<PlayerCreationRollback>().As<IPlayerCreationRollback>().InstancePerDependency();
         builder.RegisterType<ServerPlayerUnstuck>().As<IServerPlayerUnstuck>().InstancePerDependency();
         builder.RegisterType<PartyNavigationRepair>().As<IPartyNavigationRepair>().InstancePerDependency();
+        builder.RegisterType<PredictedPathReconciler>().As<IPredictedPathReconciler>().InstancePerDependency();
         builder.RegisterType<MobilePartyBehaviorSnapshot>().As<IMobilePartyBehaviorSnapshot>().InstancePerDependency();
         builder.RegisterType<PartyBehaviorWireMapper>().As<IPartyBehaviorWireMapper>().InstancePerDependency();
         builder.RegisterType<PartyPositionAuthority>().As<IPartyPositionAuthority>().InstancePerDependency();
+        builder.RegisterType<PartyMovementTracer>().As<IPartyMovementTracer>().SingleInstance();
         builder.RegisterType<AlleyGarrisonData>().As<IAlleyGarrisonData>().InstancePerDependency();
         builder.RegisterType<AlleyFightOwnerTracker>().As<IAlleyFightOwnerTracker>().SingleInstance();
         builder.RegisterModule<IssuesModule>();
@@ -255,8 +265,11 @@ public class GameInterfaceModule : Module
         builder.RegisterType<PeacePursuitCleaner>().As<IPeacePursuitCleaner>().InstancePerDependency();
         builder.RegisterType<PartyVisibilitySweep>().As<IPartyVisibilitySweep>().InstancePerDependency();
         builder.RegisterType<ConversationRestartContextTracker>().As<IConversationRestartContextTracker>().SingleInstance();
+        builder.RegisterType<BattleReturnTracker>().As<IBattleReturnTracker>().SingleInstance();
         builder.RegisterType<BattleHostRegistry>().As<IBattleHostRegistry>().SingleInstance();
         builder.RegisterType<BattleHostRetentionPolicy>().As<IBattleHostRetentionPolicy>().InstancePerDependency();
+        // The handler keeps which map events it finalized, so the service is that same instance.
+        builder.Register(context => context.Resolve<BattleFinalizeHandler>()).As<IServerMapEventFinalizer>();
         if (ModInformation.IsNavalEnabled)
         {
             builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(GameInterface).Assembly, GameInterface.HARMONY_NAVAL_CATEGORY));
@@ -304,6 +317,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<MapEventLoadCleaner>().As<IMapEventLoadCleaner>().InstancePerDependency();
         // Shared so the per tick Update patch reads it from the provider cache.
         builder.RegisterType<StalledMapEventResolver>().As<IStalledMapEventResolver>().InstancePerLifetimeScope();
+        builder.RegisterType<BattlePeaceTracker>().As<IBattlePeaceTracker>().InstancePerLifetimeScope();
         // Scoped so the barter patches and the trade handler share one trade and one pending offer per client.
         builder.RegisterType<PlayerPartyTradeContext>().As<IPlayerPartyTradeContext>().InstancePerLifetimeScope();
         builder.RegisterType<PlayerPartyTradeSender>().As<IPlayerPartyTradeSender>().InstancePerLifetimeScope();
@@ -353,13 +367,18 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SettlementDecisionResultPresentation>().AsSelf().As<ISettlementDecisionResultPresentation>().SingleInstance();
         builder.RegisterType<KingdomDecisionVoteManager>().AsSelf().As<IKingdomDecisionVoteManager>().SingleInstance();
         builder.RegisterType<KingdomMembershipState>().AsSelf().As<IKingdomMembershipState>().SingleInstance();
-        builder.RegisterType<OfflineWarProtection>().As<IOfflineWarProtection>().InstancePerDependency();
+        builder.RegisterType<OfflineFactionProtection>().As<IOfflineFactionProtection>().InstancePerDependency();
+        // Scoped so the election's redirect and the AddDecision gate share one scope.
+        builder.RegisterType<RedirectedOfferProposerScope>().As<IRedirectedOfferProposerScope>().InstancePerLifetimeScope();
+        // Single instance so the hot AI targeting patch resolves it from the container's cache.
+        builder.RegisterType<OfflineSiegeAndRaidProtection>().As<IOfflineSiegeAndRaidProtection>().SingleInstance();
         builder.RegisterType<ClientClanStrengthRefresher>().As<IClientClanStrengthRefresher>().InstancePerDependency();
         builder.RegisterType<MainPartyBattleRewardsCache>().As<IMainPartyBattleRewardsCache>().SingleInstance();
         builder.RegisterType<PlayerEncounterCleanup>().As<IPlayerEncounterCleanup>().InstancePerDependency();
         builder.RegisterType<HideoutEncounterHold>().As<IHideoutEncounterHold>().InstancePerDependency();
         builder.RegisterType<PacketManager>().As<IPacketManager>().SingleInstance();
         builder.RegisterType<MapEventInitializationBarrierBinding>().SingleInstance().AutoActivate();
+        builder.RegisterType<BattleTroopResolver>().As<IBattleTroopResolver>().InstancePerDependency();
         builder.RegisterType<RetreatedMapEventPartyTracker>().As<IRetreatedMapEventPartyTracker>().SingleInstance();
 
 #if DEBUG

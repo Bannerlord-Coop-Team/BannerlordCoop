@@ -1,6 +1,7 @@
 ﻿using Common.BattleBenchmark;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -8,7 +9,6 @@ using LiteNetLib;
 using Missions.Messages;
 using Serilog;
 using System;
-using System.Linq;
 
 namespace Missions.Services.Network;
 
@@ -26,7 +26,7 @@ public class ClientRelayPacketHandler : IPacketHandler
     private readonly IBattleBenchmarkRecorder battleBenchmark;
     private readonly ILogger logger;
 
-    // Relay and membership traffic both arrive on the network poller; the lock keeps Dispose safe beside it.
+    // Relay and membership traffic arrive on the network poller. The game thread can end the mission during either.
     private readonly object gate = new();
     private readonly HeldRelayPayloads held;
     private readonly RelayEntryBarrier entryBarrier;
@@ -53,7 +53,6 @@ public class ClientRelayPacketHandler : IPacketHandler
     {
     }
 
-    // Registers for relay packets and for the membership events that release or drop a sender's held payloads.
     internal ClientRelayPacketHandler(
         IPacketManager packetManager,
         IMessagePacketHandler messagePacketHandler,
@@ -76,8 +75,6 @@ public class ClientRelayPacketHandler : IPacketHandler
 
         packetManager.RegisterPacketHandler(this);
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
-        messageBroker.Subscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
-        messageBroker.Subscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
     }
 
     // Unregisters every subscription, discards whatever is still held and logs any uncounted pre-barrier drops.
@@ -86,8 +83,6 @@ public class ClientRelayPacketHandler : IPacketHandler
         packetManager.RemovePacketHandler(this);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
-        messageBroker.Unsubscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
-        messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
         lock (gate)
         {
             held.DropAll("the relay handler was disposed");
@@ -110,7 +105,8 @@ public class ClientRelayPacketHandler : IPacketHandler
             return;
         }
 
-        bool fromMember;
+        if (missionContext.IsUpdateStreamIncomplete(relay.ControllerId)) return;
+
         lock (gate)
         {
             // Read once, so a local leave after this check cannot stamp an earlier entry's relay with the new generation.
@@ -118,14 +114,18 @@ public class ClientRelayPacketHandler : IPacketHandler
             if (relay.QueuesBehindEntryBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId))
                 return;
 
-            fromMember = missionContext.ControllersInMission.Contains(relay.ControllerId);
-            // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
-            // traffic is dropped, as on the mesh.
-            if (!fromMember && relay.DeliveryMethod.IsReliable())
-                held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
-        }
+            var credentials = missionContext.GetPeerCredentials(relay.ControllerId, relay.InstanceId);
+            bool fromPreviousVisit = relay.SourceCredential != Guid.Empty && relay.SourceCredential == credentials.Previous;
+            if (fromPreviousVisit) return;
 
-        if (!fromMember) return;
+            bool fromCurrentMember = credentials.Current.HasValue && relay.MatchesCredential(credentials.Current.Value);
+            if (!fromCurrentMember)
+            {
+                if (relay.DeliveryMethod.IsReliable())
+                    held.Hold(peer, relay, generation);
+                return;
+            }
+        }
 
         // Outside the lock, because dispatching publishes and re-enters handlers that take the gate.
         Dispatch(peer, relay.Payload);
@@ -149,41 +149,34 @@ public class ClientRelayPacketHandler : IPacketHandler
     private void Handle_MissionPeerEnteredLast(MessagePayload<NetworkMissionPeerEntered> payload)
     {
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
-        ReleaseHeld(payload.What.ControllerId, payload.What.InstanceId);
-    }
-
-    // Drops a sender's held payloads when it leaves. Its relays still in flight from before the leave can arrive after
-    // this, and are released if it re-enters the same instance within HoldTimeout.
-    private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
-        DropDeparted(payload.What.ControllerId, "it left the mission");
-
-    // Drops a sender's held payloads when it disconnects, as for a graceful leave.
-    private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
-        DropDeparted(payload.What.ControllerId, "it disconnected");
-
-    // Removes and logs a departed sender's held payloads, with why it departed.
-    private void DropDeparted(string sender, string reason)
-    {
-        lock (gate)
-        {
-            held.DropSender(sender, reason);
-        }
+        ReleaseHeld(payload.What);
     }
 
     // Dispatches the sender's unexpired held payloads for this visit, so an expired or earlier visit's hold never applies.
-    private void ReleaseHeld(string sender, string instanceId)
+    private void ReleaseHeld(NetworkMissionPeerEntered entered)
     {
+        string sender = entered.ControllerId;
         HeldRelayPayloads.HeldPayload[] released;
+        int generation;
         lock (gate)
         {
-            released = held.Take(sender, instanceId, missionContext.Generation);
+            generation = missionContext.Generation;
+            released = held.Take(sender, entered.InstanceId, entered.PeerCredential, generation, out bool incomplete);
+            if (incomplete)
+            {
+                missionContext.MarkUpdateStreamIncomplete(sender, generation);
+                logger.Warning("An ordered relay from {Sender} was lost before its mission entry was confirmed", sender);
+                return;
+            }
         }
 
         foreach (var payload in released)
         {
+            if (missionContext.Generation != generation || missionContext.IsUpdateStreamIncomplete(sender)) break;
+
             try
             {
-                Dispatch(payload.Peer, payload.Data);
+                Dispatch(payload.Peer, payload.Relay.Payload);
             }
             catch (Exception ex)
             {

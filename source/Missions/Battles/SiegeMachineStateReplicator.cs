@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
@@ -211,43 +211,22 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private void RefreshMachineCache()
     {
         var mission = Mission.Current;
-        if (trackedMission == mission && trackedObjectCount == mission.MissionObjects.Count) return;
 
         if (trackedMission != mission)
         {
-            ClearMangonelLoads();
-            ClearMangonelPickups();
-            lastSent.Clear();
-            deactivated.Clear();
-            pendingByMachineId.Clear();
-            pendingMachineHandoffs.Clear();
-            releasingLadders.Clear();
-            ResetLadderReplication();
-            peerWeaponState.Clear();
-            claimedMachines.Clear();
-            authorityEpochs.Clear();
-            authorityRevisions.Clear();
-            authorityHostControllers.Clear();
-            pendingClaimSeconds.Clear();
-            unusedOwnedSeconds.Clear();
-            aiDisabledMachines.Clear();
-            locallySimulatedPrimaryMachines.Clear();
-            proximityGrants.Clear();
-#if DEBUG
-            mountedInheritedClaims.Clear();
-#endif
-            grantWinner.Clear();
-            grantStreak.Clear();
-            regrantCooldown.Clear();
-            grantGrace.Clear();
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            ResetForMission(mission);
         }
 
-        trackedMission = mission;
-        trackedObjectCount = mission.MissionObjects.Count;
+        // Machines register before their native setup finishes. Leave the cache empty until then so lookups miss and handlers buffer.
+        if (mission.CurrentState is Mission.State.NewlyCreated or Mission.State.Initializing) return;
+
+        var missionObjects = mission.MissionObjects;
+        int objectCount = missionObjects.Count;
+        if (trackedObjectCount == objectCount) return;
+
         machines.Clear();
         machinesById.Clear();
-        foreach (var missionObject in mission.MissionObjects)
+        foreach (var missionObject in missionObjects)
         {
             if (missionObject is UsableMachine machine)
             {
@@ -255,6 +234,41 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 machinesById[machine.Id.Id] = machine;
             }
         }
+        trackedObjectCount = objectCount;
+    }
+
+    private void ResetForMission(Mission mission)
+    {
+        ClearMangonelLoads();
+        ClearMangonelPickups();
+        lastSent.Clear();
+        deactivated.Clear();
+        pendingByMachineId.Clear();
+        pendingMachineHandoffs.Clear();
+        releasingLadders.Clear();
+        ResetLadderReplication();
+        peerWeaponState.Clear();
+        claimedMachines.Clear();
+        authorityEpochs.Clear();
+        authorityRevisions.Clear();
+        authorityHostControllers.Clear();
+        pendingClaimSeconds.Clear();
+        unusedOwnedSeconds.Clear();
+        aiDisabledMachines.Clear();
+        locallySimulatedPrimaryMachines.Clear();
+        proximityGrants.Clear();
+#if DEBUG
+        mountedInheritedClaims.Clear();
+#endif
+        grantWinner.Clear();
+        grantStreak.Clear();
+        regrantCooldown.Clear();
+        grantGrace.Clear();
+        SiegeMissionAuthorityGate.ResetClaimedMachines();
+        machines.Clear();
+        machinesById.Clear();
+        trackedMission = mission;
+        trackedObjectCount = -1;
     }
 
     // Reset inherited revisions before the promoted host sends any authority or state.
@@ -1360,17 +1374,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
             if (!machinesById.TryGetValue(pending.Key, out var machine)) continue;
 
-            ApplyWithCaptureSuppressed(() => Apply(machine, pending.Value));
-
-            if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(pending.Key))
+            ApplyWithCaptureSuppressedOrLog(machine, () =>
             {
-                if (pending.Value.AimDirection > AimSentinel + 1f)
-                {
-                    SiegeMissionAuthorityGate.SetRemoteAim(pending.Key, pending.Value.AimDirection, pending.Value.AimReleaseAngle);
-                }
-
-                ApplyWeaponAnimation(machine, pending.Value.WeaponState);
-            }
+                Apply(machine, pending.Value);
+                ApplyRemoteMachinePresentation(machine, pending.Value);
+            });
 
             if (applied == null) applied = new List<int>();
             applied.Add(pending.Key);
@@ -1460,21 +1468,19 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (machine is SiegeLadder && pendingLadderUpdates.ContainsKey(obj.MachineId))
                 DrainLadderUpdates(obj.MachineId, machine);
 
-            // A machine we simulate runs its own weapon state machine; a stale pre-claim broadcast
-            // must not drive its arm animation or aim.
-            if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(obj.MachineId))
-            {
-                if (stateToApply.AimDirection > AimSentinel + 1f)
-                {
-                    SiegeMissionAuthorityGate.SetRemoteAim(
-                        obj.MachineId,
-                        stateToApply.AimDirection,
-                        stateToApply.AimReleaseAngle);
-                }
-
-                ApplyWeaponAnimation(machine, stateToApply.WeaponState);
-            }
+            ApplyRemoteMachinePresentation(machine, stateToApply);
         });
+    }
+
+    private void ApplyRemoteMachinePresentation(UsableMachine machine, NetworkSiegeMachineState state)
+    {
+        // A machine we simulate runs its own weapon state machine.
+        if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(state.MachineId)) return;
+
+        if (state.AimDirection > AimSentinel + 1f)
+            SiegeMissionAuthorityGate.SetRemoteAim(state.MachineId, state.AimDirection, state.AimReleaseAngle);
+
+        ApplyWeaponAnimation(machine, state.WeaponState);
     }
 
     private bool TryResolveMachine(int machineId, out UsableMachine machine)
@@ -1664,12 +1670,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
         }
 
-        // The tower ramp: assigning State is vanilla's own client apply (its network handler does
-        // exactly this); the setter runs the fall animation, sound and navmesh flip.
-        if (state.GateState >= 0 && machine is SiegeTower gateTower && (int)gateTower.State != state.GateState)
-        {
-            gateTower.State = (SiegeTower.GateState)state.GateState;
-        }
+        if (state.GateState >= 0 && machine is SiegeTower gateTower)
+            ApplyTowerGateState(gateTower, (SiegeTower.GateState)state.GateState);
 
         if (state.LadderState >= 0 && !isMachineSimulatedLocally && machine is SiegeLadder ladder)
             ApplyLadderState(ladder, (SiegeLadder.LadderState)state.LadderState);
@@ -1709,6 +1711,22 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 destruction.SetDestructionLevel(state.DestructionState, -1, 0f, TaleWorlds.Library.Vec3.Zero, TaleWorlds.Library.Vec3.Zero);
             }
         }
+    }
+
+    private static void ApplyTowerGateState(SiegeTower tower, SiegeTower.GateState targetState)
+    {
+        if (tower.State == targetState) return;
+
+        // Like vanilla join replay, show the destroyed battlement in case the snapshot skipped the falling transition.
+        if (targetState == SiegeTower.GateState.Open
+            && tower._nonDestroyedWallEntity != null && tower._destroyedWallEntity != null)
+        {
+            tower._nonDestroyedWallEntity.SetVisibilityExcludeParents(visible: false);
+            tower._destroyedWallEntity.SetVisibilityExcludeParents(visible: true);
+        }
+
+        // Vanilla's own client apply. The setter runs the fall animation, sound and navmesh flip.
+        tower.State = targetState;
     }
 
     private static void StopMovementAtDestruction(SiegeWeaponMovementComponent movement, float moveDistance)

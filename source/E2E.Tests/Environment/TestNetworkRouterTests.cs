@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -681,8 +681,8 @@ public class TestNetworkRouterTests : E2ETestEnvironment
             0,
             1,
             1,
-            1,
-            new byte[] { 1 },
+            uncompressedSize: 0,
+            new byte[] { 1 }, // decompresses to nothing
             "router-test",
             null!,
             null!,
@@ -694,7 +694,7 @@ public class TestNetworkRouterTests : E2ETestEnvironment
             null!,
             null!,
             null!,
-            null!,
+            Array.Empty<byte>(),
             null!);
 
     [Fact]

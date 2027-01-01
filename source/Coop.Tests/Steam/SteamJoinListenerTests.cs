@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Session;
 using Common.Network.Session.Messages;
 using Coop.Steam;

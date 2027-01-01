@@ -1,9 +1,10 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Time.UI;
@@ -23,6 +24,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -72,6 +74,7 @@ public class CoopBattleController : CoopMissionController
     /// <summary>The per-battle parts a naval battle builds its ship services on.</summary>
     public BattleContext Context { get; }
 
+    internal SiegeDeploymentCoordinator SiegeDeployment { get; }
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
     private readonly IOwnedFormationReplicator formationReplicator;
@@ -91,7 +94,7 @@ public class CoopBattleController : CoopMissionController
 #endif
     private readonly ISiegeWeaponFireReplicator siegeWeaponFire;
     private readonly IBattleHostRegistry hostRegistryRef;
-    private readonly IMissionContext debugMissionContext;
+    private readonly IBattleReturnTracker returnTracker;
     private NetworkBattleResultSnapshot? pendingResultSnapshot;
 
     // Whether the pre-live hold on vanilla's battle-end checks has been lifted (see OnMissionTick).
@@ -118,6 +121,7 @@ public class CoopBattleController : CoopMissionController
         ICoopMissionComponent coopMissionComponent,
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleHostRegistry hostRegistry,
+        IBattleReturnTracker returnTracker,
         IAgentFormationAssigner formationAssigner,
         IOwnedFormationReplicatorFactory formationReplicatorFactory,
         IMissionContext missionContext,
@@ -145,8 +149,10 @@ public class CoopBattleController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Battle)
     {
+        this.returnTracker = returnTracker;
         MapTimeView = mapTimeView;
         PlayerNameplateView = playerNameplateView;
 #if DEBUG
@@ -155,7 +161,6 @@ public class CoopBattleController : CoopMissionController
 
         var session = new BattleSession(controllerIdProvider, hostRegistry);
         Session = session;
-        debugMissionContext = missionContext;
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
@@ -181,14 +186,15 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             casualties,
             puppetMountStateRepairer);
-        reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget, teamResolver);
+        reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session,
+            deployment, formationAssigner, casualties, agentBudget, teamResolver, () => puppetSpawner.GetPendingPuppets());
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);
         var troopWithdrawal = new BattleTroopWithdrawal(coopMissionComponent, lifecycle, casualties);
         var partyWithdrawal = new BattlePartyWithdrawal(coopMissionComponent, session, troopWithdrawal, agentFader, playerParties,
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, deployment, formationAssigner, missionContext, reinforcementFielder,
-            partyWithdrawal, playerParties, authorityChanged);
+            partyWithdrawal, playerParties, returnTracker, authorityChanged);
         formationReplicator = formationReplicatorFactory.Create(coopMissionComponent, session, deployment);
         ownedAgentReplicator = new OwnedAgentReplicator(
             network,
@@ -203,6 +209,9 @@ public class CoopBattleController : CoopMissionController
             playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
+        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
+            missionContext, troopWithdrawal, partyWithdrawal);
+        SiegeDeployment = new SiegeDeploymentCoordinator(Context, relayNetwork);
         puppetSpawner = new PuppetSpawner(
             messageBroker,
             objectManager,
@@ -214,10 +223,13 @@ public class CoopBattleController : CoopMissionController
             formationAssigner,
             agentBudget,
             missionWeaponDataMapper,
+            returnTracker,
             puppetRoutApplier,
             spawnBatchCodec,
             authorityMigrator,
-            teamResolver);
+            teamResolver,
+            puppetDeathApplier,
+            SiegeDeployment);
         visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
         damageRouter = new BattleDamageRouter(
             network,
@@ -237,12 +249,10 @@ public class CoopBattleController : CoopMissionController
         siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry,
             hostEpochPolicy, rangedSiegeWeaponPresentation, siegeLadderPresentation);
         siegeWeaponFire = new SiegeWeaponFireReplicator(network, messageBroker, coopMissionComponent.AgentRegistry, session, siegeMachineState, siegeGateHitApplier, hostEpochPolicy, rangedSiegeWeaponPresentation);
-        supplyReporter = new SupplyProgressReporter(relayNetwork, session);
+        supplyReporter = new SupplyProgressReporter(relayNetwork, session, deployment);
 
         hostRegistryRef = hostRegistry;
         ResultCommitter = resultCommitter;
-        Context = new BattleContext(session, deployment, coopMissionComponent, hostEpochPolicy, resultCommitter, reinforcementFielder,
-            missionContext, troopWithdrawal, partyWithdrawal);
         SiegeEngineStateReporter = new SiegeEngineStateReporter(objectManager, session, hostRegistry, relayNetwork);
         messageBroker.Subscribe<NetworkBattleResultSnapshot>(Handle_BattleResultSnapshot);
         messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
@@ -258,6 +268,7 @@ public class CoopBattleController : CoopMissionController
     {
         Cleanup(
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
+            () => returnTracker.ClearBattle(Session.InstanceId),
             lifecycle.Dispose,
             replicator.Dispose,
             formationReplicator.Dispose,
@@ -385,6 +396,20 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnPreDisplayMissionTick(dt);
         damageRouter.Tick(dt);
+
+        // Mission runs every pre-display tick before BattleEndLogic.OnMissionTick checks for retreat.
+        if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
+        var playerTeam = Mission?.PlayerTeam;
+        if (playerTeam == null) return;
+        var playerSide = playerTeam.Side;
+        bool playerPending = returnTracker.HasPendingReturn(Session.InstanceId, playerSide);
+        bool enemyPending = returnTracker.HasPendingReturn(Session.InstanceId, playerSide.GetOppositeSide());
+        if (!playerPending && !enemyPending) return;
+
+        var end = ManagedBattleEndLogic();
+        if (end == null) return;
+        if (playerPending) end._playerSideNotYetRetreatingTime = MissionTime.Now;
+        if (enemyPending) end._enemySideNotYetRetreatingTime = MissionTime.Now;
     }
 
     // Whether the battle is live and both sides fielded here, a side whose reserve was abandoned excepted.
@@ -549,6 +574,8 @@ public class CoopBattleController : CoopMissionController
 
     internal bool HasRetainedPlayerAgent(Agent agent) => puppetSpawner.HasRetainedPlayerAgent(agent);
 
+    internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.PendingAttackerPositions();
+
     // The local player just finished their own deployment (Start Battle): the coordinator announces it to the
     // mesh (and marks the battle live if we are the host); on the FIRST commit we reveal the withheld own-party
     // troops at their deployed positions (requirement #4) — inline, on this same game-thread call, before the
@@ -557,9 +584,11 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnDeploymentFinished();
 
+        Mission?.GetMissionBehavior<SiegeReliefDeployment>()?.Commit();
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
-        Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops);
+        if (Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops))
+            supplyReporter.ReportSupplyProgress();
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();
@@ -584,8 +613,7 @@ public class CoopBattleController : CoopMissionController
             error = "the target must be a remote controller";
             return false;
         }
-        if (debugMissionContext == null ||
-            !debugMissionContext.TryGetPeer(controllerId, out NetPeer peer) ||
+        if (!missionContext.TryGetPeer(controllerId, out NetPeer peer) ||
             peer.ConnectionState != ConnectionState.Connected)
         {
             error = "the target is not a connected mission peer";
@@ -598,18 +626,15 @@ public class CoopBattleController : CoopMissionController
 
     protected override void SendJoinInfo(string controllerId)
     {
-        // Announce presence so the handshake completes and the P2P link is proven.
-        var joinInfo = new NetworkMissionJoinInfo(
-            Session.OwnControllerId,
-            isPlayerAlive: true,
-            aiAgentDatas: Array.Empty<CoopAgentSpawnData>());
-
-        network.Send(controllerId, joinInfo);
-        Logger.Information("[BattleSync] Sent join info to {Controller} for instance {Instance}", controllerId, Session.InstanceId);
-
         void ReplayJoinState()
         {
             replicator.ReplicateCurrentAgentsTo(controllerId);
+            // The returner can receive its hero from the server first. Send join info on the same
+            // ordered stream after all our agent batches, including when there were none.
+            network.Send(controllerId, new NetworkMissionJoinInfo(
+                Session.OwnControllerId, isPlayerAlive: true, aiAgentDatas: Array.Empty<CoopAgentSpawnData>()));
+            Logger.Information("[BattleSync] Sent join info to {Controller} for instance {Instance}", controllerId, Session.InstanceId);
+
             siegeEngineDeployment.CatchUpJoiner(controllerId);
             siegeMachineState.CatchUpJoiner(controllerId);
             Deployment.CatchUpJoiner(controllerId);
@@ -665,8 +690,8 @@ public class CoopBattleController : CoopMissionController
 
     protected override void HandleJoinInfo(NetPeer peer, NetworkMissionJoinInfo joinInfo)
     {
-        // Log receipt to confirm the bidirectional handshake; the joiner catch-up itself happens on the
-        // owners' side (SendJoinInfo -> ReplicateCurrentAgentsTo).
+        // SendJoinInfo sends this after its agent batches, so it also marks the end of that peer's replay.
+        reinforcementFielder.OnAgentReplayReceived(joinInfo.ControllerId);
         Logger.Information("[BattleSync] Received join info from {Controller} (instance {Instance})", joinInfo.ControllerId, Session.InstanceId);
     }
 
@@ -727,6 +752,19 @@ public class CoopBattleController : CoopMissionController
         {
             pendingResultSnapshot = null;
         }
+    }
+
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        var result = Mission.MissionResult;
+        if (result != null && BattleResultCommitter.EndsMission(result))
+        {
+            base.LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
+        // The retreat confirmation fires OnBattleEnded before calling RetreatMission.
+        Mission.OnEndMissionResult();
     }
 
     protected override void OnLeaving()

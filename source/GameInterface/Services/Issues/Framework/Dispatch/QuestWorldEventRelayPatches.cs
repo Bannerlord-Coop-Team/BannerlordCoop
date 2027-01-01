@@ -19,7 +19,17 @@ internal class QuestWorldEventRelayPatches
     {
         if (!mapEvent.IsForcingSupplies && !mapEvent.IsForcingVolunteers) return;
 
-        Relay("OnMapEventStarted", new[] { typeof(MapEvent), typeof(PartyBase), typeof(PartyBase) }, mapEvent, attackerParty, defenderParty);
+        if (!ContainerProvider.TryResolve<IQuestEventRelay>(out var relay))
+        {
+            return;
+        }
+
+        // The intercept runs once per owner inside their scope. Returning true skips that owner's listener because a captive owner with no party cannot be the attacker, and vanilla's PartyBase.MainParty would throw.
+        relay.Relay(
+            intercept: (_, _) => MobileParty.MainParty == null,
+            listenerName: "OnMapEventStarted",
+            parameterTypes: new[] { typeof(MapEvent), typeof(PartyBase), typeof(PartyBase) },
+            arguments: new object[] { mapEvent, attackerParty, defenderParty });
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]

@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.ServerLoad.Commands;
 using Xunit;

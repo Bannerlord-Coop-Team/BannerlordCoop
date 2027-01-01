@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -501,7 +501,7 @@ public class ExtortionByDesertersTests : IDisposable
             Assert.Empty(client.NetworkSentMessages.GetMessages<GenericNetworkEvent<Town, byte[]>>());
         }
         const string securityMessageName = "Town_Security_SetNetworkMessage";
-        const string prosperityMessageName = "Town__prosperity_SetNetworkMessage";
+        const string prosperityMessageName = "Town_Prosperity_SetNetworkMessage";
         var security = Assert.Single(messages, message => message.GetType().Name == securityMessageName);
         Assert.Equal((float)(StartingSecurity + TownSecurityPenalty), SyncedFloat(security));
         var prosperity = Assert.Single(messages, message => message.GetType().Name == prosperityMessageName);
@@ -1067,6 +1067,7 @@ public class ExtortionByDesertersTests : IDisposable
     {
         using var binding = new TimeoutCharacterProperties();
         var quest = Accept(TextLinks.Skip(1));
+        scenario.ExpireQuest(Owner);
         var mirror = (Quest)scenario.QuestOf(Server);
         var giver = mirror.QuestGiver;
         var ownerHero = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);

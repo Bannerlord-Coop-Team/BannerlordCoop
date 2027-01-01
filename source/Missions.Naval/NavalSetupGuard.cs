@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using Serilog;
 using TaleWorlds.MountAndBlade;

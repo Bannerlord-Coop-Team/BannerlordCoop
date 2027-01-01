@@ -2,7 +2,7 @@
 using Autofac;
 using Autofac.Builder;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Client;
 using Coop.Core.Server;
 using Coop.Core.Server.Services.Instances.Handlers;

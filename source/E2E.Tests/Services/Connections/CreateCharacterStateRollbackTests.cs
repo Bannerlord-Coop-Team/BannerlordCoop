@@ -1,9 +1,10 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Tests.Utils;
 using Common.Util;
 using Coop.Core.Client.Services.Heroes.Messages;
+using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
@@ -39,12 +40,12 @@ public class CreateCharacterStateRollbackTests
     }
 
     [Fact]
-    public void DuplicateController_WithRealRollback_RollsBackLocallyWithoutDestroyBroadcastsAndKeepsFirstPlayer()
+    public void DuplicateController_ExplainsDisconnectRollsBackLocallyAndKeepsFirstPlayer()
     {
         using var environment = new E2ETestEnvironment(output, numClients: 1);
         var server = environment.Server;
         var firstClient = environment.Clients.First();
-        const string controllerId = "PlayerOne";
+        const string controllerId = "0";
 
         Player? firstPlayer = null;
         Hero? duplicateHero = null;
@@ -52,6 +53,9 @@ public class CreateCharacterStateRollbackTests
         string? duplicatePartyId = null;
         string? duplicateClanId = null;
         var duplicatePeer = NetPeerExtensions.CreatePeer(2);
+        var terminator = new Mock<IPeerTerminator>();
+        terminator.Setup(value => value.Disconnect(It.IsAny<NetPeer>(), It.IsAny<string>()))
+            .Callback<NetPeer, string>(new PeerTerminator().Disconnect);
 
         server.Call(() =>
         {
@@ -96,12 +100,15 @@ public class CreateCharacterStateRollbackTests
                 server.Resolve<IPlayerManager>(),
                 server.Resolve<IPlayerCreationRollback>(),
                 Mock.Of<IExistingPlayerSender>(),
-                Mock.Of<IAdvancedStartInterface>());
+                Mock.Of<IAdvancedStartInterface>(),
+                terminator.Object);
 
             state.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
                 duplicatePeer, new NetworkTransferNewHero(controllerId, Array.Empty<byte>())));
         });
 
+        terminator.Verify(value => value.Disconnect(duplicatePeer, DisconnectReasons.DuplicateControllerId), Times.Once);
+        terminator.VerifyNoOtherCalls();
         Assert.Equal(ConnectionState.ShutdownRequested, duplicatePeer.ConnectionState);
         Assert.Empty(server.NetworkSentMessages);
         Assert.Empty(server.NetworkSentImmediateMessages);
@@ -277,7 +284,8 @@ public class CreateCharacterStateRollbackTests
                 playerManager.Object,
                 Rollback.Object,
                 Mock.Of<IExistingPlayerSender>(),
-                Mock.Of<IAdvancedStartInterface>());
+                Mock.Of<IAdvancedStartInterface>(),
+                new PeerTerminator());
         }
 
         /// <summary>Delivers the joiner's hero on a worker inside the session, as the network poller does.</summary>

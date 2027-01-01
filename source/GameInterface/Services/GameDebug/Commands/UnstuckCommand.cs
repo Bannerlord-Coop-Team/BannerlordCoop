@@ -1,5 +1,5 @@
 ﻿using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common;
 using Common.Logging;
 using Common.Messaging;
@@ -122,9 +122,8 @@ internal class UnstuckCommand
 
             MessageBroker.Instance.Publish(mainParty, new PlayerUnstuckRequested(mainParty));
 
-            return Succeeded("Unstuck request sent to the server. Captivity, map event, siege camp, and " +
-                   "settlement exits apply on the server. Player-led armies are preserved; followers leave their army. " +
-                   "The local encounter and menu state clear when its reply arrives. " +
+            return Succeeded("Unstuck request sent to the server. You remain a prisoner if you still have a captor. " +
+                   "Otherwise the server removes your party from battles, siege camps, settlements and armies you follow. " +
                    "Consenting clients may also send their current co-op log for a diagnostic report.");
         }
 
@@ -154,7 +153,7 @@ internal class UnstuckCommand
                 output.Add($"Warning: the party is in hosted battle {mapEventId}; the player's battle scene may stay open.");
             }
 
-            var actions = serverPlayerUnstuck.Apply(player, includeCaptivity: true);
+            var actions = serverPlayerUnstuck.Apply(player, forceCaptivityRelease: true);
             output.AddRange(actions);
 
             Logger.Information("Operator unstuck for controller {ControllerId} (hero {HeroId}, party {PartyId}): {Actions}",

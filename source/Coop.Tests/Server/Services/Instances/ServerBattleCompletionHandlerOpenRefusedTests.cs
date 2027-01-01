@@ -5,6 +5,7 @@ using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -93,7 +94,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             hostRegistry.Object,
             completionTracker.Object,
             Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>());
+            Mock.Of<IStalledMapEventResolver>(),
+            Mock.Of<IServerMapEventFinalizer>());
 
         var hostPeer = RegisterPlayer(HostControllerId, port: 52200);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));

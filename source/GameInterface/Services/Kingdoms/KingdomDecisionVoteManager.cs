@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms.Data;
 using GameInterface.Services.Kingdoms.Extentions;
@@ -687,14 +688,13 @@ namespace GameInterface.Services.Kingdoms
                 shown = true;
             }
 
-            if (!shown)
-            {
-                resultPresentation.Queue(
-                    decision, outcomeKey,
-                    isEligible: () => IsLocalPlayerEligible(decision),
-                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
-                    onMissingWinner: LogMissingWinner);
-            }
+            if (shown) return;
+
+            resultPresentation.Queue(
+                decision, outcomeKey,
+                isEligible: () => IsLocalPlayerEligible(decision),
+                applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                onMissingWinner: LogMissingWinner);
 
             void LogMissingWinner()
             {

@@ -1,13 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 
 namespace Missions.Battles;
 
 /// <summary>
-/// Casualty attribution for one battle agent, captured at spawn: the map-event party the troop fights for,
-/// the exact troop descriptor seed (feeds the puppet origin on replay), and the troop's CharacterObject
-/// object-manager id — what the server keys the roster casualty on (descriptor seeds churn, see
-/// <c>NetworkRequestBattleCasualty</c>).
+/// The server matches a casualty by party and spawn seed, falling back to the character id
+/// if a roster rebuild replaced the seed. Puppet origins also use the seed on replay.
 /// </summary>
 public readonly struct CasualtyAttribution
 {
@@ -35,13 +33,21 @@ public interface ICasualtyAttributionMap
     /// <summary>The recorded attribution, or an empty default (null party/character ids) when none was captured.</summary>
     CasualtyAttribution GetOrDefault(Guid agentId);
 
-    void Forget(Guid agentId);
+    /// <summary>Remove the attribution and exclude this troop from recovery for the rest of the battle.</summary>
+    void RecordRemoval(Guid agentId);
+
+    /// <summary>Record a removal even when the troop died before its puppet registered.</summary>
+    void RecordRemoval(string partyId, int troopSeed);
+
+    /// <summary>Whether this reserve troop already left the field in this mission, including a rout.</summary>
+    bool WasRemoved(string partyId, int troopSeed);
 }
 
 /// <inheritdoc cref="ICasualtyAttributionMap"/>
 public class CasualtyAttributionMap : ICasualtyAttributionMap
 {
     private readonly ConcurrentDictionary<Guid, CasualtyAttribution> attributions = new();
+    private readonly ConcurrentDictionary<(string PartyId, int Seed), byte> removed = new();
 
     public void Record(Guid agentId, string mapEventPartyId, int troopSeed, string troopCharacterId)
         => attributions[agentId] = new CasualtyAttribution(mapEventPartyId, troopSeed, troopCharacterId);
@@ -49,5 +55,17 @@ public class CasualtyAttributionMap : ICasualtyAttributionMap
     public CasualtyAttribution GetOrDefault(Guid agentId)
         => attributions.TryGetValue(agentId, out var attribution) ? attribution : default;
 
-    public void Forget(Guid agentId) => attributions.TryRemove(agentId, out _);
+    public void RecordRemoval(Guid agentId)
+    {
+        if (attributions.TryRemove(agentId, out var troop))
+            RecordRemoval(troop.MapEventPartyId, troop.TroopSeed);
+    }
+
+    public void RecordRemoval(string partyId, int troopSeed)
+    {
+        // Routs never change the campaign roster. Keep the original reserve seed after the agent is gone.
+        if (partyId != null) removed.TryAdd((partyId, troopSeed), 0);
+    }
+
+    public bool WasRemoved(string partyId, int troopSeed) => removed.ContainsKey((partyId, troopSeed));
 }

@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -7,10 +8,14 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using System.Reflection;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
@@ -113,6 +118,78 @@ internal sealed class QuestScenario
         return quest;
     }
 
+    // The owner arrived by clicking the village. The party still targets it while the menu is open.
+    public void OpenVillageMenu(string menuId)
+    {
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                using var scope = new AllowedThread();
+                var party = instance.GetRegisteredObject<MobileParty>(OwnerPartyId);
+                party.IsActive = true;
+                party.SetMoveGoToSettlement(party.CurrentSettlement, MobileParty.NavigationType.Default, false);
+                party.PartyMoveMode = MoveModeType.Point;
+                if (instance != Server)
+                {
+                    Assert.True(instance.Resolve<IPlayerManager>().AddPlayer(PlayerA));
+                    Campaign.Current.MainParty = instance == ClientA ? party : instance.GetRegisteredObject<MobileParty>(OtherPartyId);
+                }
+            });
+        }
+
+        ClientA.Call(() =>
+        {
+            Campaign.Current.MapStateData ??= new MapStateData();
+            Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            PlayerEncounter.Current.EncounterSettlementAux = MobileParty.MainParty.CurrentSettlement;
+            var states = Game.Current.GameStateManager;
+            if (states.ActiveState is not MapState map)
+            {
+                map = states.CreateState<MapState>();
+                states._gameStates.Add(map);
+            }
+            map._menuContext ??= Game.Current.ObjectManager.CreateObject<MenuContext>();
+            map._menuContext.GameMenu ??= ObjectHelper.SkipConstructor<GameMenu>();
+            map._menuContext.GameMenu.StringId = menuId;
+        });
+    }
+
+    public void AssertOwnerLeftVillage()
+    {
+        testEnvironment.PumpAndFlush();
+        Assert.Single(ClientA.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>());
+        Assert.Empty(ClientB.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>());
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                var party = instance.GetRegisteredObject<MobileParty>(OwnerPartyId);
+                Assert.Null(party.CurrentSettlement);
+                Assert.Null(party.TargetSettlement);
+                Assert.Equal(AiBehavior.Hold, party.DefaultBehavior);
+                Assert.Equal(AiBehavior.Hold, party.ShortTermBehavior);
+                Assert.Equal(MoveModeType.Hold, party.PartyMoveMode);
+            });
+        }
+        ClientA.Call(() =>
+        {
+            Assert.Null(PlayerEncounter.Current);
+            Assert.Null(Campaign.Current.CurrentMenuContext);
+        });
+    }
+
+    public void ExpireQuest(EnvironmentInstance owner) => ExpireQuest(Server, owner, NotableId);
+
+    public static void ExpireQuest(EnvironmentInstance server, EnvironmentInstance owner, string giverId)
+    {
+        foreach (var instance in new[] { server, owner })
+        {
+            var quest = QuestOf(instance, giverId);
+            instance.Call(() => quest.ChangeQuestDueTime(CampaignTime.Now - CampaignTime.Hours(1)));
+        }
+    }
+
     public QuestBase AttachQuest(EnvironmentInstance instance, Func<Hero, QuestBase>? createQuest = null)
     {
         QuestBase quest = null!;
@@ -129,6 +206,19 @@ internal sealed class QuestScenario
         });
 
         return quest;
+    }
+
+    // TakePrisonerAction detaches the hero before quest listeners run. The registered party may still resolve.
+    public static void CaptureOwner(EnvironmentInstance server, Hero owner, MobileParty captor, bool partyRegistered)
+    {
+        var ownerParty = owner.PartyBelongedTo;
+        using (new AllowedThread())
+        {
+            owner.PartyBelongedTo = null;
+            owner._heroState = Hero.CharacterStates.Prisoner;
+            owner.PartyBelongedToAsPrisoner = captor.Party;
+        }
+        if (!partyRegistered) Assert.True(server.ObjectManager.Remove(ownerParty));
     }
 
     // ControllerA's disabled companion and three troops are out on the issue on every machine

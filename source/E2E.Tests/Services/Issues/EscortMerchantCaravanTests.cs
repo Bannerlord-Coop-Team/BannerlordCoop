@@ -1,7 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
@@ -339,7 +339,7 @@ public class EscortMerchantCaravanTests : IDisposable
             Assert.True(Other.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var giver));
             Assert.Null(giver.Issue.IssueQuest);
         });
-        Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>());
+        Assert.Null(Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>()).Notice);
         Assert.Empty(Other.InternalMessages.GetMessages<NetworkEscortProgress>());
     }
 
@@ -440,6 +440,7 @@ public class EscortMerchantCaravanTests : IDisposable
         {
             var caravan = Server.GetRegisteredObject<MobileParty>(caravanId);
             var destination = Server.GetRegisteredObject<Settlement>(destinationId);
+            // Run the AI update the next tick would, applying the route ReleaseParty queued.
             caravan.Ai.CheckPartyNeedsUpdate();
             Assert.False(caravan.Ai.IsDisabled);
             Assert.Same(destination, caravan.TargetSettlement);
@@ -523,12 +524,18 @@ public class EscortMerchantCaravanTests : IDisposable
         });
     }
 
-    [Fact]
-    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner()
+    [Theory]
+    [InlineData("The caravan is ambushed")]
+    [InlineData("")]
+    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner(string text)
     {
         Accept();
+        Owner.InternalMessages.Clear();
         using var notices = new MethodCallRecorder(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)));
-        Server.Call(() => Server.Resolve<IEscortProgress>().Notify(QuestOn(Server), new TextObject("The caravan is ambushed"), 100));
+        Server.Call(() => Server.Resolve<IEscortProgress>().Notify(QuestOn(Server), new TextObject(text), 100));
+        var received = Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>());
+        Assert.Equal(text, received.Notice.Value);
+        Assert.Equal(100, received.ExtraTime);
         Assert.Equal(1, notices.CountFor(Owner));
         Assert.Equal(0, notices.CountFor(Other));
         Assert.Equal(0, notices.CountFor(Server));

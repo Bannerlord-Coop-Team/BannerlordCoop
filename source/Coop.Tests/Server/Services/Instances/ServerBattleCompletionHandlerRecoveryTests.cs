@@ -5,6 +5,7 @@ using Common.Util;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -99,7 +100,8 @@ public class ServerBattleCompletionHandlerRecoveryTests : IDisposable
             hostRegistry.Object,
             completionTracker.Object,
             Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>());
+            Mock.Of<IStalledMapEventResolver>(),
+            Mock.Of<IServerMapEventFinalizer>());
     }
 
     public void Dispose() => handler.Dispose();

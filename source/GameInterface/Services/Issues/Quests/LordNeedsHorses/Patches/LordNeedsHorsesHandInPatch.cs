@@ -26,6 +26,12 @@ internal class LordNeedsHorsesHandInPatch
             return true;
         }
 
+        if (Hero.MainHero?.PartyBelongedTo == null)
+        {
+            Logger.Warning("Cannot deliver mounts for {quest} because the owner has no party", quest.StringId);
+            return false;
+        }
+
         var carried = quest.GetNumQuestMountsInInventory();
         if (carried >= quest._numMountsToBeDelivered)
         {

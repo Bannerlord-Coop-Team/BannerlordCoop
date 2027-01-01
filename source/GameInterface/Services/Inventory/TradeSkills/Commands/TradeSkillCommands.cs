@@ -1,5 +1,5 @@
 ﻿using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common;
 using GameInterface.CoopSessionData;
 using System.Collections.Generic;

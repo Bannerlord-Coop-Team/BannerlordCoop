@@ -443,6 +443,26 @@ public class LandLordCompanyOfTroubleTests : IDisposable
     }
 
     [Fact]
+    public void AnotherPartyDestroyingTheCompanyWhileTheCaptiveOwnersPartyIsMissing_FailsTheQuest()
+    {
+        var companyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var destroyerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        SetOwner();
+
+        Server.Call(() =>
+        {
+            var quest = CompanyTurnedHostile(companyId);
+            var destroyer = Server.GetRegisteredObject<MobileParty>(destroyerId);
+            QuestScenario.CaptureOwner(Server, Server.GetRegisteredObject<Hero>(ownerHeroId), destroyer, partyRegistered: false);
+            using (new MainHeroSubstitutionScope(destroyer.LeaderHero, destroyer))
+                CampaignEventDispatcher.Instance.OnMobilePartyDestroyed(quest._companyOfTroubleParty, destroyer.Party);
+
+            Assert.Equal(-2, quest.RelationshipChangeWithQuestGiver);
+            Assert.Equal(1, questEndings.Count);
+        });
+    }
+
+    [Fact]
     public void TheCompanyDestroyedBySomeoneElse_IsNotDestroyedAgainWhenTheQuestEnds()
     {
         var companyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();

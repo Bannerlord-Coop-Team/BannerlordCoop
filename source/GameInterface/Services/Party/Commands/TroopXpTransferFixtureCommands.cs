@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Autofac;
 using Common;
 using GameInterface.Services.MobileParties.Extensions;

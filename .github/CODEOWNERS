@@ -3,6 +3,7 @@
 /.github/ @garrettluskey
 
 /source/Common/ @garrettluskey
+/source/Coop.Api*/ @jordanbrymora
 /source/Coop.Core/ @garrettluskey
 /source/Missions @garrettluskey
 /source/Coop.Naval/ @garrettluskey @jordanbrymora
@@ -10,7 +11,9 @@
 
 ‎.agents/ @ShoT-UPfps @garrettluskey
 
+/source/GameInterface/CoopSessionData/ @jordanbrymora
 /source/GameInterface/Services/Actions/ @jordanbrymora @Coodsz
+/source/GameInterface/Services/Addons/ @jordanbrymora
 /source/GameInterface/Services/AdvancedStart/ @jordanbrymora
 /source/GameInterface/Services/Alleys/ @ShoT-UPfps @Coodsz
 /source/GameInterface/Services/Alliances/ @jordanbrymora

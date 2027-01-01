@@ -1,7 +1,9 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
 using Moq;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Xunit;
@@ -42,6 +44,20 @@ public class GameInterfacePatchAllTests
         {
             harmony.UnpatchAll(harmony.Id);
         }
+    }
+
+    // A method patched before the setters are detoured can have an unpatched setter inlined into it.
+    [Fact]
+    public void PatchAll_DetoursTheSyncedSettersBeforeInstallingAnyPatch()
+    {
+        Harmony harmony = CreateHarmony(nameof(PatchAll_DetoursTheSyncedSettersBeforeInstallingAnyPatch));
+        var steps = new List<string>();
+        autoSyncPatcher.Setup(p => p.DetourSetters()).Callback(() => steps.Add(nameof(IAutoSyncPatcher.DetourSetters)));
+        installer.Setup(i => i.Install(harmony)).Callback(() => steps.Add(nameof(IGameInterfacePatchInstaller.Install)));
+
+        CreateGameInterface(harmony).PatchAll();
+
+        Assert.Equal(new[] { nameof(IAutoSyncPatcher.DetourSetters), nameof(IGameInterfacePatchInstaller.Install) }, steps);
     }
 
     // Applied before AutoSync, a game start patch would have the unpatched setters inlined into its target.
@@ -166,7 +182,8 @@ public class GameInterfacePatchAllTests
             Mock.Of<IAutoSyncPatchCollector>(),
             autoSyncPatcher.Object,
             installer.Object,
-            patchCategories);
+            patchCategories,
+            Array.Empty<AddonPatchRegistration>());
 
     // The failure latch is process-wide and keyed by harmony id, so every test needs its own.
     private static Harmony CreateHarmony(string testName) => new($"{testName}.{Guid.NewGuid()}");

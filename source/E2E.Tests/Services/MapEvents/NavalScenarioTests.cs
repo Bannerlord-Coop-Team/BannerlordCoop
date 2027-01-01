@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;

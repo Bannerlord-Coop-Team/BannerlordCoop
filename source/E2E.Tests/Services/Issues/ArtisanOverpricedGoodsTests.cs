@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Common;
@@ -639,6 +639,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     public void TimeoutAndCancellation_EndEveryCopyWithoutPaying(bool cancel, int prosperity, IssueOutcome outcome)
     {
         Accept();
+        if (!cancel) scenario.ExpireQuest(ClientA);
         ClientA.Call(() =>
         {
             if (cancel) QuestHere(ClientA).CompleteQuestWithCancel();

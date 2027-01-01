@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.Voice;
 
 namespace Coop.Core.Client.Services.Voice;

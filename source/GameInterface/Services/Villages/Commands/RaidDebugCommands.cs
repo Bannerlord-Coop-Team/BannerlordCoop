@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;

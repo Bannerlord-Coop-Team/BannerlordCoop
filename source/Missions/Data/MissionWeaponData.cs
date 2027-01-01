@@ -21,22 +21,19 @@ public class MissionWeaponData
     [ProtoMember(5)]
     public readonly short ReloadPhase;
 
-    [ProtoMember(6)]
-    public readonly MissionSubWeaponData AmmoWeaponData;
+    // Tag 6 was AmmoWeaponData. Leave it unused.
 
     public MissionWeaponData(
         string itemObjectId,
         string itemModifierId,
         Banner banner,
         short dataValue,
-        short reloadPhase,
-        MissionSubWeaponData ammoWeaponData)
+        short reloadPhase)
     {
         ItemObjectId = itemObjectId;
         ItemModifierId = itemModifierId;
         Banner = banner;
         DataValue = dataValue;
         ReloadPhase = reloadPhase;
-        AmmoWeaponData = ammoWeaponData;
     }
 }

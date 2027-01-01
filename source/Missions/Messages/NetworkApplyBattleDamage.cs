@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 using TaleWorlds.MountAndBlade;
@@ -6,8 +6,9 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Messages;
 
 /// <summary>
-/// Attacker's node to peers over the mesh: a local troop hit a puppet, so route the resolved blow to
-/// that puppet's owner. Only the owner replays it through <c>Agent.RegisterBlow</c>.
+/// Attacker's node to the victim's owner over the mesh: a local troop hit a puppet, so its owner replays the
+/// resolved blow through <c>Agent.RegisterBlow</c>. Other peers get a
+/// <see cref="Missiles.Message.NetworkMissileImpactHint"/> when a tracked missile hit.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkApplyBattleDamage : IEvent

@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
@@ -172,7 +172,11 @@ public class MapEventInitializationBarrierTests
     private sealed class StubPlayerEncounterCleanup : IPlayerEncounterCleanup
     {
         public void EndDestroyedBattleEncounter(
-            MapEvent mapEvent, MobileParty party, PlayerEncounter deferredEncounter, BattleSimulation deferredSimulation)
+            MapEvent mapEvent,
+            MobileParty party,
+            PlayerEncounter encounter,
+            PlayerEncounter deferredEncounter,
+            BattleSimulation deferredSimulation)
         {
         }
     }

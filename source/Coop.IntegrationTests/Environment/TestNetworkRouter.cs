@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Coop.IntegrationTests.Environment.Instance;
 using GameInterface.Services.ObjectManager;

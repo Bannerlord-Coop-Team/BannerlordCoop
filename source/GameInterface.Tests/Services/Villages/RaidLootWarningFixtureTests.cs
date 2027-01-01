@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using GameInterface.Services.Villages.Commands;
 using System;
 using System.Linq;
@@ -6,6 +6,7 @@ using Xunit;
 #if DEBUG
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;

@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Environment.Extensions;
@@ -11,6 +11,7 @@ using AgentData = Missions.Agents.Packets.AgentData;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -429,15 +430,13 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
     }
 
     /// <summary>
-    /// A NEW PLAYER joins a battle already near the engine limit (BR-005 late join) and reveals their troops
-    /// — which reach every existing client as ONE NetworkSpawnBattleAgents batch. The receiving client fields
-    /// only the records that fit under the limit; the rest are deferred (buffered, none dropped) and drain
-    /// progressively as removals free capacity, until the joiner's whole party is fielded.
+    /// The first deployment batch fills the render limit. The second keeps the side in battle while the
+    /// first wave is dead but still takes up slots.
     /// </summary>
     [Fact]
     [Trait("Requirement", "BR-110")]
     [Trait("Requirement", "BR-005")]
-    public void NewPlayerJoins_BattleNearEngineAgentLimit_TroopBatchDefersAndFieldsAsCapacityFrees()
+    public void ReturningPlayersSecondBatchWaitsForRenderSlots_SideStaysInBattleUntilItFields()
     {
         using var fixture = new MissionEngineFixture();
         // Three players; "joiner" is a registered remote player with a party on the attacker side. This test
@@ -445,7 +444,8 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer", "joiner");
         var host = Clients.First();
         var characterId = CreateRegisteredObject<CharacterObject>();
-        var agentIds = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToArray();
+        const int firstBatch = BattleAgentSpawnBatchCodec.MaxRecordsPerBatch;
+        var agentIds = Enumerable.Range(0, firstBatch + 5).Select(_ => Guid.NewGuid()).ToArray();
 
         try
         {
@@ -462,33 +462,153 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 var mep = joinerParty.MapEvent.AttackerSide.Parties.Single(p => p.Party == joinerParty.Party);
                 Assert.True(host.ObjectManager.TryGetId(mep, out var mapEventPartyId));
 
-                FloodToLiveCount(mock, EngineAgentLimit - 5);           // room for only 5 of the joiner's 10 troops
+                FloodToLiveCount(mock, EngineAgentLimit - firstBatch);
 
                 var records = agentIds.Select((id, i) => new BattleAgentSpawnData(
                     id, characterId, default, BattleSideEnum.Attacker, 100f,
-                    "joiner", mapEventPartyId, 100 + i, new Equipment(), new BodyProperties(), new MissionEquipmentData(new()))).ToArray();
-                host.Resolve<IMessageBroker>().Publish(this, new NetworkSpawnBattleAgents(records));
+                    "joiner", mapEventPartyId, 100 + i, new Equipment(), new BodyProperties(), missionEquipmentData: null)).ToArray();
+                var tracker = host.Resolve<IBattleReturnTracker>();
+                var refresh = new NetworkBattleTroopReserve(mapEventId, (int)BattleSideEnum.Attacker,
+                    Array.Empty<PartyReserve>(), records.Length, 1, 1, 1000, flushRequested: true,
+                    remoteOwners: new Dictionary<string, string> { [mapEventPartyId] = "joiner" });
+                tracker.ApplyReserve(refresh, new[]
+                {
+                    new DroppedParty(mapEventPartyId, 0, records.Select(record => record.TroopSeed).ToArray()),
+                });
+                var batches = host.Resolve<IBattleAgentSpawnBatchCodec>().Encode(records, SpawnBatchPurpose.Deployment);
+                Assert.Equal(2, batches.Count);
+                foreach (var batch in batches)
+                    host.Resolve<IMessageBroker>().Publish(this, ProtoBuf.Serializer.DeepClone(batch));
 
                 int Registered() => agentIds.Count(id => registry.TryGetAgentInfo(id, out _));
 
-                Assert.Equal(5, Registered());                          // fields exactly what fits...
-                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));  // ...and stops at the limit
+                Assert.Equal(firstBatch, Registered());
+                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+
+                // Removal empties the team. Deletion frees the render slots later.
+                foreach (var id in agentIds.Take(firstBatch))
+                {
+                    Assert.True(registry.TryGetAgentInfo(id, out var info));
+                    Assert.True(AgentMirror.TryGet(info.Agent, out var agent));
+                    agent.IsActive = false;
+                }
+                GetPuppetSpawner(controller).DrainPendingPuppets();
+                Assert.Equal(firstBatch, Registered());
+                Assert.True(tracker.HasPendingReturn(mapEventId, BattleSideEnum.Attacker));
 
                 DeleteAgents(mock, 3);                                  // deletion frees 3 slots
                 GetPuppetSpawner(controller).DrainPendingPuppets();
-                Assert.Equal(8, Registered());                          // partial drain: 3 more, 2 still deferred
-                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+                Assert.Equal(firstBatch + 3, Registered());
+                Assert.Equal(EngineAgentLimit, mock.Agents.Count);
 
                 DeleteAgents(mock, 2);
                 GetPuppetSpawner(controller).DrainPendingPuppets();
-                Assert.Equal(10, Registered());                         // the joiner's whole party fielded, none dropped
-                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+                Assert.Equal(agentIds.Length, Registered());
+                Assert.False(tracker.HasPendingReturn(mapEventId, BattleSideEnum.Attacker));
+                Assert.Equal(EngineAgentLimit, mock.Agents.Count);
 
                 GetPuppetSpawner(controller).DrainPendingPuppets();     // buffer is empty — nothing double-spawns
-                Assert.Equal(10, Registered());
-                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+                Assert.Equal(agentIds.Length, Registered());
+                Assert.Equal(EngineAgentLimit, mock.Agents.Count);
 
                 GC.KeepAlive(controller);
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+    }
+
+    /// <summary>
+    /// A death can arrive while its late-join catch-up record is waiting for a render slot. The death must
+    /// consume that buffered record, otherwise it takes the next free slot ahead of a live agent. A mounted
+    /// record is atomic, so its rider's death discards the horse too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-110")]
+    public void BufferedRecordAndItsPendingDeath_TakeNoRenderSlotAndStayOutOfRecovery(bool mounted)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var host = Clients.First();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var agentId = Guid.NewGuid();
+        var liveAgentId = Guid.NewGuid();
+        var mountAgentId = mounted ? Guid.NewGuid() : Guid.Empty;
+        var liveMountAgentId = mounted ? Guid.NewGuid() : Guid.Empty;
+        int slotsPerRecord = mounted ? 2 : 1;
+
+        try
+        {
+            host.Call(() =>
+            {
+                var mock = fixture.CreateMission(host);
+                var controller = host.Resolve<CoopBattleController>();
+                var registry = host.Resolve<INetworkAgentRegistry>();
+                var broker = host.Resolve<IMessageBroker>();
+                controller.Session.TryBegin(mapEventId);
+                host.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("host", new[] { "peer" }));
+                BattleSpawnGate.BeginBattle(mapEventId);
+
+                Assert.True(host.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var peerParty));
+                var mep = peerParty.MapEvent.DefenderSide.Parties.Single(p => p.Party == peerParty.Party);
+                Assert.True(host.ObjectManager.TryGetId(mep, out var mapEventPartyId));
+
+                FloodToLiveCount(mock, EngineAgentLimit);
+                mock.SpawnMounted = mounted;
+                var record = CreateRecord(agentId, mountAgentId, 7);
+                var liveRecord = CreateRecord(liveAgentId, liveMountAgentId, 8);
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record, liveRecord }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.False(registry.TryGetAgentInfo(liveAgentId, out _));
+
+                // Recovery must exclude this seed while buffered and after a death skips registration.
+                var origin = new CoopAgentOrigin(host.GetRegisteredObject<CharacterObject>(characterId), peerParty.Party,
+                    -1, null, new UniqueTroopDescriptor(record.TroopSeed), mapEventPartyId);
+                var recovery = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+                var waiting = new List<CoopAgentOrigin> { origin };
+                recovery.RemoveLateReplayed(waiting);
+                Assert.Empty(waiting);
+
+                broker.Publish(this, new NetworkBattleAgentDied(
+                    agentId,
+                    wounded: false,
+                    Guid.Empty,
+                    inflictedDamage: 100,
+                    victimBodyPart: BoneBodyPartType.Head,
+                    hasKillFeedContext: false));
+
+                DeleteAgents(mock, slotsPerRecord);                     // room for one record: only the live one may take it
+                GetPuppetSpawner(controller).DrainPendingPuppets();
+
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.True(registry.TryGetAgentInfo(liveAgentId, out _));
+                waiting.Add(origin);
+                recovery.RemoveLateReplayed(waiting);
+                Assert.Empty(waiting);
+                if (mounted)
+                {
+                    Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+                    Assert.True(registry.TryGetAgentInfo(liveMountAgentId, out _));
+                }
+                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+
+                // A retransmitted catch-up record for the terminal agent must remain suppressed, even with room for it.
+                DeleteAgents(mock, slotsPerRecord);
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                if (mounted)
+                    Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+                Assert.Equal(EngineAgentLimit - slotsPerRecord, CountLiveAgents(mock));
+                GC.KeepAlive(controller);
+
+                BattleAgentSpawnData CreateRecord(Guid id, Guid mountId, int seed) => new BattleAgentSpawnData(
+                    id, characterId, default, BattleSideEnum.Defender, 100f,
+                    "peer", mapEventPartyId, seed, mounted ? BattleAgentBudgetTests.MountedEquipment() : new Equipment(),
+                    new BodyProperties(), new MissionEquipmentData(new()), mountId);
             });
         }
         finally

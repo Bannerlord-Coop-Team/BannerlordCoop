@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Commands;
+using Common.Util;
 using Common.Network;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
@@ -14,11 +15,13 @@ using GameInterface.Services.UI.Notifications.Messages;
 using HarmonyLib;
 using SandBox.CampaignBehaviors;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CampaignBehaviors.BarterBehaviors;
 using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.SceneInformationPopupTypes;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -226,14 +229,8 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             throw new NullReferenceException("Server conversation presentation was invoked.");
     }
 
-    /// <summary>
-    /// Once the barterables have been applied the gold has already moved on the authoritative server, so a
-    /// later failure must NOT be reported as a rejection - the client would roll its UI back over a change
-    /// that really happened, and the two sides would disagree about the gold. The spouse links failing is
-    /// worth logging, but the answer to the client is still "accepted".
-    /// </summary>
     [Fact]
-    public void PersonalMarriageBarter_WhenSpouseLinksDoNotTakeAfterApply_StillReportsSuccess()
+    public void PersonalMarriageBarter_ModelReturnsNullClan_RejectsBeforeChangingSpousesOrGold()
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 250_000;
@@ -244,87 +241,80 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         var spouseId = TestEnvironment.CreateRegisteredObject<Hero>();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var requestId = Guid.NewGuid().ToString("N");
-        var harmony = new Harmony($"e2e.marriage-links-fail.{Guid.NewGuid():N}");
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
 
-        try
+        Server.Call(() =>
         {
-            Server.Call(() =>
+            new GoldBarterBehavior().RegisterEvents();
+            Campaign.Current.Models.MarriageModel = new OtherClanMarriageModel(null);
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(counterparty.HeroId, out var counterpartyHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+
+            playerHero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+            spouse.SetBirthDay(CampaignTime.YearsFromNow(-25f));
+            playerHero.Occupation = Occupation.Lord;
+            spouse.Occupation = Occupation.Lord;
+            spouse.IsFemale = !playerHero.IsFemale;
+            spouse.Clan = counterpartyHero.Clan;
+            playerHero.Gold = initialPlayerGold;
+            counterpartyHero.Gold = 50;
+
+            playerParty.CurrentSettlement = settlement;
+            counterpartyHero.PartyBelongedTo = null;
+            counterpartyHero.StayingInSettlement = settlement;
+
+            Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
+        });
+        Server.NetworkSentMessages.Clear();
+
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkAuthorizeMarriageBarter(
+            requestId, counterparty.HeroId, MarriageConversationContext.Settlement, settlementId,
+            spouseId, player.HeroId)));
+
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
+            counterparty.HeroId, MarriageConversationContext.Settlement, settlementId,
+            spouseId, player.HeroId,
+            new[]
             {
-                new GoldBarterBehavior().RegisterEvents();
+                new MarriageBarterTerm(
+                    MarriageBarterTermType.Gold, player.HeroId, objectId: null,
+                    itemModifierId: null, itemModifierNull: true, amount: offeredGold),
+            },
+            requestId)));
+        TestEnvironment.FlushCoalescer();
 
-                // Suppress ONLY the marriage barterable, so every other barterable (the gold) still
-                // applies. That reproduces "the mutation landed but the spouse links did not".
-                harmony.Patch(
-                    AccessTools.Method(typeof(MarriageBarterable), nameof(MarriageBarterable.Apply)),
-                    prefix: new HarmonyMethod(
-                        typeof(RomanceMarriageBarterSyncTests),
-                        nameof(SuppressMarriageBarterableApply)));
-
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(counterparty.HeroId, out var counterpartyHero));
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
-                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-
-                playerHero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
-                spouse.SetBirthDay(CampaignTime.YearsFromNow(-25f));
-                playerHero.Occupation = Occupation.Lord;
-                spouse.Occupation = Occupation.Lord;
-                spouse.IsFemale = !playerHero.IsFemale;
-                spouse.Clan = counterpartyHero.Clan;
-                playerHero.Gold = initialPlayerGold;
-
-                playerParty.CurrentSettlement = settlement;
-                counterpartyHero.PartyBelongedTo = null;
-                counterpartyHero.StayingInSettlement = settlement;
-
-                Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
-            });
-            Server.NetworkSentMessages.Clear();
-
-            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkAuthorizeMarriageBarter(
-                requestId, counterparty.HeroId, MarriageConversationContext.Settlement, settlementId,
-                spouseId, player.HeroId)));
-
-            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
-                counterparty.HeroId, MarriageConversationContext.Settlement, settlementId,
-                spouseId, player.HeroId,
-                new[]
-                {
-                    new MarriageBarterTerm(
-                        MarriageBarterTermType.Gold, player.HeroId, objectId: null,
-                        itemModifierId: null, itemModifierNull: true, amount: offeredGold),
-                },
-                requestId)));
-            TestEnvironment.FlushCoalescer();
-
-            var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
-
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
-
-                // Premise: the links really did not take...
-                Assert.NotEqual(playerHero, spouse.Spouse);
-                // ...and the gold really did move, which is why a rejection would be the desync.
-                Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
-            });
-
-            Assert.True(result.Accepted);
-        }
-        finally
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
+        Assert.False(result.Accepted);
+        Assert.Equal("The marriage did not complete.", result.Reason);
+        Assert.Equal(initialPlayerGold, result.PlayerGold);
+        foreach (var instance in Clients.Prepend(Server))
         {
-            harmony.UnpatchAll(harmony.Id);
+            instance.Call(() =>
+            {
+                var playerHero = instance.GetRegisteredObject<Hero>(player.HeroId);
+                Assert.Null(playerHero.Spouse);
+                Assert.Null(instance.GetRegisteredObject<Hero>(spouseId).Spouse);
+                Assert.Equal(initialPlayerGold, playerHero.Gold);
+                Assert.Equal(50, instance.GetRegisteredObject<Hero>(counterparty.HeroId).Gold);
+            });
         }
-
-        Server.PumpGameThread();
     }
 
-    private static bool SuppressMarriageBarterableApply() => false;
+    /// <summary>Exercises the active model contract without changing the barterable or action.</summary>
+    private sealed class OtherClanMarriageModel : DefaultMarriageModel
+    {
+        private readonly Clan? clan;
+
+        public OtherClanMarriageModel(Clan? clan) => this.clan = clan;
+
+        public override Clan GetClanAfterMarriage(Hero firstHero, Hero secondHero) => clan!;
+    }
 
     [Theory]
     [InlineData(false, false, false)]
@@ -440,13 +430,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        if (!settlementConversation)
-        {
-            Server.Call(() => ConversationPartyHold.EndEngagement(
-                Server.Resolve<ConversationPartyTracker>(),
-                client.NetPeer));
-        }
-
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
             counterparty.HeroId,
             conversationContext,
@@ -512,6 +495,12 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 assertMainHero: true);
         }
 
+        if (!settlementConversation)
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer));
+        }
         Server.PumpGameThread();
     }
 
@@ -605,11 +594,16 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    public enum Interruption { None, BeforeClanChange, BeforeBothClanChanges, AfterRomanceChange }
+
     [Theory]
-    [InlineData(Romance.RomanceLevelEnum.Untested)]
-    [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities)]
-    public void ArrangedMarriageBarter_ClanRelatives_AuthorizesFromCurrentRomanceStateAndAppliesPayment(
-        Romance.RomanceLevelEnum initialLevel)
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.None)]
+    [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities, Interruption.None)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.BeforeClanChange)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.BeforeBothClanChanges)]
+    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.AfterRomanceChange)]
+    public void ArrangedMarriageBarter_ClanRelatives_CompletesMarriageAndPaymentEvenWhenAListenerThrows(
+        Romance.RomanceLevelEnum initialLevel, Interruption interrupt)
     {
         const int initialPlayerGold = 1_000_000;
         const int initialCounterpartyGold = 75;
@@ -696,9 +690,34 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        Server.Call(() => ConversationPartyHold.EndEngagement(
-            Server.Resolve<ConversationPartyTracker>(),
-            client.NetPeer));
+        var interruptions = 0;
+        var otherClanId = interrupt == Interruption.BeforeBothClanChanges
+            ? TestEnvironment.CreateRegisteredObject<Clan>()
+            : null;
+        Server.Call(() =>
+        {
+            if (otherClanId != null)
+                Campaign.Current.Models.MarriageModel = new OtherClanMarriageModel(Server.GetRegisteredObject<Clan>(otherClanId));
+            if (interrupt is Interruption.BeforeClanChange or Interruption.BeforeBothClanChanges)
+            {
+                CampaignEvents.BeforeHeroesMarried.AddNonSerializedListener(this, (first, second, _) =>
+                {
+                    if (first.Spouse == second && second.Spouse == first && first.Clan != second.Clan &&
+                        Romance.GetRomanticLevel(first, second) == Romance.RomanceLevelEnum.MatchMadeByFamily)
+                        interruptions++;
+                    throw new InvalidOperationException("Interrupted after setting the spouses.");
+                });
+            }
+            else if (interrupt == Interruption.AfterRomanceChange)
+            {
+                CampaignEvents.RomanticStateChanged.AddNonSerializedListener(this, (_, _, level) =>
+                {
+                    if (level != Romance.RomanceLevelEnum.Marriage) return;
+                    interruptions++;
+                    throw new InvalidOperationException("Interrupted before the romance snapshot.");
+                });
+            }
+        });
 
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
             counterparty.HeroId,
@@ -719,7 +738,8 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             requestId)));
         TestEnvironment.FlushCoalescer();
 
-        var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
+        Assert.Equal(interrupt == Interruption.None ? 0 : 1, interruptions);
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
         Assert.True(result.Accepted, result.Reason);
         Assert.Equal(requestId, result.RequestId);
         Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
@@ -733,11 +753,105 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 playerRelativeId,
                 counterpartyRelativeId,
                 counterparty.HeroId,
+                otherClanId,
                 initialPlayerGold - offeredGold,
                 initialCounterpartyGold + offeredGold);
         }
 
+        Server.Call(() => ConversationPartyHold.EndEngagement(
+            Server.Resolve<ConversationPartyTracker>(),
+            client.NetPeer));
         Server.PumpGameThread();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepairMarriage_RemovesTheOldRoleAndFinishesTheMarriageOnEveryPeer(bool governor)
+    {
+        var player = CreatePartyWithRegisteredLeader();
+        var oldParty = CreatePartyWithRegisteredLeader();
+        var spouseId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        RegisterPlayer(Clients.First(), player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+
+        Server.Call(() =>
+        {
+            var hero = Server.GetRegisteredObject<Hero>(player.HeroId);
+            var spouse = Server.GetRegisteredObject<Hero>(spouseId);
+            var party = Server.GetRegisteredObject<MobileParty>(oldParty.MobilePartyId);
+            spouse.Clan = party.ActualClan;
+            spouse.IsFemale = !hero.IsFemale;
+            spouse.Occupation = Occupation.Lord;
+            if (governor)
+            {
+                var town = Server.GetRegisteredObject<Town>(townId);
+                var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
+                settlement.Town = town;
+                town.Owner = settlement.Party;
+                town._ownerClan = spouse.Clan;
+                spouse.StayingInSettlement = settlement;
+                town.Governor = spouse;
+            }
+            else
+            {
+                party.MemberRoster.AddToCounts(spouse.CharacterObject, 1);
+            }
+
+            hero.Spouse = spouse;
+            ChangeRomanticStateAction.Apply(hero, spouse, Romance.RomanceLevelEnum.MatchMadeByFamily);
+        });
+        TestEnvironment.FlushCoalescer();
+        CheckPeers(false);
+
+        Server.Call(() =>
+        {
+            var commands = Server.Resolve<ICoopCommandRegistry>();
+            var args = new CoopCommandArgsFactory().FromValues(new[] { spouseId, player.HeroId });
+            const string command = "coop.debug.romance.repair_marriage";
+            var result = commands.ProcessCommand(command, args);
+            Assert.True(result.Succeeded, result.Output);
+            Assert.Contains("MatchMadeByFamily", result.Output);
+            Assert.Contains("romance=Marriage", result.Output);
+            var repeated = commands.ProcessCommand(command, args);
+            Assert.False(repeated.Succeeded);
+            Assert.Contains("already complete", repeated.Output);
+        });
+        TestEnvironment.FlushCoalescer();
+        CheckPeers(true);
+
+        void CheckPeers(bool repaired)
+        {
+            foreach (var instance in Clients.Prepend(Server))
+            {
+                instance.Call(() =>
+                {
+                    var hero = instance.GetRegisteredObject<Hero>(player.HeroId);
+                    var spouse = instance.GetRegisteredObject<Hero>(spouseId);
+                    var party = instance.GetRegisteredObject<MobileParty>(oldParty.MobilePartyId);
+                    Assert.Same(hero, spouse.Spouse);
+                    Assert.Same(spouse, hero.Spouse);
+                    Assert.Same(instance.GetRegisteredObject<MobileParty>(player.MobilePartyId), hero.PartyBelongedTo);
+                    Assert.NotSame(hero.Clan, party.ActualClan);
+                    Assert.Same(repaired ? hero.Clan : party.ActualClan, spouse.Clan);
+                    Assert.Equal(repaired ? Romance.RomanceLevelEnum.Marriage : Romance.RomanceLevelEnum.MatchMadeByFamily,
+                        Romance.GetRomanticLevel(hero, spouse));
+                    if (governor)
+                    {
+                        var town = instance.GetRegisteredObject<Town>(townId);
+                        Assert.Same(repaired ? null : spouse, town.Governor);
+                        Assert.Same(repaired ? null : town, spouse.GovernorOf);
+                    }
+                    else
+                    {
+                        Assert.Same(repaired ? null : party, spouse.PartyBelongedTo);
+                        Assert.Equal(repaired ? 0 : 1, party.MemberRoster.GetTroopCount(spouse.CharacterObject));
+                    }
+                });
+            }
+        }
     }
 
     [Fact]
@@ -826,8 +940,10 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         }
     }
 
-    [Fact]
-    public void MarriageBarter_WithAttachedArmyMember_IsAcceptedUnderTheLeaderHold()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MarriageBarter_LeaderHoldCoversArmyMemberOnlyWhileAttached(bool memberStaysAttached)
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 500_000;
@@ -875,6 +991,16 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 member.PartyId,
                 spouseId,
                 player.HeroId)));
+
+            if (!memberStaysAttached)
+            {
+                Server.Call(() =>
+                {
+                    Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+                    memberParty.AttachedTo = null;
+                });
+            }
+
             client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
                 member.HeroId,
                 MarriageConversationContext.MapParty,
@@ -895,8 +1021,23 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             TestEnvironment.FlushCoalescer();
 
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
-            Assert.True(result.Accepted);
-            Assert.Null(result.Reason);
+            Assert.Equal(memberStaysAttached, result.Accepted);
+            if (memberStaysAttached)
+            {
+                Assert.Null(result.Reason);
+            }
+            else
+            {
+                Assert.Equal("The marriage conversation is no longer active.", result.Reason);
+                Server.Call(() =>
+                {
+                    Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                    Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+                    Assert.Null(playerHero.Spouse);
+                    Assert.Null(spouse.Spouse);
+                    Assert.Equal(initialPlayerGold, playerHero.Gold);
+                });
+            }
         }
         finally
         {
@@ -982,6 +1123,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         string playerRelativeId,
         string counterpartyRelativeId,
         string counterpartyHeroId,
+        string? otherClanId,
         int expectedPlayerGold,
         int expectedCounterpartyGold)
     {
@@ -993,9 +1135,66 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             Assert.True(instance.ObjectManager.TryGetObject<Hero>(counterpartyHeroId, out var counterpartyHero));
             Assert.Same(counterpartyRelative, playerRelative.Spouse);
             Assert.Same(playerRelative, counterpartyRelative.Spouse);
+            var clan = otherClanId == null ? playerHero.Clan : instance.GetRegisteredObject<Clan>(otherClanId);
+            Assert.Same(clan, playerRelative.Clan);
+            Assert.Same(clan, counterpartyRelative.Clan);
+            Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(playerRelative, counterpartyRelative));
             Assert.Same(playerHero, Hero.MainHero);
             Assert.Equal(expectedPlayerGold, playerHero.Gold);
             Assert.Equal(expectedCounterpartyGold, counterpartyHero.Gold);
+        });
+    }
+
+    [Theory]
+    [InlineData("army", "in an army")]
+    [InlineData("battle", "a map event")]
+    [InlineData("leader", "leads their clan")]
+    [InlineData("player", "remove a player")]
+    public void RepairMarriage_UnsafeTransfer_LeavesBothClansAndThePartyAlone(string obstacle, string reason)
+    {
+        var staying = CreatePartyWithRegisteredLeader();
+        var oldParty = CreatePartyWithRegisteredLeader();
+        var spouseId = obstacle is "leader" or "player" ? oldParty.HeroId : TestEnvironment.CreateRegisteredObject<Hero>();
+        if (obstacle == "player") RegisterPlayer(Clients.First(), oldParty.HeroId, oldParty.MobilePartyId);
+        if (obstacle == "battle") CreateServerMapEvent(attackerId: oldParty.MobilePartyId);
+
+        Server.Call(() =>
+        {
+            var hero = Server.GetRegisteredObject<Hero>(staying.HeroId);
+            var spouse = Server.GetRegisteredObject<Hero>(spouseId);
+            var party = Server.GetRegisteredObject<MobileParty>(oldParty.MobilePartyId);
+            var leader = party.LeaderHero;
+            if (spouse != leader)
+            {
+                spouse.Clan = leader.Clan;
+                party.MemberRoster.AddToCounts(spouse.CharacterObject, 1);
+            }
+            if (obstacle == "army")
+                _ = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), party, Army.ArmyTypes.Patrolling);
+            var army = party.Army;
+            var mapEvent = party.MapEvent;
+            var clan = spouse.Clan;
+            var destination = hero.Clan;
+            if (obstacle == "player") Campaign.Current.Models.MarriageModel = new OtherClanMarriageModel(destination);
+            hero.Spouse = spouse;
+            ChangeRomanticStateAction.Apply(hero, spouse, Romance.RomanceLevelEnum.MatchMadeByFamily);
+
+            var args = new CoopCommandArgsFactory().FromValues(new[] { staying.HeroId, spouseId });
+            var result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.romance.repair_marriage", args);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains(reason, result.Output);
+            Assert.Same(spouse, hero.Spouse);
+            Assert.Same(hero, spouse.Spouse);
+            Assert.Equal(Romance.RomanceLevelEnum.MatchMadeByFamily, Romance.GetRomanticLevel(hero, spouse));
+            Assert.Same(destination, hero.Clan);
+            Assert.Same(clan, spouse.Clan);
+            Assert.Same(leader, clan.Leader);
+            Assert.Same(leader, party.LeaderHero);
+            Assert.Same(party, spouse.PartyBelongedTo);
+            Assert.True(party.MemberRoster.Contains(spouse.CharacterObject));
+            Assert.Same(army, party.Army);
+            Assert.Same(mapEvent, party.MapEvent);
         });
     }
 }

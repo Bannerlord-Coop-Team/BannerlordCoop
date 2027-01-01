@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -17,6 +17,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Missions.Messages;
+using GameInterface.Services.SiegeEvents;
 using Missions.Hideouts;
 using Serilog;
 using System;
@@ -70,6 +71,7 @@ internal class BattleHostHandler : IHandler
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
     private readonly IBattleTroopLedger ledger;
     private readonly IBattleSizeProvider battleSizeProvider;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
@@ -151,13 +153,8 @@ internal class BattleHostHandler : IHandler
         set => preferredHostHold.Wait = value;
     }
 
-    // [Server] Return grants are deferred behind the shrunk host's flush acks (BR-033 handshake).
-    // The ledger only holds the host's last THROTTLED progress report, so the returner must not be served
-    // until the host flushed its true local pointers for the parties the shrink refresh dropped. One entry
-    // per outstanding returner, completed FIFO as the acks arrive (the refreshes travel one reliable-ordered
-    // stream and every flagged side message produces exactly one ack, so ack order matches refresh order),
-    // or by the fallbacks: the host's departure serves them, the tick deadline serves them, teardown drops
-    // them. Game thread only (all mutation sites run under GameThread.RunSafe or on the campaign tick).
+    // [Server, game thread] Both sides of a host refresh share a revision. A timeout or departure
+    // can remove a return before its replies arrive, so their position in the list is not enough.
     private sealed class PendingReturn
     {
         public string MapEventId;
@@ -165,6 +162,7 @@ internal class BattleHostHandler : IHandler
         public NetPeer ReturnerPeer;
         public string HostControllerId;
         public bool IncludeEmptySides;
+        public long AllocationRevision;
         public int AwaitedAcks;
         public DateTime DeadlineUtc;
     }
@@ -246,6 +244,7 @@ internal class BattleHostHandler : IHandler
         IBattleHostRegistry hostRegistry,
         IControllerIdProvider controllerIdProvider,
         IBattleTroopReserveBuilder reserveBuilder,
+        ISiegeDeploymentRoster siegeDeployment,
         IBattleTroopLedger ledger,
         IBattleSizeProvider battleSizeProvider,
         IBattleHostRetentionPolicy retentionPolicy,
@@ -260,6 +259,7 @@ internal class BattleHostHandler : IHandler
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.reserveBuilder = reserveBuilder;
+        this.siegeDeployment = siegeDeployment;
         this.ledger = ledger;
         this.battleSizeProvider = battleSizeProvider;
         this.retentionPolicy = retentionPolicy;
@@ -271,6 +271,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Subscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Subscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Subscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
@@ -289,6 +290,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Unsubscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Unsubscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Unsubscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
@@ -417,6 +419,9 @@ internal class BattleHostHandler : IHandler
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
+        // A held election replays several requests, and an earlier one may have finalized the battle.
+        if (mapEvent.IsFinalized) return;
+
         if (hostRegistry.TryGet(mapEventId, out var existing))
         {
             // Host already elected. Record this player in the successor line, preferred hosts first, then join order
@@ -444,6 +449,10 @@ internal class BattleHostHandler : IHandler
             Logger.Information("[BattleHost] {Requester} is ready for hideout battle {MapEventId}; waiting for its assault leader to host",
                 requesterId, mapEventId);
         }
+        else if (TryFinalizeEmptyFieldBattle(mapEventId, mapEvent))
+        {
+            return;
+        }
         else
         {
             // A leader's peer clears a frame before its departure runs, so a connected player already waiting still hosts
@@ -465,7 +474,6 @@ internal class BattleHostHandler : IHandler
         if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides: true)) return;
         bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester,
             includeEmptySides: true);
-        RememberHostPeer(mapEventId, requesterId, requester);
         if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides: true))
             return;
 
@@ -579,10 +587,6 @@ internal class BattleHostHandler : IHandler
                 && assignment.HostControllerId == requesterId;
             if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
             bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester, includeEmptySides);
-
-            // The current host's adoption/sweep re-request also refreshes its live peer (a promoted host
-            // announces itself here after a migration).
-            RememberHostPeer(mapEventId, requesterId, requester);
 
             if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides))
                 return;
@@ -745,7 +749,6 @@ internal class BattleHostHandler : IHandler
             if (!state.PresentControllers.Contains(grant.ReturnerControllerId)
                 || !playerManager.TryGetPeer(grant.ReturnerControllerId, out var peer)
                 || !ReferenceEquals(peer, grant.ReturnerPeer)) continue;
-            RememberHostPeer(mapEventId, grant.ReturnerControllerId, peer);
             if (!HandleControllerReturn(mapEventId, mapEvent, grant.ReturnerControllerId,
                 peer, grant.IncludeEmptySides)
                 && !TryDeferToPendingReturn(mapEventId, grant.ReturnerControllerId, peer, grant.IncludeEmptySides))
@@ -782,8 +785,9 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
-        SendSideReserves(requester, mapEventId, mapEvent,
-            BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides), flushRequested: false);
+        // A deferred return can grant host reserves before the promoted player requests them.
+        RememberHostPeer(mapEventId, requesterId, requester);
+        SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
     }
 
     // [Server, game thread] The per-side reserve messages a requester's grant/refresh consists of, at the
@@ -832,16 +836,18 @@ internal class BattleHostHandler : IHandler
         return sides;
     }
 
-    private void SendSideReserves(NetPeer receiver, string mapEventId, MapEvent mapEvent,
-        List<SideReserve> reserves, bool flushRequested)
+    private void SendSideReserves(NetPeer receiver, string mapEventId, List<SideReserve> reserves, PendingReturn pending = null)
     {
         if (receiver == null) return;
         long allocationRevision = ++reserveSnapshotRevision;
+        if (pending != null)
+            pending.AllocationRevision = allocationRevision;
         int battleSize = battleSizeProvider.GetBattleSize();
         foreach (var sideReserve in reserves)
             network.Send(receiver, new NetworkBattleTroopReserve(
                 mapEventId, (int)sideReserve.Side, sideReserve.Parties, sideReserve.TotalTroops,
-                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested));
+                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested: pending != null,
+                remoteOwners: pending != null ? sideReserve.RemoteOwners : null));
     }
 
     // [Server, game thread] A late party changes the complete side totals and, when it is AI-owned, expands
@@ -864,6 +870,8 @@ internal class BattleHostHandler : IHandler
             if (!playerManager.TryGetPeer(player.ControllerId, out var peer))
                 continue;
 
+            if (TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, includeEmptySides: true))
+                continue;
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
@@ -871,11 +879,9 @@ internal class BattleHostHandler : IHandler
         }
     }
 
-    /// <summary>[Server, game thread] Record the current host's live peer for this battle, from one of its
-    /// own requests. A non-host requester leaves the record untouched.</summary>
+    /// <summary>[Server, game thread] Record the current host's live peer when granting its reserves.</summary>
     private void RememberHostPeer(string mapEventId, string requesterId, NetPeer requester)
     {
-        if (requester == null) return;
         if (!hostRegistry.TryGet(mapEventId, out var assignment) || assignment.HostControllerId != requesterId)
             return;
 
@@ -944,7 +950,7 @@ internal class BattleHostHandler : IHandler
         {
             // Nothing to flush, or no peer to defer a grant for: refresh unflagged (legacy semantics) and
             // let the caller serve immediately from the ledger.
-            SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: false);
+            SendSideReserves(host.Peer, mapEventId, refresh);
             Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned",
                 host.ControllerId, mapEventId, requesterId);
             return false;
@@ -962,7 +968,7 @@ internal class BattleHostHandler : IHandler
         };
         runtimeState.PendingReturns.Add(pending);
 
-        SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: true);
+        SendSideReserves(host.Peer, mapEventId, refresh, pending);
         Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned; the return grant awaits {Acks} flush ack(s)",
             host.ControllerId, mapEventId, requesterId, refresh.Count);
         return true;
@@ -994,17 +1000,8 @@ internal class BattleHostHandler : IHandler
         return false;
     }
 
-    /// <summary>[Server] A FLUSH ACK from the shrunk holder (BR-033 handshake): land the flushed pointers in
-    /// the LEDGER first, then complete the battle's oldest pending return once all of its refresh messages
-    /// are acked — the returner's grant is then computed at the caught-up pointers. The pointers are applied
-    /// to the injected ledger directly rather than relying on <c>BattleSupplyProgressHandler</c> having run
-    /// first: broker delivery order between two subscribers is registration-order dependent with no
-    /// contract, while the direct apply makes ack-before-grant self-contained — and the double application
-    /// is harmless because <c>ReportSupplied</c> is monotonic and clamped. Acks complete pendings FIFO per
-    /// battle: the refreshes travel the host's one reliable-ordered stream and every flagged side message
-    /// produces exactly one ack, so ack arrival order matches refresh order. A stale or duplicate ack (its
-    /// pending already completed by a fallback, or none ever existed) still lands its pointers and changes
-    /// nothing else. Periodic (non-flush) reports stay <c>BattleSupplyProgressHandler</c>'s job.</summary>
+    // Apply even late progress before serving a grant. BattleSupplyProgressHandler can run after us,
+    // and applying the same counts twice is safe because the ledger only advances.
     private void Handle_NetworkBattleSupplyProgress(MessagePayload<NetworkBattleSupplyProgress> payload)
     {
         if (ModInformation.IsClient) return;
@@ -1019,17 +1016,14 @@ internal class BattleHostHandler : IHandler
                 foreach (var entry in message.Entries)
                     ledger.ReportSupplied(message.MapEventId, entry.PartyId, entry.SuppliedCount);
 
-            if (!battleRuntimeStates.TryGetValue(message.MapEventId, out var runtimeState)
-                || runtimeState.PendingReturns.Count == 0)
+            if (!battleRuntimeStates.TryGetValue(message.MapEventId, out var runtimeState))
                 return;
 
-            var pendings = runtimeState.PendingReturns;
-            var pending = pendings[0];
-            if (--pending.AwaitedAcks > 0)
+            var pending = runtimeState.PendingReturns.Find(value => value.AllocationRevision == message.AllocationRevision);
+            if (pending == null || --pending.AwaitedAcks > 0)
                 return;
 
-            pendings.RemoveAt(0);
-
+            runtimeState.PendingReturns.Remove(pending);
             ServePendingReturn(pending, "the host's flush acks caught the ledger up");
         });
     }
@@ -1149,6 +1143,11 @@ internal class BattleHostHandler : IHandler
         }
     }
 
+    private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
+    {
+        siegeDeployment.Enter(payload.What.InstanceId, payload.What.ControllerId);
+    }
+
     /// <summary>[Server] A member departed a battle: promote the next successor if it was the host (host
     /// migration), or drop it from the successor line otherwise; broadcast the updated assignment.</summary>
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
@@ -1158,14 +1157,17 @@ internal class BattleHostHandler : IHandler
         var controllerId = payload.What.ControllerId;
         var mapEventId = payload.What.InstanceId;
 
-        // Release before a later battle-start request can be handled on this poll thread. The reliable ordered
-        // stream guarantees the departure is published first, but the host/reserve cleanup below runs next frame.
-        if (payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
+        // The last walls player can leave the scoreboard after the keep opened on this same id.
+        bool leavingWalls = siegeDeployment.IsWallsDeparture(mapEventId, controllerId);
+        if (!leavingWalls && payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
 
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            // The keep start can be queued ahead of this departure and still unrecorded when it arrived.
+            leavingWalls |= siegeDeployment.IsWallsDeparture(mapEventId, controllerId);
+            if (!leavingWalls) siegeDeployment.Depart(mapEventId, controllerId);
             MarkDeparted(mapEventId, controllerId);
 
             // BR-017: the server-observed empty instance, not who left last, destroys the instance record, so a
@@ -1173,6 +1175,7 @@ internal class BattleHostHandler : IHandler
             // covers the map event and the reopened modes. Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {
+                if (!leavingWalls) siegeDeployment.Forget(mapEventId);
                 if (hostRegistry.TryGet(mapEventId, out _))
                 {
                     Logger.Information("[BattleHost] Battle {MapEventId} instance is empty after {Controller} departed; clearing host assignment",
@@ -1184,7 +1187,7 @@ internal class BattleHostHandler : IHandler
                 // SAME map event re-flattens every party (the AI/enemy parties the host had been fielding
                 // included). Otherwise their supplied pointers stay at the end and only the re-flattened
                 // rejoiner's party re-spawns.
-                if (objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
+                if (!leavingWalls && objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
                 {
                     if (TryFinalizeAbandonedHideout(mapEventId, abandonedEvent)) return;
                     reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
@@ -1206,14 +1209,18 @@ internal class BattleHostHandler : IHandler
             // At sea a disconnect withdraws too: the player's hulls leave with it and a return is a late join (D4).
             objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent);
             bool newlyAbsent = false;
-            if (payload.What.Withdraws)
+            // A delayed walls departure has nothing to withdraw from the locked keep roster.
+            if (!leavingWalls)
             {
-                if (mapEvent != null)
-                    WithdrawPartyReserves(mapEventId, mapEvent, controllerId);
-            }
-            else
-            {
-                newlyAbsent = MarkAbsent(mapEventId, controllerId);
+                if (payload.What.Withdraws)
+                {
+                    if (mapEvent != null)
+                        WithdrawPartyReserves(mapEventId, mapEvent, controllerId);
+                }
+                else
+                {
+                    newlyAbsent = MarkAbsent(mapEventId, controllerId);
+                }
             }
 
             // If the departed member had a return grant pending (it re-entered and dropped AGAIN before the
@@ -1313,9 +1320,10 @@ internal class BattleHostHandler : IHandler
         var mapEvent = payload.What.MapEvent;
         if (mapEvent == null || !objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId)) return;
         bool hasAssignment = hostRegistry.TryGet(mapEventId, out var assignment);
+        siegeDeployment.Depart(mapEventId, controllerId);
+        MarkDeparted(mapEventId, controllerId);
         if (!battleRuntimeStates.ContainsKey(mapEventId) && !hasAssignment) return;
 
-        MarkDeparted(mapEventId, controllerId);
         CancelPendingReturns(mapEventId, controllerId);
         if (!hasAssignment)
             ElectAwaitingHideoutHost(mapEventId, mapEvent, controllerId);
@@ -1516,6 +1524,17 @@ internal class BattleHostHandler : IHandler
         succession.ForgetResult(mapEventId);
     }
 
+    private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
+    {
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
+            return false;
+
+        Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
+            mapEventId);
+        messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        return true;
+    }
+
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)
     {
         if (mapEvent?.EventType != MapEvent.BattleTypes.Hideout || mapEvent.BattleState != BattleState.None)
@@ -1589,7 +1608,6 @@ internal class BattleHostHandler : IHandler
 
         var host = candidates[0];
         ElectHost(mapEventId, mapEvent, host.ControllerId);
-        RememberHostPeer(mapEventId, host.ControllerId, host.Peer);
         SendOwnedReserves(mapEventId, mapEvent, host.Peer, host.ControllerId, includeEmptySides: true);
         return true;
     }

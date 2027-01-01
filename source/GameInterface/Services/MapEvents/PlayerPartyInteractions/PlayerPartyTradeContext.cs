@@ -46,9 +46,6 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the ship group onto the Ships columns.
-    void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData);
-
     // Applies both players' acceptance from the server.
     void UpdateAcceptance(bool localAccepted, bool remoteAccepted);
 
@@ -186,23 +183,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         RefreshBarterControls();
     }
 
-    public void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData)
-    {
-        // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
-        var marriageGroup = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
-        if (marriageGroup != null)
-        {
-            barterVM._leftList[marriageGroup] = barterVM.LeftDiplomaticList;
-            barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
-        }
-
-        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
-        if (shipGroup == null || barterVM is not PlayerPartyBarterVM playerTradeVM) return;
-
-        barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
-        barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
-    }
-
     // Runs from the BarterVM constructor postfix, before the barter movie binds to these lists.
     private void UsePlayerTradeItemVMs(MBBindingList<BarterItemVM> items)
     {
@@ -215,6 +195,10 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                     break;
                 case PlayerPartyShipBarterable ship:
                     items[i] = new PlayerPartyShipBarterItemVM(ship, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+                    break;
+                case TransferPrisonerBarterable:
+                    // Vanilla's prisoner type shows a generic icon, and the item type shows the portrait.
+                    items[i].BarterableType = PlayerPartyBarterVM.PortraitBarterableType;
                     break;
             }
         }

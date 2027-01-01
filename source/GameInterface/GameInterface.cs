@@ -1,8 +1,12 @@
-﻿using GameInterface.AutoSync;
+﻿using Common.Logging;
+using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 namespace GameInterface;
@@ -16,6 +20,8 @@ public interface IGameInterface : IDisposable
 
 public class GameInterface : IGameInterface
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<GameInterface>();
+
     public const string HARMONY_STATIC_FIXES_CATEGORY = "HarmonyStaticFixes";
     public const string HARMONY_UI_LOADING_CATEGORY = "UILoadingPatches";
 
@@ -44,19 +50,22 @@ public class GameInterface : IGameInterface
     private readonly IAutoSyncPatcher autoSyncPatcher;
     private readonly IGameInterfacePatchInstaller patchInstaller;
     private readonly IEnumerable<HarmonyPatchCategoryRegistration> patchCategories;
+    private readonly IEnumerable<AddonPatchRegistration> addonPatches;
 
     public GameInterface(
         Harmony harmony,
         IAutoSyncPatchCollector patchCollector,
         IAutoSyncPatcher autoSyncPatcher,
         IGameInterfacePatchInstaller patchInstaller,
-        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories)
+        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories,
+        IEnumerable<AddonPatchRegistration> addonPatches)
     {
         this.harmony = harmony;
         this.patchCollector = patchCollector;
         this.autoSyncPatcher = autoSyncPatcher;
         this.patchInstaller = patchInstaller;
         this.patchCategories = patchCategories;
+        this.addonPatches = addonPatches;
     }
 
     public void Dispose()
@@ -74,6 +83,7 @@ public class GameInterface : IGameInterface
         {
             // Reconnect skips the install below, so handlers torn down on disconnect must be rebound here.
             autoSyncPatcher.RebindHandlers();
+            ApplyAddonPatches();
             return;
         }
 
@@ -95,6 +105,10 @@ public class GameInterface : IGameInterface
 
     private void PatchAllCore()
     {
+        var step = Stopwatch.StartNew();
+        // First, because a method patched earlier can get a synced setter inlined, which skips the setter's sync patch.
+        autoSyncPatcher.DetourSetters();
+
         patchInstaller.Install(harmony);
 
         foreach (HarmonyPatchCategoryRegistration patchCategory in patchCategories)
@@ -105,7 +119,19 @@ public class GameInterface : IGameInterface
             patchCategory.Apply(harmony);
         }
 
+        ApplyAddonPatches();
+        Logger.Information("Applied co-op and addon patches in {ApplyTime} ms", step.ElapsedMilliseconds);
+
         autoSyncPatcher.PatchAll();
+    }
+
+    // Runs every session, since each lists the addons whose patches failed.
+    private void ApplyAddonPatches()
+    {
+        foreach (AddonPatchRegistration addonPatch in addonPatches)
+        {
+            addonPatch.Apply();
+        }
     }
 
     public void PatchGameStarted()

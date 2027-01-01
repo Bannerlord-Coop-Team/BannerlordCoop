@@ -167,6 +167,7 @@ public sealed class ModOptionsData
     internal const float MinimumLooterMultiplier = 0f;
     internal const int DisabledPvpResponseTimerSeconds = 0;
     internal const int UnlimitedClansPerKingdom = 0;
+    public const int UnlimitedPlayers = 0;
 
     // Give a player time to read the dialog even with a very short timer.
     internal const int MinimumPvpResponseTimerSeconds = 10;
@@ -203,6 +204,12 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(Label = "Block AI declarations of war against offline players", AvailableSince = "0.1.6")]
     public bool? BlockAiWarDeclarationsOnOfflinePlayers { get; set; }
+
+    [ManagedConfigOption(Label = "Block AI diplomacy against offline players", AvailableSince = "0.1.10")]
+    public bool? BlockAiDiplomacyOnOfflinePlayers { get; set; }
+
+    [ManagedConfigOption(Label = "Block AI sieges and raids by and against offline players", AvailableSince = "0.1.10")]
+    public bool? BlockAiSiegesAndRaidsForOfflinePlayers { get; set; }
 
     [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = DisabledAiJoinWindowHours)]
     public int? PlayerBattleAiJoinWindowHours { get; set; }
@@ -283,6 +290,9 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(Label = "Count mercenaries toward the clan limit", AvailableSince = "0.1.8")]
     public bool? MaxClansPerKingdomCountsMercenaries { get; set; }
+
+    [ManagedConfigOption(Label = "Maximum players", AvailableSince = "0.1.10", Min = UnlimitedPlayers)]
+    public int? MaxPlayers { get; set; }
 
     /// <summary>Whether a dedicated server runs War Sails (NavalDLC) co-op. It parses the file itself; declared so the key isn't reported as unknown.</summary>
     [ManagedConfigOption(Label = "Enable War Sails", AvailableSince = "0.1.8")]

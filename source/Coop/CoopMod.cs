@@ -18,6 +18,7 @@ using Coop.LiveTesting;
 using Coop.UI.LoadGameUI;
 using GameInterface.Localization;
 using GameInterface;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
@@ -276,6 +277,7 @@ namespace Coop
             const long maxLogFileSizeBytes = 30L * 1024 * 1024;
             const long preservedLogBeginningBytes = 1L * 1024 * 1024;
             const long compactedLogFileSizeBytes = 28L * 1024 * 1024;
+            // Repeat folding compares the entire event, so keep timestamps at whole seconds.
             var outputTemplate = "[({ProcessId}) {Timestamp:HH:mm:ss} {Level:u3} {SourceContext}] {Message:lj}{NewLine}{Exception}";
 
             var filePostfix = isServer ? "server" : "client";
@@ -301,15 +303,15 @@ namespace Coop
                 // Best effort delete
             }
 
+            LogManager.AddFileSink(new SizeLimitedFileSink(
+                filePath,
+                outputTemplate,
+                maxLogFileSizeBytes,
+                preservedLogBeginningBytes,
+                compactedLogFileSizeBytes));
             LogManager.Configuration
                 .Enrich.WithProcessId()
                 //.WriteTo.Debug(outputTemplate: outputTemplate) // Disabled: floods VS Output window causing frame hitching when debugger is attached
-                .WriteTo.Sink(new SizeLimitedFileSink(
-                    filePath,
-                    outputTemplate,
-                    maxLogFileSizeBytes,
-                    preservedLogBeginningBytes,
-                    compactedLogFileSizeBytes))
 #if DEBUG
                 .MinimumLevel.Debug();
 #else
@@ -618,6 +620,13 @@ namespace Coop
             if (ContainerProvider.TryResolve<IGameInterface>(out var gameInterface))
                 gameInterface.PatchGameStarted();
 
+            // Names the mods whose coop addons run, so a crash report points at the right author.
+            if (ContainerProvider.TryResolve<ILoadedCoopAddons>(out var loadedAddons) &&
+                loadedAddons.Names.Count > 0)
+            {
+                CrashDiagnostics.SetAddons(string.Join(", ", loadedAddons.Names));
+            }
+
             if (ModInformation.IsClient && ContainerProvider.TryResolve<IChatService>(out var chatService))
                 chatService.Initialize();
             if (ModInformation.IsClient && ContainerProvider.TryResolve<GameInterface.Services.Voice.IVoiceSpeakingOverlay>(out var voiceOverlay))
@@ -693,6 +702,7 @@ namespace Coop
             ContainerProvider.SetMenuLinkOpener(null);
             mainMenuContainer?.Dispose();
             base.OnSubModuleUnloaded();
+            LogManager.CloseAndFlush();
         }
 
         private bool m_IsFirstTick = true;
@@ -882,7 +892,7 @@ namespace Coop
 
             Logger.Fatal(ex, "Unhandled exception");
             Logger.Fatal(ex.StackTrace);
-            Serilog.Log.CloseAndFlush();
+            if (e.IsTerminating) LogManager.CloseAndFlush();
         }
 
         internal static void JoinWindow()

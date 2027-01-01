@@ -1,4 +1,5 @@
 ﻿using Common;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 
@@ -35,8 +36,8 @@ public class NavalFeatureFlag : INavalFeatureFlag
     {
         if (!IsNavalCodeBuilt) return "this build was made without CoopNavalDlc";
 
-        var loader = new NavalAssemblyLoader(assemblyDirectory);
-        bool loads = NavalAssemblyFiles.All(file => loader.TryLoad(file, out _));
+        var loader = new OptionalAssemblyLoader();
+        bool loads = NavalAssemblyFiles.All(file => loader.TryLoad(Path.Combine(assemblyDirectory, file), out _));
         return loads ? null : "a naval assembly is missing or failed to load";
     }
 

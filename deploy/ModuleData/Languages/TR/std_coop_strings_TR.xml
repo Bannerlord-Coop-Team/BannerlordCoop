@@ -148,6 +148,7 @@ Enrolled competitors:
     <string id="str_coop_barter_troop" text="Asker" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="Bu savaş sona erdi. Haritaya dönülüyor." /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="Ortak savaşlarda hızlı ileri sarma devre dışıdır." /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_join_pending" text="Savaşa katılabilmen için sunucunun işlemi tamamlaması bekleniyor." /> <!-- Waiting for the server to finish your battle join. -->
     <string id="str_coop_battle_reserve_not_received" text="Birliğinin asker yedeği alınamadığı için savaş başlatılamıyor. Sefer haritasına dönülüyor." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
     <string id="str_coop_battle_ship_capture_already_captured" text="önce başkası ele geçirdi" /> <!-- someone captured it first -->
     <string id="str_coop_battle_ship_capture_busy" text="el değiştiriyor, tekrar dene" /> <!-- it is changing hands, try again -->
@@ -337,6 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Sunucuyla iletişim kuruluyor..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Uzak oyuncu kahramanları oluşturuluyor..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Bağlantın Kesildi" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_duplicate_controller_id" text="Bu hesap kimliği zaten kullanımda, bu yüzden kendi hesabınla giriş yap.&#xA;Karakterler yeni bir kimliğe aktarılmaz." /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="Sefere giriliyor..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Eşitleme tamamlanıyor..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Coop Sunucusu Barındırılıyor" /> <!-- Hosting Coop Server -->
@@ -357,6 +360,7 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="Sunucu kayıt verileri yükleniyor..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="Modül doğrulaması başarısız!&#xA;Sebep: {REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_password_needed" text="Bu sunucu için parola gerekiyor. Sunucu sahibinden isteyin." /> <!-- This server needs a password. Ask its owner. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION} yüklenemedi." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{NAME} {VERSION}, {LOCATION} konumundan yüklenemedi." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop yamalarını uygulayamadı." /> <!-- Coop could not apply its patches. -->
@@ -368,6 +372,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Oyuncu kontrolü kaydediliyor..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Sunucu bağlantıyı reddetti." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Sunucu parolası yanlış." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="Sunucu dolu. Daha sonra tekrar dene." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Sunucuya yeniden bağlanılmaya çalışılıyor..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Sunucu kayıt verileri alındı." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Karakterin sunucuya gönderiliyor..." /> <!-- Sending your character to the host... -->
@@ -426,7 +431,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="Konuşmalar sırasında hata bildirimi yapılamaz." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="Arkadaşlarını Davet Et" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="Sıkıştım" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="Birliğin her türlü tutsaklıktan, savaştan, kuşatma kampından, yerleşkeden veya takip edilen ordudan zorla çıkarılsın mı?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Birliğin savaştan, kuşatma kampından, yerleşkeden veya takip ettiği ordudan zorla çıkarılsın mı? Seni hâlâ esir tutan biri varsa tutsaklığın devam edecek." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="Sefer ayarlarını yönetmek istemcilerde devre dışıdır; bunu sunucu yapar." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="Yerleşkelerde günlük altın değişimi devre dışı (mod ayarı)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="Sığınak savaşının eşitlenmesi tamamlanmadı. Tekrar katılmayı dene." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -552,6 +557,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="Coop Ayarları" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="Sunucu Kirala" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="Coop Hatası Bildir" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="Tek oyunculu moda geçmeden önce Bannerlord'u yeniden başlatın. İş birliği modundaki değişiklikler oyun yeniden başlatılana kadar etkin kalır ve oyunu kaydetmenizi engeller." /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' kaydı NavalDLC ile oluşturulmuş; War Sails kapalıyken bu kayıt yüklenemez. NavalDLC olmadan oluşturulmuş bir kayıtla sunucu aç ya da War Sails'i aç." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' kaydı NavalDLC olmadan oluşturulmuş ve bir sefere bu sonradan eklenemez. NavalDLC ile oluşturulmuş bir kayıtla sunucu aç ya da War Sails'i kapat." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop ek modüllerle kullanıldığında kararsız olabilir. Aşağıdaki etkin modüller desteklenmemektedir:&#xA;&#xA;{MODULES}&#xA;&#xA;Devam etmenin riski size aittir." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -679,6 +685,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Co-op sunucusu başlatılıyor; hazır olduğunda otomatik olarak katılacaksın" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Sunucuyla Steam bağlantısı kurulamadı ve sunucu yedek olarak kullanılabilecek genel bir adres paylaşmadı" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="İçeri sızma girişimin gerçekleşmeden kuşatma değişti. Oraya varırken zaten {LOST} asker kaybedildi." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="Kuşatmanın durumu değişti. Savunmacılara nasıl yardım edeceğini tekrar seç." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Kuşatma kampına yaklaş ve tekrar dene." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="İç kale saldırısı başlamadı. Tekrar denemek için Saldır'a bas." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="İç kale saldırısı başlıyor." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="İç kale savaşı başladı. Sonucu göreceksin." /> <!-- The keep battle has started. You will see the result. -->
@@ -689,8 +697,12 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="İç kale askerlerin hazır. Diğer oyuncular bekleniyor." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Surlar ele geçirildi. Savunmacılar iç kaleye çekildi. {SECONDS} saniye içinde en fazla {TROOP_COUNT} asker seçmek için saldır." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Surlar ele geçirildi. Savunmacılar iç kaleye çekildi. İç kalede sana yer kalmadı, sonucu göreceksin." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Birliğin artık yerleşim yerini kuşatmıyor." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Saldırıyı yalnızca kuşatma lideri yönetebilir." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="Bu kuşatmada bir oyuncu yer alırken kullanılamaz." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="Devam eden kuşatma savaşının bitmesini bekle." /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="Savaş başladı. Surların dışında savunmacılara katılmak için kuşatma kampına saldır." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="Surların dışında güvenli bir konum bulunamadı. Sefer haritasına dönülüyor." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="Diğer oyuncular beklenirken süre doldu. Sefer haritasına dönülüyor." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="Klan Lideri Ata" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Soyunun uygun bir varisi yok. {HERO} kendi karakterini koruyarak klanının liderliğini üstlenecek. Yolculuğun sona erecek ve yeniden katıldığında yeni bir karakter oluşturacaksın." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Yeni Bir Klan Lideri Ata" /> <!-- Appoint a New Clan Leader -->
@@ -707,12 +719,14 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="Normal" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="Duraklatıldı" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Harita Zamanı: {MODE}" /> <!-- Map Time: {MODE} -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="Sunucunun tutsaklıktan serbest bırakması bekleniyor; yerel durum serbest bırakma sürecinde geri yüklenecek." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_trade_or_peace_request" text="Ticareti veya barışı konuşalım." /> <!-- Let us discuss trade or peace. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Esaret durumu geri yüklenemedi: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Yerel yerleşke/karşılaşma durumu temizlendi." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Yerel karşılaşma temizlenemedi: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Takılı kalan oyun menüsünden çıkıldı." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="Oyun menüsünden çıkılamadı: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Kurtar] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="Hâlâ esirsin." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="Düşmanca eylem başlatılamıyor: köy yakın zamanda yapılan bir düşmanca eylemden toparlanıyor." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Düşmanca eylem başlatılamıyor." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="Gönüllüler zorla toplanamıyor: köyün ocak sayısı çok düşük." /> <!-- Unable to force volunteers: the village hearth is too low. -->

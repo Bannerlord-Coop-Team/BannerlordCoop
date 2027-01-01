@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Heroes.Patches;
@@ -418,6 +418,10 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 
     private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner)
     {
+        // Replay removes the quest's lines but leaves the options on screen, so close affected dialogue first.
+        if (isOwner && IsRunningLocally(issue.IssueQuest))
+            conversationGuard.CloseConversationShowingQuestReply(issue.IssueQuest);
+
         using (new AllowedThread())
         using (new QuestEndingReplay())
         using (new QuestJournalReplay())
@@ -498,6 +502,13 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (outcome == IssueOutcome.QuestSuccess && descriptor.FinalizationProofStrategy != null)
         {
             Logger.Warning("Ignoring generic success for {issue}; its quest requires a finalization proof", issue.StringId);
+            return;
+        }
+
+        // The owner's clock can reach the deadline first. Its next hourly tick asks again.
+        if (outcome == IssueOutcome.QuestTimeOut && !quest.QuestDueTime.IsPast)
+        {
+            Logger.Information("Ignoring an early timeout for {issue} because the server has not reached its deadline", issue.StringId);
             return;
         }
 

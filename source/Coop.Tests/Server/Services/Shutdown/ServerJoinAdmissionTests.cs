@@ -1,13 +1,18 @@
-﻿using Common;
-using Common.Messaging;
+﻿using Autofac;
+using Common;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
+using Common.Network.Messages;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Tests.Utils;
+using Coop.Core;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
+using Coop.Core.Common.Configuration;
 using Coop.Core.Common.Services.Connection.Messages;
+using Coop.Core.Common.Session;
 using Coop.Core.Server;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
@@ -17,8 +22,10 @@ using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Core.Server.Services.ServerLoad;
+using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Configuration;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Handlers;
@@ -29,6 +36,7 @@ using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Save.Messages;
+using GameInterface.Services.UI.Messages;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Moq;
@@ -52,6 +60,7 @@ public class ServerJoinAdmissionTests
 {
     private const string Password = "join-admission-test";
     private const string RestartingPopup = "The server is restarting. Try again in a few minutes.";
+    private const string FullPopup = "The server is full. Try again later.";
     private const string PasswordPopup = "The server password is incorrect.";
     private const string SaveName = "MP";
     private const string RetryingNotice = "Retrying connection to server...";
@@ -90,6 +99,43 @@ public class ServerJoinAdmissionTests
         Assert.Equal(PasswordPopup, ConnectAndReadPopup(joinsOpen, "wrong"));
     }
 
+    [Theory]
+    [InlineData("", "This server needs a password. Ask its owner.")]
+    [InlineData("wrong", PasswordPopup)]
+    public void DirectPasswordReject_AsksForThePasswordWithoutASecondPopup(string suppliedPassword, string expectedPrompt)
+    {
+        using var broker = new TestMessageBroker();
+        RunLoopback(broker, joinsOpen: true, suppliedPassword,
+            () => broker.GetMessagesFromType<EndCoopMode>().Any(), intent: JoinIntent.PlayerDirect);
+
+        Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
+        Assert.Equal(expectedPrompt, Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordPrompt?.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectRetry_KeepsTheDestinationAndInvitesAfterTeardown(bool enableSteamInvites)
+    {
+        var builder = new ContainerBuilder();
+        var config = new NetworkConfig { Address = "::1", Port = 4300, Token = "wrong" };
+        var advertisement = new SessionAdvertisementConfig { EnableSteamInvites = enableSteamInvites };
+        builder.RegisterInstance(config).As<INetworkConfig>();
+        builder.RegisterInstance(advertisement);
+
+        Func<string, AttemptJoin> retry;
+        using (var session = builder.Build())
+        {
+            retry = CoopartiveMultiplayerExperience.CaptureDirectJoin(session);
+        }
+
+        var join = retry(Password);
+        Assert.Equal(IPAddress.IPv6Loopback, join.Address);
+        Assert.Equal(4300, join.Port);
+        Assert.Equal(enableSteamInvites, join.EnableSteamInvites);
+        Assert.Equal(Password, join.Password);
+    }
+
     [Fact]
     public void OpenJoins_CorrectPassword_Connects()
     {
@@ -101,9 +147,12 @@ public class ServerJoinAdmissionTests
     }
 
     [Theory]
-    [InlineData(false, Password, RestartingPopup)]
-    [InlineData(true, "wrong", PasswordPopup)]
-    public void RejectPopup_OutlivesTheTeardownThatEndsTheSession(bool joinsOpen, string suppliedPassword, string expected)
+    [InlineData(false, Password, RestartingPopup, JoinIntent.PlayerDirect)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.AutoConnect)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.PlayerSteam)]
+    [InlineData(true, "wrong", PasswordPopup, JoinIntent.HostLoopback)]
+    public void RejectPopup_OutlivesTheTeardownThatEndsTheSession(
+        bool joinsOpen, string suppliedPassword, string expected, JoinIntent intent)
     {
         using var broker = new TestMessageBroker();
         var shown = new ConcurrentQueue<string>();
@@ -113,8 +162,9 @@ public class ServerJoinAdmissionTests
         Action<MessagePayload<EndCoopMode>> tearDown = _ => session.Cancel();
         broker.Subscribe(tearDown);
 
-        RunLoopback(broker, joinsOpen, suppliedPassword, () => !shown.IsEmpty, session);
+        RunLoopback(broker, joinsOpen, suppliedPassword, () => !shown.IsEmpty, session, intent);
 
+        Assert.Null(Assert.Single(broker.GetMessagesFromType<EndCoopMode>()).PasswordPrompt);
         Assert.Equal(expected, Assert.Single(shown));
         GC.KeepAlive(tearDown);
     }
@@ -174,6 +224,38 @@ public class ServerJoinAdmissionTests
         Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
         Assert.Empty(broker.GetMessagesFromType<EndCoopMode>());
         Assert.DoesNotContain(broker.GetMessagesFromType<ShowLocalizedInformation>(), message => message.Text.ToString() == RetryingNotice);
+    }
+
+    [Fact]
+    public void FullServer_RefusesTheNextPlayerUntilSomeoneLeaves()
+    {
+        using var serverBroker = new TestMessageBroker();
+        using var serverSession = new CancellationTokenSource();
+        int port = FreeUdpPort();
+        using var server = CreateServer(serverBroker, new ServerJoinAdmission(), serverSession, maxPlayers: 1, port: port);
+        server.Start();
+        Assert.Single(serverBroker.GetMessagesFromType<ServerListening>());
+
+        using var firstBroker = new TestMessageBroker();
+        using var firstSession = new CancellationTokenSource();
+        using (StartClient(firstBroker, port, firstSession))
+        {
+            WaitUntil(() => firstBroker.GetMessagesFromType<NetworkConnected>().Any());
+
+            using var refusedBroker = new TestMessageBroker();
+            using var refusedSession = new CancellationTokenSource();
+            using var refused = StartClient(refusedBroker, port, refusedSession);
+            WaitUntil(() => refusedBroker.GetMessagesFromType<SendPopupMessage>().Any());
+
+            Assert.Equal(FullPopup, Assert.Single(refusedBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
+            Assert.Empty(refusedBroker.GetMessagesFromType<NetworkConnected>());
+        }
+        WaitUntil(() => serverBroker.GetMessagesFromType<PlayerDisconnected>().Any());
+
+        using var nextBroker = new TestMessageBroker();
+        using var nextSession = new CancellationTokenSource();
+        using var next = StartClient(nextBroker, port, nextSession);
+        WaitUntil(() => nextBroker.GetMessagesFromType<NetworkConnected>().Any());
     }
 
     // The external waker emits raw datagrams, so this pins the documented bytes against LiteNetLib's real client.
@@ -396,7 +478,8 @@ public class ServerJoinAdmissionTests
         bool joinsOpen,
         string suppliedPassword,
         Func<bool> complete,
-        CancellationTokenSource? session = null)
+        CancellationTokenSource? session = null,
+        JoinIntent intent = JoinIntent.AutoConnect)
     {
         var admission = new ServerJoinAdmission();
         if (!joinsOpen) admission.Close();
@@ -404,12 +487,12 @@ public class ServerJoinAdmissionTests
         using var cancellation = new CancellationTokenSource();
         using var server = CreateServer(new TestMessageBroker(), admission, cancellation);
 
-        RunLoopback(broker, server.OnConnectionRequest, suppliedPassword, complete, session);
+        RunLoopback(broker, server.OnConnectionRequest, suppliedPassword, complete, session, intent);
     }
 
     private static CoopServer CreateServer(TestMessageBroker broker, IServerJoinAdmission admission, CancellationTokenSource session,
-        IServerLoadProgress? loadProgress = null) => new CoopServer(
-        CreateConfig(Password).Object,
+        IServerLoadProgress? loadProgress = null, int? maxPlayers = null, int port = 0) => new CoopServer(
+        CreateLoopbackConfig(port).Object,
         broker,
         Mock.Of<IPacketManager>(),
         Mock.Of<IMessagePacketHandler>(),
@@ -425,7 +508,8 @@ public class ServerJoinAdmissionTests
         new UdpBindDiagnostics(),
         Mock.Of<ICommonSerializer>(),
         Mock.Of<IReliableMessageBatcher<NetPeer>>(),
-        session);
+        session,
+        Mock.Of<IModConfig>(config => config.Data == new ModConfigData { ModOptions = new ModOptionsData { MaxPlayers = maxPlayers } }));
 
     /// <summary>Connects a real client to a loopback server transport and pumps both until <paramref name="complete"/>.</summary>
     private static void RunLoopback(
@@ -433,13 +517,15 @@ public class ServerJoinAdmissionTests
         Action<ConnectionRequest> onConnectionRequest,
         string suppliedPassword,
         Func<bool> complete,
-        CancellationTokenSource? session = null)
+        CancellationTokenSource? session = null,
+        JoinIntent intent = JoinIntent.AutoConnect)
     {
         using var ownSession = new CancellationTokenSource();
         var cancellation = session ?? ownSession;
-        using var client = new CoopClient(CreateConfig(null).Object, broker, Mock.Of<IPacketManager>(),
+        using var client = new CoopClient(CreateConfig(suppliedPassword).Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
-            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation);
+            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation,
+            joinAttempt: JoinAttemptPresentation.For(intent));
         var serverListener = new EventBasedNetListener();
         serverListener.ConnectionRequestEvent += request => onConnectionRequest(request);
         var serverTransport = new NetManager(serverListener);
@@ -463,11 +549,8 @@ public class ServerJoinAdmissionTests
     /// <summary>Starts a real client with its own poller, dialing loopback <paramref name="port"/> with the server password.</summary>
     private static CoopClient StartClient(TestMessageBroker broker, int port, CancellationTokenSource session)
     {
-        var config = CreateConfig(Password);
+        var config = CreateLoopbackConfig(port);
         config.SetupGet(value => value.Address).Returns(IPAddress.Loopback.ToString());
-        config.SetupGet(value => value.Port).Returns(port);
-        config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
-        config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
         var client = new CoopClient(config.Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
             Mock.Of<IReliableMessageBatcher<NetPeer>>(), session);
@@ -490,6 +573,9 @@ public class ServerJoinAdmissionTests
     private static byte[] ReceivedProgress(TestMessageBroker broker) =>
         broker.GetMessagesFromType<ServerLoadProgressReceived>().Select(message => message.Progress).ToArray();
 
+    // For servers and clients that run their own pollers.
+    private static void WaitUntil(Func<bool> complete) => WaitUntil(() => { }, complete);
+
     // Pumps the network until the condition holds or 10 seconds pass.
     private static void WaitUntil(Action pump, Func<bool> complete)
     {
@@ -501,6 +587,21 @@ public class ServerJoinAdmissionTests
         }
 
         Assert.True(complete(), "The loopback connection did not reach the expected state in time.");
+    }
+
+    private static int FreeUdpPort()
+    {
+        using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+
+    private static Mock<INetworkConfig> CreateLoopbackConfig(int port)
+    {
+        var config = CreateConfig(Password);
+        config.SetupGet(value => value.Port).Returns(port);
+        config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
+        config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
+        return config;
     }
 
     private static Mock<INetworkConfig> CreateConfig(string? token)
@@ -655,7 +756,8 @@ public class ServerJoinAdmissionTests
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
             Mock.Of<IJoinValidationDenialLog>(),
-            Mock.Of<IAdvancedStartInterface>());
+            Mock.Of<IAdvancedStartInterface>(),
+            new PeerTerminator());
     }
 
     /// <summary>The real join admission, which also signals once a shutdown has started closing it.</summary>
@@ -679,9 +781,7 @@ public class ServerJoinAdmissionTests
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
 
-        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
-
-        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
+        public bool TryCloseForEmptyStop(out IDisposable emptyStopHold) => admission.TryCloseForEmptyStop(out emptyStopHold);
 
         public void Dispose() => Closing.Dispose();
     }

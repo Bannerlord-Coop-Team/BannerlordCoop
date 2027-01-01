@@ -1,7 +1,7 @@
 ﻿using GameInterface.Services.UI.PlayerList;
 using Autofac;
 using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;
@@ -22,6 +22,7 @@ using GameInterface.Services.CampaignService.Interfaces;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Voice;
 using GameInterface.Services.Villages;
+using GameInterface.Services.Weather;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapTracking;
@@ -29,8 +30,11 @@ using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
+using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
+using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Participation;
@@ -137,6 +141,7 @@ internal abstract class TestComponentBase
         RegisterMock<ITimeControlInterface>(builder);
         RegisterMock<ITroopRosterInterface>(builder);
         RegisterMock<IMapTimeTrackerInterface>(builder);
+        RegisterMock<IWeatherGrid>(builder);
         RegisterMock<IJoinCampaignBaselineSender>(builder);
         RegisterMock<IJoinCampaignKingdomBaseLineSender>(builder);
         RegisterMock<ILoadingInterface>(builder);
@@ -155,6 +160,7 @@ internal abstract class TestComponentBase
         RegisterMock<ILootShipHold>(builder);
         RegisterMock<IAutoRegistryFactory>(builder);
         RegisterMock<IBattleTroopReserveBuilder>(builder);
+        RegisterMock<ISiegeDeploymentRoster>(builder);
         RegisterMock<IMapEventInitializationBarrier>(builder);
         RegisterMock<IConnectedPlayerCountService>(builder);
         RegisterMock<IChatService>(builder);
@@ -167,8 +173,10 @@ internal abstract class TestComponentBase
         // BattleHostHandler (MissionModule, auto-activated) needs the registry and the troop ledger,
         // which the real containers get from GameInterfaceModule — not loaded here.
         RegisterMock<IBattleHostRegistry>(builder);
+        RegisterMock<IBattleReturnTracker>(builder);
         RegisterMock<IBattleHostRetentionPolicy>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
+        RegisterMock<IBattleTroopResolver>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.
@@ -177,8 +185,11 @@ internal abstract class TestComponentBase
         RegisterMock<INavalNpcFleetAttemptTracker>(builder);
         // ServerBattleCompletionHandler holds a refused finalize back while the battle mode is busy.
         RegisterMock<IStalledMapEventResolver>(builder);
+        RegisterMock<IServerMapEventFinalizer>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
+        // ServerLocationCharacterRemovalHandler (Coop.Core) needs the NPC roster.
+        RegisterMock<ILocationNpcRoster>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,
         // which the real containers get from GameInterfaceModule.
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();

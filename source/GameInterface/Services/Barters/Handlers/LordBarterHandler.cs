@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
@@ -771,7 +771,6 @@ internal sealed partial class LordBarterHandler : IHandler
             playerClan.Kingdom != targetKingdom ||
             playerClan.Leader != playerHero ||
             targetClan?.Leader != targetHero ||
-            targetClan.Kingdom == null ||
             targetClan.Kingdom == playerClan.Kingdom ||
             targetClan.IsMinorFaction ||
             targetClan.IsRebelClan ||

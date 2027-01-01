@@ -11,6 +11,17 @@ public static class LogManager
 {
 	public static LoggerConfiguration Configuration { get; set; } = new LoggerConfiguration();
 	
+    private static SizeLimitedFileSink _fileSink;
+
+    public static void AddFileSink(SizeLimitedFileSink sink)
+    {
+        Configuration.WriteTo.Sink(sink);
+        _fileSink = sink;
+    }
+
+    // Disposing the whole logger waits for Seq's pending HTTP requests, even when no server is running.
+    public static void CloseAndFlush() => _fileSink?.Dispose();
+
 	// Built from Configuration on the first event, not the first GetLogger, because a static Logger field can be
 	// initialized before the mod adds its file sink (parsing /autoconnect host:port touches CoopConnectMenuVM first).
 	// Configuration is still frozen at that first event, so finish configuring before anything logs.

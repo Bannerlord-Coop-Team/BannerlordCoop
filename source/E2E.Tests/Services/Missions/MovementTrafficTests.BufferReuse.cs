@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment.Instance;
@@ -123,7 +123,8 @@ public partial class MovementTrafficTests
             peer.Resolve<IMovementDistanceBands>(),
             peer.Resolve<IMissionContext>(),
             peer.Resolve<INavalDeckMovementProbe>(),
-            peer.Resolve<ILocationNpcAuthorityState>());
+            peer.Resolve<ILocationNpcAuthorityState>(),
+            Mock.Of<IOrderPresentationApplier>());
     }
 
     // Twelve ticks to three receivers (one with a lower cap) with a main agent, a ridden and a standalone mount,

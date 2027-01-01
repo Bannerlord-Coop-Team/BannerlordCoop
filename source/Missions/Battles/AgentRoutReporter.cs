@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
 using Serilog;
@@ -103,7 +103,7 @@ public class AgentRoutReporter : IAgentRoutReporter
             network.SendAll(new NetworkBattleAgentRouted(info.AgentId));
 
             lifecycle.RecordRoutedHealth(payload.What.Agent);
-            casualties.Forget(info.AgentId);
+            casualties.RecordRemoval(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });
     }

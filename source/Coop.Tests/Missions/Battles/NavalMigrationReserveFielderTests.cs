@@ -1,4 +1,6 @@
 ﻿using GameInterface.Services.MapEvents.TroopSupply;
+using Common.Util;
+using Coop.Tests.Server.Services.MobileParties;
 using HarmonyLib;
 using Missions.Battles;
 using Moq;
@@ -6,12 +8,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
 
+[Collection(nameof(CampaignCurrentCollection))]
 public class NavalMigrationReserveFielderTests
 {
     private const string Host = "host";
@@ -27,7 +31,7 @@ public class NavalMigrationReserveFielderTests
 
         harness.Fielder.Tick();
 
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(It.IsAny<BattleSideEnum>()), Times.Never);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(It.IsAny<BattleSideEnum>()), Times.Never);
     }
 
     [Fact]
@@ -44,12 +48,34 @@ public class NavalMigrationReserveFielderTests
         Assert.Equal(new[] { Pirates, Pirates, Pirates }, harness.Queued[pirateHull].Select(origin => origin.MapEventPartyId));
         Assert.Equal(new[] { Raiders, Raiders, Pirates, Pirates }, harness.Queued[raiderHull].Select(origin => origin.MapEventPartyId));
         Assert.Equal(1, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+        harness.Reinforcements.Verify(r => r.CompleteRecovery(It.IsAny<CoopAgentOrigin>()), Times.Exactly(7));
 
         harness.Capacity[pirateHull] = 4;
         harness.Fielder.Tick();
 
         Assert.Equal(4, harness.Queued[pirateHull].Count);
         Assert.Equal(0, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+    }
+
+    [Fact]
+    public void Tick_MarksRecoveredCrewIndependentBeforeQueueingItOnAnAiHull()
+    {
+        using var campaignScope = new MainPartyCampaignScope();
+        var army = ObjectHelper.SkipConstructor<Army>();
+        army.LeaderParty = campaignScope.MainParty;
+        campaignScope.MainParty._army = army;
+        var harness = new Harness(isHost: true);
+        var hull = harness.AddAiHull(Pirates);
+        var origin = new CoopAgentOrigin(new CharacterObject(), campaignScope.Party, 0, null, new UniqueTroopDescriptor(1), Pirates);
+        Assert.True(origin.IsUnderPlayersCommand);
+        Assert.True(origin.IsInSameArmyAsPlayer);
+        harness.Recover(origin);
+
+        harness.Fielder.Tick();
+
+        Assert.False(origin.IsUnderPlayersCommand);
+        Assert.False(origin.IsInSameArmyAsPlayer);
+        Assert.Same(origin, Assert.Single(harness.Queued[hull]));
     }
 
     [Fact]
@@ -98,6 +124,23 @@ public class NavalMigrationReserveFielderTests
     }
 
     [Fact]
+    public void PendingReserve_DropsReturnedCrewBeforeTheNextTick()
+    {
+        var harness = new Harness(isHost: true);
+        var hull = harness.AddAiHull(Pirates, capacity: 0);
+        harness.Recover(Origin(Pirates));
+        harness.Fielder.Tick();
+        Assert.Equal(1, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+
+        harness.ReturnParty(Pirates);
+
+        Assert.Equal(0, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+        harness.Capacity[hull] = 1;
+        harness.Fielder.Tick();
+        Assert.Empty(harness.Queued[hull]);
+    }
+
+    [Fact]
     public void PendingReserve_StopsCountingOnceNoAfloatAiHullCanTakeIt()
     {
         var harness = new Harness(isHost: true);
@@ -121,12 +164,12 @@ public class NavalMigrationReserveFielderTests
             ShipTestHulls.Create(), null));
         harness.Recover(Origin(Pirates));
         // The attacker has reserve, so only having no afloat attacker AI hull keeps it from being taken.
-        harness.Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Attacker)).Returns(true);
+        harness.Reinforcements.Setup(r => r.RecoveryReserveCount(BattleSideEnum.Attacker)).Returns(1);
 
         harness.Fielder.Tick();
 
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(BattleSideEnum.Defender), Times.Once);
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(BattleSideEnum.Attacker), Times.Never);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(BattleSideEnum.Defender), Times.Once);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(BattleSideEnum.Attacker), Times.Never);
         Assert.Single(harness.Queued);
     }
 
@@ -164,16 +207,14 @@ public class NavalMigrationReserveFielderTests
             session.SetupGet(s => s.IsLocalHost).Returns(isHost);
             session.Setup(s => s.IsOwn(It.IsAny<string>())).Returns((string id) => id == Host);
 
-            Reinforcements.Setup(r => r.TakeMigrationReserve(BattleSideEnum.Defender)).Returns(() =>
+            Reinforcements.Setup(r => r.GetRecoveryReserve(BattleSideEnum.Defender)).Returns(() =>
             {
-                var taken = recovered.ToList();
-                recovered.Clear();
-                return taken;
+                recovered.RemoveAll(LateReplayed.Contains);
+                return recovered.ToList();
             });
-            Reinforcements.Setup(r => r.TakeMigrationReserve(BattleSideEnum.Attacker)).Returns(Array.Empty<CoopAgentOrigin>());
-            Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Defender)).Returns(() => recovered.Count > 0);
-            Reinforcements.Setup(r => r.RemoveLateReplayed(It.IsAny<List<CoopAgentOrigin>>()))
-                .Returns((List<CoopAgentOrigin> origins) => origins.RemoveAll(LateReplayed.Contains));
+            Reinforcements.Setup(r => r.RecoveryReserveCount(BattleSideEnum.Defender)).Returns(() => recovered.Count);
+            Reinforcements.Setup(r => r.CompleteRecovery(It.IsAny<CoopAgentOrigin>()))
+                .Callback((CoopAgentOrigin origin) => recovered.Remove(origin));
 
             var engine = new Mock<INavalShipEngine>();
             engine.Setup(e => e.SideOf(It.IsAny<MissionObject>())).Returns((MissionObject hull) =>
@@ -219,5 +260,6 @@ public class NavalMigrationReserveFielderTests
         }
 
         public void Recover(params CoopAgentOrigin[] origins) => recovered.AddRange(origins);
+        public void ReturnParty(string partyId) => recovered.RemoveAll(origin => origin.MapEventPartyId == partyId);
     }
 }

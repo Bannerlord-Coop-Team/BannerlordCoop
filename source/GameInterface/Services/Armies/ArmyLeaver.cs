@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using TaleWorlds.CampaignSystem;

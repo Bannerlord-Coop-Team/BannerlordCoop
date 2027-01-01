@@ -1,11 +1,11 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
-using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.Players;
+using GameInterface.Utils.LocalEvents;
 using HarmonyLib;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
@@ -105,7 +105,9 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             float retreaterInfluenceBefore = retreaterParty.LeaderHero.Clan.Influence;
 
             var enemyParty = Server.GetRegisteredObject<MobileParty>(setup.EnemyPartyId);
-            // Rewards scale with the defeated side's losses, so remove the enemy's regular troops before setting victory.
+            // The enemy can spawn with just its hero, so give it troops to lose before recording its strength.
+            SetTroops(enemyParty, GameObjectCreator.CreateInitializedObject<CharacterObject>(), 10);
+            mapEvent.RecalculateStrengthOfSides();
             enemyParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
             mapEvent.BattleState = BattleState.DefenderVictory;
 
@@ -115,8 +117,8 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             Assert.Equal(0f, retreaterMapEventParty.GainedRenown);
             Assert.Equal(0f, retreaterMapEventParty.GainedInfluence);
 
-            Assert.Single(Server.InternalMessages.GetMessages<ClanRenownChanged>(),
-                change => change.ClanId == remainingParty.LeaderHero.Clan.StringId);
+            Assert.Single(Server.InternalMessages.GetMessages<GenericEvent<Clan, float>>(),
+                change => change.Instance == remainingParty.LeaderHero.Clan && change.GetType().Name == "Clan_Renown_SetLocalMessage");
             Assert.True(remainingParty.LeaderHero.Clan.Renown > remainingRenownBefore);
             Assert.True(remainingParty.LeaderHero.Clan.Influence > remainingInfluenceBefore);
             Assert.Equal(retreaterRenownBefore, retreaterParty.LeaderHero.Clan.Renown);

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -14,6 +14,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -438,6 +439,12 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     // without running FinalizeEvent (and its battle results) again.
     private void DetachFromFinalizedEvent(MapEvent mapEvent)
     {
+        // Vanilla's finalize clears the offset too, otherwise the party is drawn beside its real position.
+        foreach (var party in mapEvent.InvolvedParties)
+        {
+            if (party.IsMobile) party.MobileParty.EventPositionAdder = Vec2.Zero;
+        }
+
         mapEvent.AttackerSide?.HandleMapEventEnd();
         mapEvent.DefenderSide?.HandleMapEventEnd();
         messageBroker.Publish(mapEvent, new MapEventFinalized(mapEvent));

@@ -1,7 +1,9 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
+using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Serilog;
@@ -57,8 +59,13 @@ internal class DisconnectHandler : IHandler
 
     private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
+        if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
+
         switch (serverReason)
         {
+            case DisconnectReasons.DuplicateControllerId:
+                return new TextObject("{=str_coop_connection_duplicate_controller_id}" +
+                    "This account ID is already in use, so sign in with your own account.\nCharacters don't transfer to a new ID.");
             case DisconnectReasons.JoinReplayAppliedTimeout:
                 return new TextObject("{=str_coop_connection_join_replay_timeout}" +
                     "Joining the campaign timed out while synchronizing.\nThe server stopped this join to keep the campaign responsive. Please try again.");

@@ -1,4 +1,5 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
+using Coop.Core.Server.Services.Instances;
 using Common.Util;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
@@ -90,6 +91,79 @@ public class SiegeKeepStageTests : MapEventTestBase
                 .Single(side => side.Side == BattleSideEnum.Attacker).Parties.Single().Entries
                 .Select(entry => entry.CharacterId));
         }, keep.DisabledMethods);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Keep_SeatedPlayerLeavingTheWallsCanRetryUntilTheyEnterTheKeep(bool leaderAlreadyEntered)
+    {
+        var keep = OpenKeepStage(DefenderTroops, startWallsFirst: true, openStage: false);
+        var mapEventId = keep.Battle.MapEventId;
+        var leader = Clients.First();
+        var joiner = Clients.Last();
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("keep-joiner", mapEventId, 1));
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new AuthoritativeSiegeKeepRequested(mapEventId, 1));
+            ((SiegeKeepStage)Server.Resolve<ISiegeKeepStage>()).UtcNow = () => DateTime.UtcNow.AddSeconds(91);
+            broker.Publish(this, new CampaignTick());
+        }, keep.DisabledMethods);
+        Assert.Equal(2, LockedSeats());
+        if (leaderAlreadyEntered)
+        {
+            StartKeepMission(keep, expectedStarts: 2);
+            Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
+        }
+        else
+        {
+            // Both messages arrive before the next frame. The walls empty while the keep leader is loading.
+            Server.SimulateMessage(leader.NetPeer, new NetworkBattleStartRequest("keep-start",
+                (int)BattleStartMode.Mission, mapEventId, keep.Battle.AttackerPartyId), markGameThread: false);
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId), markGameThread: false);
+            Assert.DoesNotContain(Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+            var membership = Server.Resolve<IMissionManager>();
+            Assert.True(membership.TryGetControllers(mapEventId, out var walls));
+            Assert.Equal("keep-joiner", Assert.Single(walls));
+
+            Server.Call(() => Server.PumpGameThread(), MissionStartMethods(keep));
+            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+                reply => reply.RequestId == "keep-start").Accepted);
+            Assert.False(membership.TryGetControllers(mapEventId, out _));
+            Server.SimulateMessage(leader.NetPeer, new NetworkMissionEntered("keep-leader", mapEventId, 1));
+        }
+        var opening = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+        joiner.InternalMessages.Clear();
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("keep-joiner", out var player));
+            bool Request(string id)
+            {
+                Server.SimulateMessage(joiner.NetPeer, new NetworkBattleStartRequest(id,
+                    (int)BattleStartMode.Mission, mapEventId, player.MobilePartyId));
+                return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+                    reply => reply.RequestId == id).Accepted;
+            }
+
+            Assert.True(Request("missed-keep"));
+            var retry = Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+            Assert.True(retry.IsLordsHall);
+            Assert.False(retry.IsLateJoin);
+            Assert.Equal(opening.WoundedEntryPartyId, retry.WoundedEntryPartyId);
+            Assert.Equal(opening.WallHitPointRatios, retry.WallHitPointRatios);
+
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("keep-joiner", mapEventId, 2));
+            Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+            Assert.Equal(new[] { "keep-joiner", "keep-leader" }, members.OrderBy(id => id));
+            Assert.True(Request("already-entered"));
+            Server.SimulateMessage(joiner.NetPeer, new NetworkMissionLeft("keep-joiner", mapEventId));
+            Assert.False(Request("return"));
+        }, keep.DisabledMethods);
+
+        Assert.Single(leader.InternalMessages.GetMessages<NetworkStartSiegeMission>(), start => start.IsLordsHall);
+        Assert.Single(joiner.InternalMessages.GetMessages<NetworkStartSiegeMission>());
     }
 
     // A walls member's early pull-back apply reaches the server before the results, which must not move the map event
@@ -395,13 +469,13 @@ public class SiegeKeepStageTests : MapEventTestBase
             .Count(start => start.IsLordsHall));
     }
 
+    private static IEnumerable<MethodBase> MissionStartMethods(KeepStage keep) => keep.DisabledMethods
+        .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)));
+
     private void StartMission(KeepStage keep, string requestId)
     {
-        var spawnSettings = keep.DisabledMethods
-            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
-            .ToList();
         Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, new NetworkBattleStartRequest(requestId,
-            (int)BattleStartMode.Mission, keep.Battle.MapEventId, keep.Battle.AttackerPartyId)), spawnSettings);
+            (int)BattleStartMode.Mission, keep.Battle.MapEventId, keep.Battle.AttackerPartyId)), MissionStartMethods(keep));
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
             reply => reply.RequestId == requestId).Accepted);
     }

@@ -1,6 +1,6 @@
 ﻿using HarmonyLib;
 using SandBox.GauntletUI;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using SandBox.View.Map;
 using System;
 using TaleWorlds.CampaignSystem;

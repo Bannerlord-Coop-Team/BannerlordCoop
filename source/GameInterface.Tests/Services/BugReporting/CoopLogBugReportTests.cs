@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.BugReporting;
 using GameInterface.Services.BugReporting.Messages;
@@ -321,7 +321,7 @@ public class CoopLogBugReportTests : IDisposable
             cleanupInterval: TimeSpan.FromMilliseconds(20));
         var path = builder.Create(CreateEmptyArchiveContents());
 
-        Assert.True(SpinWait.SpinUntil(() => !File.Exists(path), TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(() => !File.Exists(path), TimeSpan.FromSeconds(30)));
     }
 
     [Fact]

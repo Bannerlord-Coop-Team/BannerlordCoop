@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Util;
 using E2E.Tests.Environment;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using GameInterface.Registry.Messages;
 using E2E.Tests.Environment.Instance;
@@ -429,6 +429,7 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         Server.Call(() => Party(Server, QuestScenario.ControllerA).ItemRoster.AddToCounts(Object<ItemObject>(Server, livestockId), -2));
         if (imprisoned)
             Server.Call(() => PlayerHero(Server, QuestScenario.ControllerA).ChangeState(Hero.CharacterStates.Prisoner));
+        if (outcome == IssueOutcome.QuestTimeOut) scenario.ExpireQuest(ClientA);
         ClientA.Call(() =>
         {
             if (outcome == IssueOutcome.QuestCancel) accepted[ClientA].CompleteQuestWithCancel();

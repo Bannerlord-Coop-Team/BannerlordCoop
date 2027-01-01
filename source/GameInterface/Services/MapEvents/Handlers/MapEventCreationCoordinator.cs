@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -49,12 +49,6 @@ internal class MapEventCreationCoordinator : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventCreationCoordinator>();
 
-    /// <summary>
-    /// Statically accessible instance so the (static) <c>StartBattleInternal</c> Harmony prefix can reach the
-    /// DI-wired coordinator. Set on construction by the auto-activated handler registration.
-    /// </summary>
-    internal static MapEventCreationCoordinator Instance { get; private set; }
-
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
@@ -62,6 +56,8 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
+
+    internal bool IsRequestPending => !pendingRequests.IsEmpty;
 
     public MapEventCreationCoordinator(
         IMessageBroker messageBroker,
@@ -78,8 +74,6 @@ internal class MapEventCreationCoordinator : IHandler
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
 
-        Instance = this;
-
         messageBroker.Subscribe<NetworkRequestCreateMapEvent>(Handle_NetworkRequestCreateMapEvent);
         messageBroker.Subscribe<NetworkMapEventCreated>(Handle_NetworkMapEventCreated);
     }
@@ -88,8 +82,6 @@ internal class MapEventCreationCoordinator : IHandler
     {
         messageBroker.Unsubscribe<NetworkRequestCreateMapEvent>(Handle_NetworkRequestCreateMapEvent);
         messageBroker.Unsubscribe<NetworkMapEventCreated>(Handle_NetworkMapEventCreated);
-
-        if (Instance == this) Instance = null;
     }
 
     /// <summary>

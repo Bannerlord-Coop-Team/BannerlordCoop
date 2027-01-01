@@ -3,7 +3,12 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
+using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.SiegeEvents;
@@ -19,10 +24,12 @@ using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
@@ -111,26 +118,80 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
+    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_condition))]
+    [HarmonyPostfix]
+    private static void JoinSiegeConditionPostfix(MenuCallbackArgs args)
+    {
+        if (ModInformation.IsServer) return;
+
+        CheckActiveBattle(args, breakIn: false);
+    }
+
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
     [HarmonyPrefix]
     private static bool JoinSiegeConsequencePrefix()
     {
         if (ModInformation.IsServer) return true;
 
-        var mapEvent = Settlement.CurrentSettlement?.Party?.MapEvent;
-        if (mapEvent != null)
+        var mapEvent = ActiveBattle;
+        if (mapEvent == null)
         {
-            PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
-
-            // A fresh join completes asynchronously and opens after its involved-party snapshot.
-            // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
-            if (MobileParty.MainParty?.MapEvent == mapEvent)
-                GameMenu.SwitchToMenu("encounter");
+            MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
             return false;
         }
 
-        MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
+        JoinBattle(mapEvent, mapEvent.CampSide());
         return false;
+    }
+
+    internal static MapEvent ActiveBattle => Settlement.CurrentSettlement?.Party?.MapEvent ??
+        Settlement.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent;
+
+    internal static void CheckActiveBattle(MenuCallbackArgs args, bool breakIn)
+    {
+        if (ModInformation.IsServer || !args.IsEnabled) return;
+        JoinEncounterConditionPatch.DisableIfMainPartyJoinIsPending(args);
+        var battle = ActiveBattle;
+        if (!args.IsEnabled || battle == null || !battle.ContainsPlayerParty()) return;
+
+        if (!battle.CanJoinSiegeFromMap())
+        {
+            args.IsEnabled = false;
+            args.Tooltip = JoinEncounterConditionPatch.SiegeBusyTooltip;
+        }
+        else if (breakIn)
+        {
+            args.IsEnabled = false;
+            args.Tooltip = new TextObject("{=str_coop_siege_relief_join}The battle has started. Assault the siege camp to join the defenders outside.");
+        }
+    }
+
+    internal static void JoinBattle(MapEvent mapEvent, BattleSideEnum side)
+    {
+        bool canJoin = mapEvent.CanJoinSiegeFromMap();
+        bool sameBattle = PlayerEncounter.Current.GetEncounteredBattleOrNull() == mapEvent;
+        if (!canJoin || !sameBattle)
+        {
+            Logger.Warning("Cannot join {Side} of siege battle {MapEventId}. Can join={CanJoin}, same encounter={SameBattle}",
+                side, mapEvent.StringId, canJoin, sameBattle);
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(JoinEncounterConditionPatch.SiegeBusyTooltip));
+            return;
+        }
+
+        PlayerEncounter.JoinBattle(side);
+
+        // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
+        if (MobileParty.MainParty?.MapEvent == mapEvent)
+        {
+            GameMenu.SwitchToMenu("encounter");
+            return;
+        }
+
+        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return;
+
+        // JoinBattle publishes synchronously, so its handler has already recorded the request TryDefer reads.
+        if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
+            Logger.Warning("No pending siege join for map event {MapEventId} in the current encounter", mapEvent.StringId);
     }
 
     /// <summary>[Client] Holds back join_siege_event while the main party's join waits for its involved-party snapshot.</summary>
@@ -200,7 +261,6 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The follower's menu closes here, so the camp approval must not close it again.
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence))]
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
@@ -214,6 +274,7 @@ internal class SiegeEntryFlowPatches
             PlayerSiege.FinalizePlayerSiege();
         }
 
+        // ExitToLast above already closed the follower's menu, so the camp approval must not close it again.
         MessageBroker.Instance.Publish(
             null,
             new BreakSiegeAttempted(mainParty, finishLocalMenus: false));
@@ -255,7 +316,7 @@ internal class SiegeEntryFlowPatches
     }
 
     // "Don't get involved" leaves the army only for a follower. Route the battle and camp
-    // removals separately and reissue the hold after leaving (see HoldAfterSiegeLeave).
+    // removals separately and reissue the hold after leaving.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_leave_consequence))]
     [HarmonyPrefix]
     private static bool BreakInLeavePrefix()
@@ -284,7 +345,7 @@ internal class SiegeEntryFlowPatches
         // encounter, so the break approval running its own menu finish on top would exit one menu too
         // many; only ask the approval for the local finish when no battle leave was routed.
         MessageBroker.Instance.Publish(null, new BreakSiegeAttempted(mainParty, finishLocalMenus: !routesBattleLeave));
-        HoldAfterSiegeLeave(mainParty);
+        mainParty.HoldAndPublish(MessageBroker.Instance);
         return false;
     }
 
@@ -361,18 +422,6 @@ internal class SiegeEntryFlowPatches
         }
         return true;
     }
-
-    // break_in_leave_consequence and the join_encounter leave lambda both call MobileParty.SetMoveModeHold
-    // after PlayerEncounter.Finish (the other routed leave menus do not). The approval runs Finish under an
-    // AllowedThread, so PlayerEncounterPatches.FinishPostfix short-circuits and never reissues the hold. Do it
-    // here: hold locally, then publish through the gated AI-behavior channel so the server clears the party's
-    // stale besiege order and re-broadcasts the hold to every client — a bare local write is dropped by dynamic
-    // sync, leaving the party moving under its old order on the server (same reasoning as FinishPostfix).
-    internal static void HoldAfterSiegeLeave(MobileParty party)
-    {
-        party.SetMoveModeHold();
-        MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
-    }
 }
 
 /// <summary>
@@ -380,7 +429,7 @@ internal class SiegeEntryFlowPatches
 /// <see cref="EncounterGameMenuBehavior.AddGameMenus"/> that clears <see cref="MobileParty.BesiegerCamp"/>,
 /// finishes the encounter, then holds the party, so it needs IL-based target resolution instead of a name. It
 /// is the only lambda in that behavior touching the camp setter. Camp write routes through the server; the
-/// hold is reissued locally (see <see cref="SiegeEntryFlowPatches.HoldAfterSiegeLeave"/>).
+/// hold is reissued locally.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterLeaveLambdaPatches
@@ -423,7 +472,7 @@ internal class JoinEncounterLeaveLambdaPatches
         if (mainParty.BesiegerCamp == null) return true;
 
         MessageBroker.Instance.Publish(null, new BreakSiegeAttempted(mainParty));
-        SiegeEntryFlowPatches.HoldAfterSiegeLeave(mainParty);
+        mainParty.HoldAndPublish(MessageBroker.Instance);
         return false;
     }
 }

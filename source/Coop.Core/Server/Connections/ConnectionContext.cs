@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Coop.Core.Server.Services.Kingdoms;
@@ -40,7 +41,8 @@ public class ConnectionContext
         IJoinCampaignBaselineSender joinCampaignBaselineSender,
         IJoinCampaignKingdomBaseLineSender joinCampaignKingdomBaseLineSender,
         IJoinValidationDenialLog joinValidationDenialLog,
-        IAdvancedStartInterface advancedStartInterface)
+        IAdvancedStartInterface advancedStartInterface,
+        IPeerTerminator peerTerminator)
     {
         MessageBroker = messageBroker;
         Network = network;
@@ -61,6 +63,7 @@ public class ConnectionContext
         JoinCampaignKingdomBaseLineSender = joinCampaignKingdomBaseLineSender;
         JoinValidationDenialLog = joinValidationDenialLog;
         AdvancedStartInterface = advancedStartInterface;
+        PeerTerminator = peerTerminator;
     }
 
     public IMessageBroker MessageBroker { get; }
@@ -74,7 +77,7 @@ public class ConnectionContext
     public IObjectManager ObjectManager { get; }
     public IHeroInterface HeroInterface { get; }
 
-    // SaveGameHandler pairs start and end by sender, so each transfer needs its own instance.
+    // Each connection creates its own transfer so snapshot state stays isolated per join.
     public Func<IJoinSaveTransfer> CreateJoinSaveTransfer { get; }
 
     public IConnectionMessageQueue ConnectionMessageQueue { get; }
@@ -85,4 +88,5 @@ public class ConnectionContext
     public IJoinCampaignKingdomBaseLineSender JoinCampaignKingdomBaseLineSender { get; }
     public IJoinValidationDenialLog JoinValidationDenialLog { get; }
     public IAdvancedStartInterface AdvancedStartInterface { get; }
+    public IPeerTerminator PeerTerminator { get; }
 }

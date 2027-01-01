@@ -1,7 +1,8 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Messages.Behavior;

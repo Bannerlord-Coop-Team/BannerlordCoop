@@ -74,6 +74,10 @@ public struct PartyBehaviorUpdateData
     [ProtoMember(20)]
     public bool IsInteractableWreckage { get; set; }
 
+    // The server echoes the owner's sequence only when it will start a new path from PartyPosition.
+    [ProtoMember(21)]
+    public uint PointOrderSequence { get; set; }
+
     public PartyBehaviorUpdateData(
         string mobilePartyId,
         AiBehavior newAiBehavior,
@@ -104,6 +108,7 @@ public struct PartyBehaviorUpdateData
         IsCurrentlyAtSea = false;
         ResetMovementToHold = false;
         IsInteractableWreckage = false;
+        PointOrderSequence = 0;
     }
 }
 
@@ -116,13 +121,15 @@ public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUp
     [ProtoMember(4)] public CampaignVec2 BestTargetPoint { get; set; }
     [ProtoMember(5)] public CampaignVec2 PartyPosition { get; set; }
     [ProtoMember(6)] public AiBehavior DefaultBehavior { get; set; }
-    [ProtoMember(7)] public CampaignVec2 TargetPosition { get; set; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(7)] public CampaignVec2? TargetPosition { get; set; }
     [ProtoMember(8)] public MobileParty.NavigationType DesiredAiNavigationType { get; set; }
     [ProtoMember(9)] public string OriginControllerId { get; set; }
     [ProtoMember(10)] public bool ForcePosition { get; set; }
     [ProtoMember(11)] public uint TargetPartyId { get; set; }
     [ProtoMember(12)] public uint TargetSettlementId { get; set; }
-    [ProtoMember(13)] public CampaignVec2 MoveTargetPoint { get; set; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(13)] public CampaignVec2? MoveTargetPoint { get; set; }
     [ProtoMember(14)] public bool IsTargetingPort { get; set; }
     [ProtoMember(15)] public MoveModeType PartyMoveMode { get; set; }
     [ProtoMember(16)] public uint MoveTargetPartyId { get; set; }
@@ -130,6 +137,7 @@ public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUp
     [ProtoMember(18)] public bool IsCurrentlyAtSea { get; set; }
     [ProtoMember(19)] public bool ResetMovementToHold { get; set; }
     [ProtoMember(20)] public bool IsInteractableWreckage { get; set; }
+    [ProtoMember(21)] public uint PointOrderSequence { get; set; }
 
     public bool Equals(NetworkPartyBehaviorUpdateData other) =>
         MobilePartyId == other.MobilePartyId &&
@@ -151,7 +159,8 @@ public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUp
         IsInteractableAnchor == other.IsInteractableAnchor &&
         IsCurrentlyAtSea == other.IsCurrentlyAtSea &&
         ResetMovementToHold == other.ResetMovementToHold &&
-        IsInteractableWreckage == other.IsInteractableWreckage;
+        IsInteractableWreckage == other.IsInteractableWreckage &&
+        PointOrderSequence == other.PointOrderSequence;
 
     public override bool Equals(object obj) =>
         obj is NetworkPartyBehaviorUpdateData data && Equals(data);

@@ -1,10 +1,11 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Missions;
@@ -68,7 +69,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             using var migrator = new BattleAuthorityMigrator(relay.Object, broker, successor.ObjectManager,
                 players, component, session, deployment, Mock.Of<IAgentFormationAssigner>(),
                 context.Object, Mock.Of<IReinforcementFielder>(),
-                Mock.Of<IBattlePartyWithdrawal>(), playerParties);
+                Mock.Of<IBattlePartyWithdrawal>(), playerParties, successor.Resolve<IBattleReturnTracker>());
             using var replicator = new OwnedAgentReplicator(Mock.Of<IBattleNetwork>(), broker,
                 successor.ObjectManager, component, session, casualties, deployment,
                 new BattleAgentSpawnBatchCodec(), successor.Resolve<IMissionWeaponDataMapper>(),

@@ -1,10 +1,11 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -29,15 +30,19 @@ namespace GameInterface.Services.MobileParties;
 internal interface IServerPlayerUnstuck
 {
     /// <summary>
-    /// Force-applies every applicable exit for the player's registered party and hero, sends a raft at sea toward
+    /// Applies the recovery steps for the player's registered party and hero, sends a raft at sea toward
     /// shore again, releases every party (not only the player's) still linked to a battle that already ended,
     /// takes the party out of its battle, ends battles left with no healthy troops on one side,
     /// ends the raft state of a party stranded on land, then moves a free party
     /// off a map spot it cannot move from, each step guarded independently, and sends the result to the
     /// player's connection when it has one. Runs on the game thread.
     /// </summary>
+    /// <param name="player">The registered player to recover.</param>
+    /// <param name="forceCaptivityRelease">
+    /// Only operators may force release. When false, a prisoner who still has a captor only gets the battle repairs.
+    /// </param>
     /// <returns>One line per step applied, skipped or failed.</returns>
-    string[] Apply(Player player, bool includeCaptivity);
+    string[] Apply(Player player, bool forceCaptivityRelease);
 }
 
 /// <inheritdoc cref="IServerPlayerUnstuck"/>
@@ -80,7 +85,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         this.raftFleetInterface = raftFleetInterface;
     }
 
-    public string[] Apply(Player player, bool includeCaptivity)
+    public string[] Apply(Player player, bool forceCaptivityRelease)
     {
         var partyId = player.MobilePartyId;
         var actions = new List<string>();
@@ -88,7 +93,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         if (!objectManager.TryGetObjectWithLogging(partyId, out MobileParty party))
         {
             actions.Add($"Party '{partyId}' was not found on the server; nothing was applied.");
-            return SendResult(player, partyId, actions);
+            return SendResult(player, null, actions);
         }
 
         var hero = ResolvePlayerHero(player, party);
@@ -97,24 +102,25 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         // clients through their normal sync flows, and each step is guarded independently.
         if (hero != null && hero.IsPrisoner)
         {
-            if (includeCaptivity)
+            if (!forceCaptivityRelease && HasCaptor(hero))
             {
-                TryStep(actions, "captivity release", () =>
-                {
-                    // Read before the release clears it.
-                    var captor = hero.PartyBelongedToAsPrisoner;
-                    var captorId = captor?.MobileParty?.StringId ?? captor?.Settlement?.StringId ?? "<unknown captor>";
+                // A stuck battle can hold the captor even while the prisoner's party is parked.
+                ReleaseEndedBattles(actions);
+                ResolveStalledBattles(actions);
+                return SendResult(player, hero, actions);
+            }
 
-                    // Patched: a registered player hero routes through the coop release flow, which also
-                    // restores the deactivated player party.
-                    EndCaptivityAction.ApplyByEscape(hero);
-                    return $"Applied captivity release (escape) for hero {hero.StringId} from {captorId}.";
-                });
-            }
-            else
+            TryStep(actions, "captivity release", () =>
             {
-                actions.Add($"Left hero {hero.StringId} in captivity.");
-            }
+                var captor = hero.PartyBelongedToAsPrisoner;
+                var captorId = captor?.MobileParty?.StringId ?? captor?.Settlement?.StringId ?? "<unknown captor>";
+                // The coop patch routes player heroes through the release handler to restore the parked party.
+                EndCaptivityAction.ApplyByEscape(hero);
+                if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null)
+                    throw new InvalidOperationException($"The captivity release of hero {hero.StringId} did not finish.");
+
+                return $"Applied captivity release (escape) for hero {hero.StringId} from {captorId}.";
+            });
         }
 
         var army = party.Army;
@@ -167,6 +173,63 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
                     : null);
         }
 
+        ReleaseEndedBattles(actions);
+
+        if (party.Party?.MapEvent != null)
+        {
+            TryStep(actions, "map event removal", () =>
+            {
+                // The party-side setter also releases attached members on the server and clients.
+                messageBroker.Publish(party, new PlayerLeaveBattleAttempted(party.Party));
+                if (party.Party.MapEvent != null)
+                    throw new InvalidOperationException("The battle leave flow did not remove the party from its map event.");
+
+                return "Removed the party from its map event.";
+            });
+        }
+
+        // A battle that only the player kept waiting can now end too.
+        ResolveStalledBattles(actions);
+
+        // Registered only while War Sails is on
+        if (raftFleetInterface != null)
+        {
+            TryStep(actions, "put ashore", () =>
+                raftFleetInterface.PutAshore(party)
+                    ? $"Put the party ashore at {Format(party.Position)}, it stood on land but was still on a raft or marked at sea."
+                    : null);
+        }
+
+        // Last, so a party the exits above just freed is checked at its final spot.
+        TryStep(actions, "map position repair", () =>
+            partyNavigationRepair.TryRepair(party, out var previousPosition)
+                ? $"Moved the party from {Format(previousPosition)}, a map spot it could not move from, to {Format(party.Position)}."
+                : null);
+
+        if (actions.Count == 0)
+        {
+            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
+        }
+
+        return SendResult(player, hero, actions);
+    }
+
+    internal static bool HasCaptor(Hero hero)
+    {
+        var captor = hero.PartyBelongedToAsPrisoner;
+        if (captor == null) return false;
+        if (captor.IsSettlement) return true;
+
+        var party = captor.MobileParty;
+        if (party == null) return false;
+        if (party.IsActive) return true;
+
+        // A disconnected player's party can be inactive and still hold prisoners.
+        return party.IsPlayerParty() && party.PrisonRoster.GetTroopCount(hero.CharacterObject) > 0;
+    }
+
+    private void ReleaseEndedBattles(List<string> actions)
+    {
         // Nothing ends a battle again once it ended, so parties it kept linked never move. Release them
         // all, lords and garrisons too, since they can block a town for everyone.
         TryStep(actions, "ended battle release", () =>
@@ -196,21 +259,10 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
 
             return lines.Count == 0 ? null : string.Join(" ", lines);
         });
+    }
 
-        if (party.Party?.MapEvent != null)
-        {
-            TryStep(actions, "map event removal", () =>
-            {
-                // The party-side setter also releases attached members on the server and clients.
-                messageBroker.Publish(party, new PlayerLeaveBattleAttempted(party.Party));
-                if (party.Party.MapEvent != null)
-                    throw new InvalidOperationException("The battle leave flow did not remove the party from its map event.");
-
-                return "Removed the party from its map event.";
-            });
-        }
-
-        // After the player left, so a battle that only the player kept waiting can end too.
+    private void ResolveStalledBattles(List<string> actions)
+    {
         TryStep(actions, "stalled battle resolve", () =>
         {
             var resolved = stalledMapEventResolver.ResolveStalledMapEvents();
@@ -218,40 +270,30 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
                 ? null
                 : $"Ended {resolved} battles left with no healthy troops on one side.";
         });
-
-        // Registered only while War Sails is on
-        if (raftFleetInterface != null)
-        {
-            TryStep(actions, "put ashore", () =>
-                raftFleetInterface.PutAshore(party)
-                    ? $"Put the party ashore at {Format(party.Position)}, it stood on land but was still on a raft or marked at sea."
-                    : null);
-        }
-
-        // Last, so a party the exits above just freed is checked at its final spot.
-        TryStep(actions, "map position repair", () =>
-            partyNavigationRepair.TryRepair(party, out var previousPosition)
-                ? $"Moved the party from {Format(previousPosition)}, a map spot it could not move from, to {Format(party.Position)}."
-                : null);
-
-        if (actions.Count == 0)
-        {
-            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
-        }
-
-        return SendResult(player, partyId, actions);
     }
 
     private static string Format(CampaignVec2 position) =>
         string.Format(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", position.X, position.Y);
 
-    private string[] SendResult(Player player, string partyId, List<string> actions)
+    private string[] SendResult(Player player, Hero hero, List<string> actions)
     {
         var result = actions.ToArray();
-        if (playerManager.TryGetPeer(player.ControllerId, out var peer))
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return result;
+
+        // Missing ids, a prisoner without a captor and inconsistent hero state all leave captivity unknown.
+        var captivity = UnstuckCaptivity.Unknown;
+        string heroId = null;
+        string captorId = null;
+        if (hero != null && objectManager.TryGetIdWithLogging(hero, out heroId))
         {
-            network.Send(peer, new NetworkPlayerUnstuckResult(partyId, result));
+            var captor = hero.PartyBelongedToAsPrisoner;
+            if (hero.IsPrisoner && captor != null && objectManager.TryGetIdWithLogging(captor, out captorId))
+                captivity = UnstuckCaptivity.Held;
+            else if (hero.IsActive && captor == null)
+                captivity = UnstuckCaptivity.Free;
         }
+
+        network.Send(peer, new NetworkPlayerUnstuckResult(player.MobilePartyId, result, captivity, heroId, captorId));
 
         return result;
     }

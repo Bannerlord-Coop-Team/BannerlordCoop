@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
@@ -13,6 +13,7 @@ using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
+using Missions.Missiles.Message;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -160,12 +161,18 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     [InlineData(false, 0L, true, false)]
     [InlineData(true, 0L, false, false)]
     [InlineData(true, 1234L, false, true)]
-    public void PuppetHit_SendsOnlyImpactHintsToEveryPeer_AndOtherBlowsToTheVictimOwner(
-        bool missile, long shotSequence, bool riderKeyedMount, bool expectBroadcast)
+    public void PuppetHit_SendsTheBlowToTheVictimOwner_AndMissileHintsToTheOtherPeers(
+        bool missile, long shotSequence, bool riderKeyedMount, bool expectHint)
     {
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
         SetControllerId(attacker, "attacker");
+
+        int blowsAtOwner = 0;
+        int hintsAtOwner = 0;
+        var ownerBroker = Clients.Skip(1).First().Resolve<IMessageBroker>();
+        ownerBroker.Subscribe<NetworkApplyBattleDamage>(_ => blowsAtOwner++);
+        ownerBroker.Subscribe<NetworkMissileImpactHint>(_ => hintsAtOwner++);
 
         attacker.Call(() =>
         {
@@ -191,19 +198,28 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
             var routed = Assert.Single(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
             Assert.Equal(riderKeyedMount, routed.IsMount);
-            if (expectBroadcast)
+            var direct = Assert.Single(network.DirectMessageSends);
+            Assert.Equal("owner", direct.ControllerId);
+            Assert.Same(routed, direct.Message);
+
+            var hints = network.NetworkSentMessages.OfType<NetworkMissileImpactHint>().ToArray();
+            if (expectHint)
             {
-                Assert.Empty(network.DirectMessageSends);
+                var hint = Assert.Single(hints);
+                Assert.Equal(shotSequence, hint.MissileShotSequence);
+                Assert.Equal(routed.AttackerAgentId, hint.AttackerAgentId);
+                Assert.Equal(routed.VictimAgentId, hint.VictimAgentId);
             }
             else
             {
-                var direct = Assert.Single(network.DirectMessageSends);
-                Assert.Equal("owner", direct.ControllerId);
-                Assert.Same(routed, direct.Message);
+                Assert.Empty(hints);
             }
 
             GC.KeepAlive(controller);
         });
+
+        Assert.Equal(1, blowsAtOwner);
+        Assert.Equal(0, hintsAtOwner);
     }
 
     [Theory]

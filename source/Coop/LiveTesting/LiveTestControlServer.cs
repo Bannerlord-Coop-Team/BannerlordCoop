@@ -860,7 +860,7 @@ namespace Coop.LiveTesting
                 })
                 .ToArray();
 
-            var linkCapture = ContainerProvider.TryResolveLinkOpener(out var linkOpener)
+            var linkCapture = ContainerProvider.TryGetMenuLinkOpener(out var linkOpener)
                 ? linkOpener as ILiveTestLinkCapture
                 : null;
 

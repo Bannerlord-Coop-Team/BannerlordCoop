@@ -50,11 +50,10 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void PartyBase_Unpack_KeepsAnEmptyShipList()
+        public void PartyBase_WithOwnedShip_UnpacksWithAnEmptyShipList()
         {
             PartyBase testPartyObject = (PartyBase)FormatterServices.GetUninitializedObject(typeof(PartyBase));
-            // A new character's party has the empty list its constructor made.
-            testPartyObject._ships = new MBList<Ship>();
+            testPartyObject._ships = new MBList<Ship> { (Ship)FormatterServices.GetUninitializedObject(typeof(Ship)) };
 
             var factory = container.Resolve<IBinaryPackageFactory>();
             PartyBaseBinaryPackage package = new PartyBaseBinaryPackage(testPartyObject, factory);

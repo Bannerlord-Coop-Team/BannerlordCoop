@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using GameInterface.AutoSync;
@@ -91,9 +92,9 @@ internal class AutoRegistryFactory : IAutoRegistryFactory
 
     public void AddRegistry<T>(AutoRegistryBase<T> autoRegistry) where T : class
     {
-        managedTypes.Add(typeof(T));
-
         ValidateConstructorTypes(autoRegistry.Constructors, typeof(T));
+
+        managedTypes.Add(typeof(T));
 
         TypeMapper.AddTypes(new Type[] { 
             typeof(NetworkCreateInstance<T>),

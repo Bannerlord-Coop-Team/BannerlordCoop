@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 
 namespace GameInterface.Registry.Auto;
 readonly struct InstanceCreated<T> : IEvent

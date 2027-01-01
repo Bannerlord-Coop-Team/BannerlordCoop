@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.Template.Messages;
 using Serilog;

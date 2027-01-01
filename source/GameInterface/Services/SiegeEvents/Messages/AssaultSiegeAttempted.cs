@@ -1,11 +1,11 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.SiegeEvents.Messages;
 
 /// <summary>
-/// The besieger leader chose to assault the walls; ask the server to start the assault.
+/// Requests an assault on the walls.
 /// </summary>
 public readonly struct AssaultSiegeAttempted : IEvent
 {

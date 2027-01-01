@@ -1,12 +1,14 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
+using Missions.Services.Network;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -174,6 +176,7 @@ public class CoopMissionControllerTeardownTests
     {
         var component = new Mock<ICoopMissionComponent>();
         component.SetupGet(c => c.AgentRegistry).Returns(registry);
+        component.SetupGet(c => c.WorldItemRegistry).Returns(Mock.Of<INetworkWorldItemRegistry>());
         component.SetupGet(c => c.AgentMovementHandler).Returns(Mock.Of<IAgentMovementHandler>());
         component.SetupGet(c => c.AgentActionHandler).Returns(Mock.Of<IAgentActionHandler>());
         component.SetupGet(c => c.AgentVoiceHandler).Returns(Mock.Of<IAgentVoiceHandler>());
@@ -210,6 +213,7 @@ public class CoopMissionControllerTeardownTests
                 Mock.Of<IMessageBroker>(),
                 Mock.Of<IObjectManager>(),
                 coopMissionComponent,
+                Mock.Of<IMissionContext>(),
                 MovementCadenceProfile.Battle)
         {
             this.onLeaving = onLeaving;

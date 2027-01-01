@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
@@ -45,6 +46,37 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         }
 
         apply();
+    }
+
+    public void CloseConversationShowingQuestReply(QuestBase quest)
+    {
+        var conversation = Campaign.Current.ConversationManager;
+        if (!conversation.IsConversationInProgress) return;
+
+        if (HasVisibleQuestReply(conversation, quest))
+            conversation.EndConversation();
+    }
+
+    internal static bool HasVisibleQuestReply(ConversationManager conversation, QuestBase quest)
+    {
+        if (conversation.CurOptions == null) return false;
+
+        foreach (var option in conversation.CurOptions)
+        {
+            if (option.SentenceNo < 0 || option.SentenceNo >= conversation._sentences.Count) continue;
+            var line = conversation._sentences[option.SentenceNo];
+
+            // CurOptions can still hold the previous step's replies while the NPC speaks.
+            if (line.InputToken != conversation.ActiveToken || line.Id != option.Id) continue;
+
+            // Vanilla supplies the task question, but the giver's quest supplies its answer.
+            var isQuestReply = line.RelatedObject == quest;
+            var asksAboutQuest = line.OutputToken == conversation.GetStateIndex(QuestManager.QuestDiscussToken) &&
+                conversation.OneToOneConversationHero == quest.QuestGiver;
+            if (isQuestReply || asksAboutQuest) return true;
+        }
+
+        return false;
     }
 
     public void OnConversationEnded()

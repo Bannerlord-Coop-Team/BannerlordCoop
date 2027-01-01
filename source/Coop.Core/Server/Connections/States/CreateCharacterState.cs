@@ -1,9 +1,10 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
+using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.AdvancedStart.Data;
 using GameInterface.Services.AdvancedStart.Interfaces;
@@ -32,6 +33,7 @@ public class CreateCharacterState : ConnectionStateBase
     private readonly IPlayerCreationRollback playerCreationRollback;
     private readonly IExistingPlayerSender existingPlayerSender;
     private readonly IAdvancedStartInterface advancedStartInterface;
+    private readonly IPeerTerminator peerTerminator;
 
     public CreateCharacterState(
         IConnectionLogic connectionLogic,
@@ -42,7 +44,8 @@ public class CreateCharacterState : ConnectionStateBase
         IPlayerManager playerManager,
         IPlayerCreationRollback playerCreationRollback,
         IExistingPlayerSender existingPlayerSender,
-        IAdvancedStartInterface advancedStartInterface)
+        IAdvancedStartInterface advancedStartInterface,
+        IPeerTerminator peerTerminator)
         : base(connectionLogic)
     {
         this.objectManager = objectManager;
@@ -53,6 +56,7 @@ public class CreateCharacterState : ConnectionStateBase
         this.playerCreationRollback = playerCreationRollback;
         this.existingPlayerSender = existingPlayerSender;
         this.advancedStartInterface = advancedStartInterface;
+        this.peerTerminator = peerTerminator;
         messageBroker.Subscribe<NetworkTransferNewHero>(Handle_NetworkTransferNewHero);
         messageBroker.Subscribe<NetworkRequestAdvancedStartPolicy>(Handle_NetworkRequestAdvancedStartPolicy);
         messageBroker.Subscribe<AdvancedStartPolicyChanged>(Handle_AdvancedStartPolicyChanged);
@@ -128,12 +132,15 @@ public class CreateCharacterState : ConnectionStateBase
 
         if (!playerManager.AddPlayer(player))
         {
-            // Two joins for this controller raced into character creation, or the created hero or party is already
-            // another player's. Roll back this attempt's unpacked graph and drop the connection without announcing it.
             Logger.Error(
                 "The player registry refused controller {ControllerId}; rolling back and disconnecting the joining peer",
                 controllerId);
-            RollbackUnregisteredCreation(player);
+
+            // Two joins can reach character creation before either registers its hero.
+            if (playerManager.TryGetPlayer(controllerId, out _))
+                RollbackUnregisteredCreation(player, DisconnectReasons.DuplicateControllerId);
+            else
+                RollbackUnregisteredCreation(player);
             return;
         }
 
@@ -207,10 +214,15 @@ public class CreateCharacterState : ConnectionStateBase
         }, context: "CreateCharacterState.RollbackAnnounced");
     }
 
-    private void RollbackUnregisteredCreation(Player player)
+    private void RollbackUnregisteredCreation(Player player, string reason = null)
     {
-        GameThread.RunCleanupSafe(() => playerCreationRollback.RollbackUnannounced(player),
-            then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.RollbackUnregistered");
+        GameThread.RunCleanupSafe(() => playerCreationRollback.RollbackUnannounced(player), then: () =>
+        {
+            if (reason == null)
+                ConnectionLogic.Peer.Disconnect();
+            else
+                peerTerminator.Disconnect(ConnectionLogic.Peer, reason);
+        }, context: "CreateCharacterState.RollbackUnregistered");
     }
 
     private void DeregisterAndRollbackCreation(Player player)

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
@@ -108,7 +108,8 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                     deployment.Object,
                     Mock.Of<IAgentFormationAssigner>(),
                     new BattleAgentBudget(),
-                    client.Resolve<IMissionWeaponDataMapper>());
+                    client.Resolve<IMissionWeaponDataMapper>(),
+                    client.Resolve<IBattleReturnTracker>());
             });
 
             GameThread.Instance.MarkGameThread();
@@ -284,7 +285,8 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 deployment.Object,
                 Mock.Of<IAgentFormationAssigner>(),
                 new BattleAgentBudget(),
-                client.Resolve<IMissionWeaponDataMapper>());
+                client.Resolve<IMissionWeaponDataMapper>(),
+                client.Resolve<IBattleReturnTracker>());
 
             var equipment = new Equipment();
             var missionEquipment = new MissionEquipmentData(new());
@@ -362,7 +364,8 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                     deployment.Object,
                     Mock.Of<IAgentFormationAssigner>(),
                     new BattleAgentBudget(),
-                    client.Resolve<IMissionWeaponDataMapper>());
+                    client.Resolve<IMissionWeaponDataMapper>(),
+                    client.Resolve<IBattleReturnTracker>());
 
                 var record = new BattleAgentSpawnData(
                     agentId, characterId, default, BattleSideEnum.Attacker, 100f,
@@ -424,7 +427,8 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 deployment.Object,
                 Mock.Of<IAgentFormationAssigner>(),
                 new BattleAgentBudget(),
-                client.Resolve<IMissionWeaponDataMapper>());
+                client.Resolve<IMissionWeaponDataMapper>(),
+                client.Resolve<IBattleReturnTracker>());
 
             var record = new BattleAgentSpawnData(
                 agentId, characterId, default, BattleSideEnum.Defender, 100f, "host", mapEventPartyId, 1,
@@ -491,7 +495,8 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 deployment.Object,
                 Mock.Of<IAgentFormationAssigner>(),
                 new BattleAgentBudget(),
-                client.Resolve<IMissionWeaponDataMapper>());
+                client.Resolve<IMissionWeaponDataMapper>(),
+                client.Resolve<IBattleReturnTracker>());
 
             broker.Publish(this, new NetworkSpawnBattleShips(new[]
             {
@@ -649,6 +654,7 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 new AgentFormationAssigner(),
                 new BattleAgentBudget(),
                 client.Resolve<IMissionWeaponDataMapper>(),
+                client.Resolve<IBattleReturnTracker>(),
                 applier);
 
             var record = new BattleAgentSpawnData(

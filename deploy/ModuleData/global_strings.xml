@@ -86,6 +86,7 @@
     <string id="str_coop_marriage_accept" text="{=str_coop_marriage_accept}Accept proposal" />
     <string id="str_coop_marriage_accepted" text="{=str_coop_marriage_accepted}Marriage proposal accepted." />
     <string id="str_coop_marriage_declined" text="{=str_coop_marriage_declined}Marriage proposal declined." />
+    <string id="str_coop_trade_or_peace_request" text="{=str_coop_trade_or_peace_request}Let us discuss trade or peace." />
     <string id="str_coop_map_tracking_request" text="{=str_coop_map_tracking_request}We should keep track of each other." />
     <string id="str_coop_map_tracking_stop" text="{=str_coop_map_tracking_stop}I no longer wish to keep track of each other." />
     <string id="str_coop_map_tracking_accepted" text="{=str_coop_map_tracking_accepted}You are now tracking each other on the map." />
@@ -160,6 +161,7 @@
     <string id="str_coop_prison_break_prisoner_lost" text="{=str_coop_prison_break_prisoner_lost}{PRISONER.NAME} is no longer held in this prison." />
     <string id="str_coop_prison_break_player_prisoner" text="{=str_coop_prison_break_player_prisoner}Players can't be broken out of prison." />
     <string id="str_coop_prison_break_in_progress" text="{=str_coop_prison_break_in_progress}Another player is breaking a prisoner out of this dungeon." />
+    <string id="str_coop_battle_join_pending" text="{=str_coop_battle_join_pending}Waiting for the server to finish your battle join." />
     <string id="str_coop_battle_wreckage_in_use" text="{=str_coop_battle_wreckage_in_use}You cannot investigate this wreckage while another player is investigating it." />
     <string id="str_coop_advanced_start_world_started" text="{=str_coop_advanced_start_world_started}Only available before the campaign is first resumed." />
     <string id="str_coop_advanced_start_kingdom_ruled" text="{=str_coop_advanced_start_kingdom_ruled}Another player already rules this kingdom." />

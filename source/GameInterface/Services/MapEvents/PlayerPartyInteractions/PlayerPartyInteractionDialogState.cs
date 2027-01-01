@@ -296,6 +296,16 @@ public static class PlayerPartyInteractionDialogState
         }
     }
 
+    internal static bool CanOfferPeace()
+    {
+        if (!IsHostile) return false;
+        if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return false;
+        if (!objectManager.TryGetObject(PartyId, out PartyBase party)) return false;
+        if (!objectManager.TryGetObject(OtherPartyId, out PartyBase otherParty)) return false;
+
+        return PlayerPartyPeaceBarterable.CanOfferPeace(party, otherParty);
+    }
+
     public static void ConfirmClanJoin()
     {
         if (!IsOptionEnabled(PlayerPartyInteractionOption.JoinClan) || confirmationSessionId != null) return;
@@ -605,7 +615,9 @@ public static class PlayerPartyInteractionDialogState
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return PlayerPartyInteractionTexts.TradeProposal.ToString();
+                return CanOfferPeace()
+                    ? GameTexts.FindText("str_coop_trade_or_peace_request").ToString()
+                    : PlayerPartyInteractionTexts.TradeProposal.ToString();
             case PlayerPartyInteractionProposal.JoinClan:
                 return PlayerPartyInteractionTexts.JoinClan.ToString();
             case PlayerPartyInteractionProposal.Vassal:

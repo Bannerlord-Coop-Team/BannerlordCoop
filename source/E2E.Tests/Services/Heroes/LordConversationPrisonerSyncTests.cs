@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Heroes.Messages.LordConversations;
 using TaleWorlds.CampaignSystem;

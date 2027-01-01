@@ -1,10 +1,11 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -42,6 +43,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IBattleCompletionTracker completionTracker;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
+    private readonly IServerMapEventFinalizer mapEventFinalizer;
     private readonly object pendingJoinersGate = new object();
     private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc)>> pendingJoiners = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
@@ -49,7 +51,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
     private const int MaxRefusedFinalizeAttempts = 5;
 
-    internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    internal TimeSpan JoinReservationTimeout { get; set; } = BattleDeploymentConfig.JoinReservationTimeout;
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>How long a kept host's battle waits for its remaining members before its report concludes it alone.</summary>
     internal TimeSpan KeptHostReportTimeout { get; set; } = TimeSpan.FromMinutes(2);
@@ -63,7 +65,8 @@ public class ServerBattleCompletionHandler : IHandler
         IBattleHostRegistry hostRegistry,
         IBattleCompletionTracker completionTracker,
         IBattleTroopReserveBuilder reserveBuilder,
-        IStalledMapEventResolver stalledMapEventResolver)
+        IStalledMapEventResolver stalledMapEventResolver,
+        IServerMapEventFinalizer mapEventFinalizer)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -74,6 +77,7 @@ public class ServerBattleCompletionHandler : IHandler
         this.completionTracker = completionTracker;
         this.reserveBuilder = reserveBuilder;
         this.stalledMapEventResolver = stalledMapEventResolver;
+        this.mapEventFinalizer = mapEventFinalizer;
 
         messageBroker.Subscribe<NetworkBattleResultReady>(Handle_NetworkBattleResultReady);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
@@ -300,9 +304,7 @@ public class ServerBattleCompletionHandler : IHandler
         var level = attempts == 1 ? LogEventLevel.Warning : LogEventLevel.Debug;
         Logger.Write(level, "Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
             instanceId);
-        messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
-        // The finalize runs inline on the game thread, so the map event already shows whether it succeeded.
-        bool finalized = mapEvent.IsFinalized;
+        bool finalized = mapEventFinalizer.TryFinalize(mapEvent);
         if (finalized)
         {
             // MapEventFinalized is not always published, so this may be the battle's only cleanup.

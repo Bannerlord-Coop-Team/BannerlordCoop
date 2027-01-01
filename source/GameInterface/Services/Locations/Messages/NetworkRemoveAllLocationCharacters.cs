@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.Locations.Messages;
@@ -11,9 +11,13 @@ public readonly struct NetworkRemoveAllLocationCharacters : ICommand
 {
     [ProtoMember(1)]
     public readonly string LocationId;
+    // The server's cleared entry ids, so a receiver missing one of them still records its removal.
+    [ProtoMember(2)]
+    public readonly string[] EntryIds;
 
-    public NetworkRemoveAllLocationCharacters(string locationId)
+    public NetworkRemoveAllLocationCharacters(string locationId, string[] entryIds)
     {
         LocationId = locationId;
+        EntryIds = entryIds;
     }
 }

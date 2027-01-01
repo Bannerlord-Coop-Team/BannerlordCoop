@@ -1,7 +1,7 @@
 ﻿using GameInterface.Localization;
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;

@@ -87,28 +87,32 @@ internal static class ConversationPartyHold
         return true;
     }
 
+    /// <summary>Stops the party in place and freezes its decisions for the conversation.</summary>
     private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
     {
         var ai = party.Ai;
-
-        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
-        if (party.BesiegerCamp == null)
-        {
-            if (preserveSettlementRoute)
-            {
-                // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
-                party.MoveTargetPoint = party.Position;
-                ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
-            }
-            else
-            {
-                party.SetMoveModeHold();
-            }
-        }
+        StopMovement(party, preserveSettlementRoute);
 
         // Some parties can still choose a new behavior with their AI disabled.
         ai.DoNotMakeNewDecisions = true;
         ai.DisableAi();
+    }
+
+    /// <summary>Stops the party in place, keeping its settlement route when asked to.</summary>
+    private static void StopMovement(MobileParty party, bool preserveSettlementRoute)
+    {
+        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
+        if (party.BesiegerCamp != null) return;
+
+        if (!preserveSettlementRoute)
+        {
+            party.SetMoveModeHold();
+            return;
+        }
+
+        // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
+        party.MoveTargetPoint = party.Position;
+        party.Ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
     }
 
     /// <summary>Ends the given player's engagement and releases the held party, if any.</summary>
@@ -126,7 +130,6 @@ internal static class ConversationPartyHold
 
         if (!tracker.TryEndEngagement(
                 engagerKey,
-                out _,
                 out var engagement,
                 out var shouldReleaseParty,
                 requestId,

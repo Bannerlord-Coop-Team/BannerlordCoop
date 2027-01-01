@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
@@ -138,6 +138,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(TimeControlEnum.Play_2x);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(connected.NetPeer));
         });
+        Server.PumpGameThread();
 
         Assert.Equal(1, Server.NetworkSentMessages.GetMessages<NetworkMapEventLockChanged>().Last().PlayersInMapEvent);
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x,
@@ -185,12 +186,14 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         // the "last synchronized battle state" the abandoned map event must retain.
         Server.Call(() =>
         {
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true));
-
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var seeds = mapEvent.DefenderSide.Parties[0].Troops.Where(element => element.Troop == troop)
+                .Select(element => element.Descriptor.UniqueSeed).ToArray();
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[0]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[1]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true, troopSeed: seeds[2]));
+
             Assert.Equal(2, CountAvailable(mapEvent.DefenderSide.Parties[0].Troops, troop));
         });
 
@@ -533,10 +536,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             });
         }
 
-        // Nothing resolved or finalized the event server-side: no conclusion, no finalize attempt, and
-        // FinalizeEventAux never ran (its server postfix would have published MapEventFinalized).
+        // Nothing resolved or finalized the event server-side: no conclusion, and FinalizeEventAux never ran (its
+        // server postfix would have published MapEventFinalized).
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventConcluded>());
-        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalized>());
     }
 

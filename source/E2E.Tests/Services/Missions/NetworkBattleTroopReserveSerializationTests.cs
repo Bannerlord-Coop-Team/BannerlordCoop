@@ -26,8 +26,14 @@ public class NetworkBattleTroopReserveSerializationTests
             playerOwnedPartyCount: 3,
             allocationRevision: 17,
             battleSize: 1000,
-            flushRequested: true));
+            flushRequested: true, remoteOwners: new Dictionary<string, string>
+            {
+                ["army-party"] = "leader",
+                ["second-party"] = "peer",
+            }));
         Assert.True(reserve.FlushRequested);
+        Assert.Equal("leader", reserve.RemoteOwners["army-party"]);
+        Assert.Equal("peer", reserve.RemoteOwners["second-party"]);
         Assert.Equal(42, reserve.SideTotalTroops);
         Assert.Equal(3, reserve.PlayerOwnedPartyCount);
         Assert.Equal(17, reserve.AllocationRevision);
@@ -51,8 +57,10 @@ public class NetworkBattleTroopReserveSerializationTests
         Assert.Empty(emptyReserve.Parties);
 
         var flush = RoundTrip(new NetworkBattleSupplyProgress(
-            "rt_battle", new[] { new SupplyProgressEntry("party", 2) }, isFlush: true));
+            "rt_battle", new[] { new SupplyProgressEntry("party", 2) }, isFlush: true,
+            allocationRevision: reserve.AllocationRevision));
         Assert.True(flush.IsFlush);
+        Assert.Equal(reserve.AllocationRevision, flush.AllocationRevision);
         Assert.Equal(2, flush.Entries.Single().SuppliedCount);
 
         var legacyReport = RoundTrip(new NetworkBattleSupplyProgress(

@@ -1,6 +1,6 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -20,7 +20,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encyclopedia;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Issues;
@@ -150,7 +149,6 @@ public sealed class RevenueFarmingTests : IDisposable
             Assert.Equal(40, Object<MobileParty>(instance, owner.MobilePartyId).MemberRoster.TotalHealthyCount));
         menus = new MethodCallRecorder(Priority.VeryHigh,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)),
-            AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)),
             AccessTools.Method(typeof(InformationManager), nameof(InformationManager.ShowInquiry)));
         hourly = new MethodCallRecorder(Priority.Low,
             AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.HourlyTick)));
@@ -495,7 +493,7 @@ public sealed class RevenueFarmingTests : IDisposable
         Collect();
         for (var i = 0; i < 4; i++) Tick();
         Server.Call(() => Assert.Equal(id, Session(Server).Incident));
-        Client.Call(() => Campaign.Current.CurrentMenuContext.GameMenu.StringId = id);
+        scenario.OpenVillageMenu(id);
         incidentDraw = harmful ? 0.1f : 0.9f;
         try
         {
@@ -618,6 +616,35 @@ public sealed class RevenueFarmingTests : IDisposable
         });
         Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
+    public void LosingTheTownWhileCollectingClosesTheMenuBeforeTheLeaveReply()
+    {
+        Accept();
+        Collect();
+        scenario.OpenVillageMenu("village_collect_revenue");
+        var quest = Quest(Client);
+        var router = Server.Resolve<TestNetworkRouter>();
+        router.PauseLink(Client.NetPeer, Server.NetPeer);
+        Server.Call(() =>
+        {
+            var giver = Object<Hero>(Server, scenario.NotableId);
+            var newOwner = Object<Hero>(Server, other.HeroId);
+            CampaignEventDispatcher.Instance.OnSettlementOwnerChanged(Object<Settlement>(Server, townId), true,
+                newOwner, giver, newOwner, ChangeOwnerOfSettlementAction.ChangeOwnerOfSettlementDetail.BySiege);
+        });
+
+        Client.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            Assert.Null(Campaign.Current.CurrentMenuContext);
+            Assert.Same(Object<Settlement>(Client, villageIds[0]), MobileParty.MainParty.CurrentSettlement);
+            Assert.Equal(MoveModeType.Hold, MobileParty.MainParty.PartyMoveMode);
+        });
+        router.ResumeLink(Client.NetPeer, Server.NetPeer);
+        router.DrainReady();
+        scenario.AssertOwnerLeftVillage();
     }
 
     [Fact]
@@ -818,6 +845,7 @@ public sealed class RevenueFarmingTests : IDisposable
         var party = hero.PartyBelongedTo;
         var completes = option == 2 || (id == "offer_goods_and_troops" && option == 1) ||
             (id == "landlord_asks_for_money" && option == 0 && harmful);
+        Assert.Equal(completes, party.CurrentSettlement == null);
         var relation = option == 2 ? (id == "offer_goods_and_troops" ? 3 : 4) : option == 1 ? 2 : -5;
         if (id == "offer_goods_and_troops" && option == 1) relation = 1;
         if (id == "village_is_under_quarantine" && option < 2) relation = option == 0 ? -4 : -2;
