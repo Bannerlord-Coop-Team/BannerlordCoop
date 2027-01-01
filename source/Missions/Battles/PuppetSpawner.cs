@@ -584,8 +584,9 @@ public class PuppetSpawner : IPuppetSpawner
         if (isOwnHero && !lateHandoff) controllerType = AgentControllerType.Player;
         else if (isOwnAgent && !isOwnHero) controllerType = AgentControllerType.AI;
         buildData.Controller(controllerType);
-        buildData.ClothingColor1(origin.FactionColor);
-        buildData.ClothingColor2(origin.FactionColor2);
+        bool stealth = data.SpawnEquipment?.IsStealth == true;
+        buildData.ClothingColor1(stealth ? CampaignData.StealthColor1 : origin.FactionColor);
+        buildData.ClothingColor2(stealth ? CampaignData.StealthColor2 : origin.FactionColor2);
 
         // Reclaiming a retained hero creates a new local player agent even though its puppet
         // already exists on the other peers. Apply the same exterior entry as a fresh reserve.
