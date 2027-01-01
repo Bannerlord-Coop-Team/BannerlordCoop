@@ -330,6 +330,7 @@
     <string id="str_coop_connection_contacting_server" text="Contacting the server..." />
     <string id="str_coop_connection_creating_remote_heroes" text="Creating remote player heroes..." />
     <string id="str_coop_connection_disconnected" text="You have been Disconnected" />
+    <string id="str_coop_connection_duplicate_controller_id" text="This account ID is already in use, so sign in with your own account.&#xA;Characters don't transfer to a new ID." />
     <string id="str_coop_connection_entering_campaign" text="Entering campaign..." />
     <string id="str_coop_connection_finishing_sync" text="Finishing synchronization..." />
     <string id="str_coop_connection_hosting_title" text="Hosting Coop Server" />
