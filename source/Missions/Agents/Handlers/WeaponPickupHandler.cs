@@ -1648,7 +1648,7 @@ namespace Missions.Agents.Handlers
             if (current.IsEmpty || canonical.IsEmpty)
                 return current.IsEmpty && canonical.IsEmpty;
 
-            return weaponMatcher.MatchesIdentity(current, canonical, allowEquivalentModifier: true) &&
+            return weaponMatcher.MatchesIdentity(current, canonical) &&
                 (!compareDataValue || current.RawDataForNetwork == canonical.RawDataForNetwork);
         }
     }
