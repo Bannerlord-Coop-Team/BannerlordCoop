@@ -103,8 +103,7 @@ internal class BattleHostHandler : IHandler
         // Mission-ready players of a hideout battle waiting for its assault leader to be elected host, in arrival order
         public readonly List<HostEndpoint> HideoutHostCandidates = new List<HostEndpoint>();
         public DateTime HideoutLeaderWaitStartedUtc;
-        // Left this battle and have not entered it again, however they left; only the hideout leader wait and the
-        // preferred host hold read it, since a graceful hideout leaver is neither withdrawn nor absent
+        // Includes graceful hideout leavers who count as neither withdrawn nor absent.
         public readonly HashSet<string> DepartedControllers = new HashSet<string>();
     }
 
@@ -406,7 +405,7 @@ internal class BattleHostHandler : IHandler
                 return;
             }
 
-            MarkPresent(mapEventId, requesterId);
+            MarkPresent(mapEventId, mapEvent, requesterId);
 
             var decision = preferredHostHold.Request(mapEventId, requesterId, requester,
                 payload.What.HideoutStateReady, player => IsLoadingPreferredHost(mapEventId, mapEvent, player));
@@ -579,7 +578,7 @@ internal class BattleHostHandler : IHandler
                 return;
             }
 
-            MarkPresent(mapEventId, requesterId);
+            MarkPresent(mapEventId, mapEvent, requesterId);
 
             // A request from a member that had DROPPED is its re-entry (BR-033): take its parties back out
             // of the host's reserve scope BEFORE computing the reply — the returner's grant below must carry
@@ -692,7 +691,7 @@ internal class BattleHostHandler : IHandler
         if (mapEvent.IsHideoutBattle) return;
         var state = GetOrCreateRuntimeState(mapEventId);
         if (!state.WithdrawnControllers.Add(controllerId)) return;
-        // A withdrawal can create the instance state before the first reserve request.
+        // A retreated player starts the next assault absent. Withdrawing now takes their party back from the host.
         state.AbsentControllers.Remove(controllerId);
         if (state.HealthWithdrawals.Any(value => value.ControllerId == controllerId)) return;
         var pending = new PendingHealthWithdrawal { ControllerId = controllerId };
@@ -791,9 +790,26 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
+
         // A deferred return can grant host reserves before the promoted player requests them.
-        RememberHostPeer(mapEventId, requesterId, requester);
-        SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
+        bool isHost = hostRegistry.TryGet(mapEventId, out var assignment) && assignment.HostControllerId == requesterId;
+        if (isHost)
+            GetOrCreateRuntimeState(mapEventId).HostEndpoint = new HostEndpoint { ControllerId = requesterId, Peer = requester };
+
+        var reserves = BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides);
+        if (isHost)
+        {
+            foreach (var party in reserves.SelectMany(side => side.Parties))
+            {
+                if (party.IsReceiverPlayerParty) continue;
+                if (party.Entries.Length == 0) continue;
+                if (!objectManager.TryGetObjectWithLogging<MapEventParty>(party.PartyId, out var eventParty)) continue;
+
+                retreatedPartyTracker.MarkFieldedByHost(mapEvent, eventParty.Party);
+            }
+        }
+
+        SendSideReserves(requester, mapEventId, reserves);
     }
 
     // [Server, game thread] The per-side reserve messages a requester's grant/refresh consists of, at the
@@ -836,12 +852,7 @@ internal class BattleHostHandler : IHandler
                 continue;
             if (isHost)
                 foreach (var party in sideReserve.Parties)
-                {
                     GetOrCreateRuntimeState(mapEventId).HostGrantedParties.Add(party.PartyId);
-                    if (absent?.Count > 0 && !party.IsReceiverPlayerParty && party.Entries.Length > 0 &&
-                        objectManager.TryGetObject<MapEventParty>(party.PartyId, out var eventParty))
-                        retreatedPartyTracker.MarkFieldedByHost(mapEvent, eventParty.Party);
-                }
             sides.Add(sideReserve);
         }
         return sides;
@@ -888,19 +899,6 @@ internal class BattleHostHandler : IHandler
 
             SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: true);
         }
-    }
-
-    /// <summary>[Server, game thread] Record the current host's live peer when granting its reserves.</summary>
-    private void RememberHostPeer(string mapEventId, string requesterId, NetPeer requester)
-    {
-        if (!hostRegistry.TryGet(mapEventId, out var assignment) || assignment.HostControllerId != requesterId)
-            return;
-
-        GetOrCreateRuntimeState(mapEventId).HostEndpoint = new HostEndpoint
-        {
-            ControllerId = requesterId,
-            Peer = requester,
-        };
     }
 
     /// <summary>
@@ -1451,17 +1449,6 @@ internal class BattleHostHandler : IHandler
             return runtimeState;
 
         runtimeState = new BattleRuntimeState();
-        // On a fresh assault the host fields the parties of players who stayed at the encounter menu.
-        if (objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
-        {
-            foreach (var player in playerManager.Players)
-            {
-                if (objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
-                    retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
-                    runtimeState.AbsentControllers.Add(player.ControllerId);
-            }
-        }
-
         battleRuntimeStates[mapEventId] = runtimeState;
         return runtimeState;
     }
@@ -1487,10 +1474,26 @@ internal class BattleHostHandler : IHandler
         return true;
     }
 
+    // On a fresh assault the host fields the parties of players who stayed at the encounter menu.
+    private void MarkRetreatedPlayersAbsent(MapEvent mapEvent, BattleRuntimeState state)
+    {
+        foreach (var player in playerManager.Players)
+        {
+            if (state.WithdrawnControllers.Contains(player.ControllerId)) continue;
+            if (state.DepartedControllers.Contains(player.ControllerId)) continue;
+            if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party)) continue;
+            if (retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
+                state.AbsentControllers.Add(player.ControllerId);
+        }
+    }
+
     // A controller entering the battle is present again, which also ends an earlier withdrawal.
-    private void MarkPresent(string mapEventId, string controllerId)
+    private void MarkPresent(string mapEventId, MapEvent mapEvent, string controllerId)
     {
         var runtimeState = GetOrCreateRuntimeState(mapEventId);
+        if (runtimeState.PresentControllers.Count == 0)
+            MarkRetreatedPlayersAbsent(mapEvent, runtimeState);
+
         runtimeState.PresentControllers.Add(controllerId);
         runtimeState.WithdrawnControllers.Remove(controllerId);
         runtimeState.DepartedControllers.Remove(controllerId);
