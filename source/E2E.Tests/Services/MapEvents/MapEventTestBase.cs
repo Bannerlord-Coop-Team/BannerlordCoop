@@ -37,6 +37,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -158,6 +159,60 @@ public abstract class MapEventTestBase : IDisposable
             attackerPartyId,
             defenderPartyId
         );
+    }
+
+    protected (MapEventContext Battle, string DefenderHeroId, string TroopId) CreatePlayerDefendedFieldBattle()
+    {
+        var battle = CreateServerMapEvent();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        string? defenderId = null;
+        Server.Call(() =>
+        {
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(defender.LeaderHero, out defenderId));
+        });
+        RegisterAsPlayerParty("Defender", defenderId!, battle.DefenderPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "Defender");
+        return (battle, defenderId!, troopId);
+    }
+
+    protected (MobileParty Attacker, MobileParty Defender, CharacterObject Troop) PrepareFieldBattleAtWar(
+        MapEventContext battle, string troopId, string defeatedPartyId)
+    {
+        var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+        var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+        foreach (var party in new[] { attacker, defender })
+        {
+            KingdomTestSetup.PutInNewKingdomAndActivate(party);
+            var leader = party.LeaderHero;
+            leader.Occupation = Occupation.Lord;
+            if (!party.MemberRoster.Contains(leader.CharacterObject))
+                party.MemberRoster.AddToCounts(leader.CharacterObject, 1);
+            leader.PartyBelongedTo = party;
+        }
+
+        var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+        Server.GetRegisteredObject<MobileParty>(defeatedPartyId).MemberRoster.AddToCounts(troop, 1, false, 1);
+        FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+        Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+        EnsureEncounterModel();
+        new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+        Campaign.Current.Models.BattleRewardModel = new GuaranteedBattleLootModel();
+        return (attacker, defender, troop);
+    }
+
+    // Give the first winner the captures and items regardless of traits and the neutral joiner's contribution.
+    private sealed class GuaranteedBattleLootModel : DefaultBattleRewardModel
+    {
+        public override void GetCaptureMemberChancesForWinnerParties(MapEvent endedMapEvent,
+            MBReadOnlyList<MapEventParty> winnerParties, out MBList<KeyValuePair<MapEventParty, float>> woundedMemberChances,
+            out MBList<KeyValuePair<MapEventParty, float>> healthyMemberChances)
+        {
+            woundedMemberChances = healthyMemberChances = new() { new(winnerParties[0], 1f) };
+        }
+
+        public override MBList<KeyValuePair<MapEventParty, float>> GetLootItemChancesForWinnerParties(
+            MBReadOnlyList<MapEventParty> winnerParties, PartyBase defeatedParty) => new() { new(winnerParties[0], 1f) };
     }
 
     /// <summary>

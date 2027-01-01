@@ -37,6 +37,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -192,6 +193,61 @@ public class BattleSimulationCompletionTests : MapEventTestBase
 
         foreach (var instance in Clients.Append(Server))
             instance.Call(() => Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)));
+    }
+
+    [Fact]
+    public void PeaceDuringSimulation_KeepsTheAttackerAndSendsTheWinnerLoot()
+    {
+        var (battle, _, troopId) = CreatePlayerDefendedFieldBattle();
+        var client = Clients.First();
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                // Loot messages resolve items through the campaign catalog.
+                var item = instance.GetRegisteredObject<ItemObject>(itemId);
+                item.StringId = "field_battle_loot";
+                MBObjectManager.Instance.RegisterObject(item);
+            });
+        }
+        var encounter = SetMockPlayerEncounter(client, mapEventId: battle.MapEventId);
+        encounter._alternativeReceivedLootShips = new();
+        var expectedPrisoners = 0;
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var (attacker, defender, _) = PrepareFieldBattleAtWar(battle, troopId, battle.AttackerPartyId);
+            // The party template adds a random number of regulars. The reward model captures them and the wounded troop.
+            expectedPrisoners = attacker.MemberRoster.TotalRegulars;
+            var lord = attacker.LeaderHero;
+            attacker.ItemRoster.AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), 1);
+            StartAcceptedSimulation(client, battle, battle.DefenderPartyId);
+
+            MakePeaceAction.Apply(attacker.MapFaction, defender.MapFaction);
+            Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+            Assert.Same(mapEvent, attacker.MapEvent);
+
+            mapEvent.BattleState = BattleState.DefenderVictory;
+            AdvanceSimulation(client, battle.MapEventId);
+
+            Assert.True(mapEvent.IsFinalized);
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationLoot>());
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>());
+            Assert.Null(lord.PartyBelongedToAsPrisoner);
+            Assert.False(lord.IsPrisoner);
+        }, BattleResultDisabledMethods
+            .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.TeleportPartyToOutSideOfEncounterRadius))));
+
+        client.Call(() =>
+        {
+            var prisoners = encounter.RosterToReceiveLootPrisoners;
+            Assert.Equal(1, prisoners.GetTroopCount(client.GetRegisteredObject<CharacterObject>(troopId)));
+            Assert.Equal(expectedPrisoners, prisoners.TotalManCount);
+            var item = client.GetRegisteredObject<ItemObject>(itemId);
+            Assert.Equal(1, Assert.Single(encounter.RosterToReceiveLootItems, stack => stack.EquipmentElement.Item == item).Amount);
+        });
     }
 
     [Fact]
