@@ -82,7 +82,8 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
                 victimId,
                 Guid.Empty,
                 new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Cut },
-                default);
+                default,
+                isKnockout: false);
 
             client.Resolve<IMessageBroker>().Publish(this, message);
 

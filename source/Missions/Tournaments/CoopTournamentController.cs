@@ -35,6 +35,7 @@ namespace Missions.Tournaments;
 
 public class CoopTournamentController : CoopMissionController
 {
+    private const float MinimumSurvivingHealth = 1f;
     private const int MaximumPendingTournamentPackets = 256;
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentController>();
     private readonly INetwork relayNetwork;
@@ -67,6 +68,7 @@ public class CoopTournamentController : CoopMissionController
     private bool missionReadyForManifest;
     private bool leaveRequested;
     private long leaveRequestRevision = -1;
+    private readonly TournamentHostTransferLedger hostTransfers = new();
     private readonly TournamentMessageSequenceLedger receivedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger appliedDamageSequences = new();
     private readonly TournamentMessageSequenceLedger receivedKnockoutSequences = new();
@@ -306,6 +308,7 @@ public class CoopTournamentController : CoopMissionController
         pendingManifest = null;
         pendingApplyManifest = null;
         pendingResult = null;
+        hostTransfers.Clear();
         receivedDamageSequences.Clear();
         appliedDamageSequences.Clear();
         receivedKnockoutSequences.Clear();
@@ -622,6 +625,53 @@ public class CoopTournamentController : CoopMissionController
         GameThread.RunSafe(() => QueueOrApplyTournamentPacket(message));
     }
 
+    // Success means the owner is known or the blow has no attacker. The agent can still be null.
+    private bool TryResolveDamageAttacker(NetworkApplyTournamentDamage message, out Agent attacker, out string authority)
+    {
+        attacker = null;
+        authority = null;
+        if (message.AttackerAgentId == Guid.Empty) return true;
+
+        var registry = coopMissionComponent.AgentRegistry;
+        if (registry.TryGetAgentInfo(message.AttackerAgentId, out var info))
+        {
+            attacker = info.Agent;
+            authority = info.CurrentAuthority;
+            return true;
+        }
+
+        // The attacker can go down here while its own knockout blow is in flight.
+        if (!message.IsKnockout) return false;
+        if (FindManifestAgent(message.AttackerAgentId) is not { } spawn) return false;
+        authority = spawn.ControllerId;
+        registry.TryGetCosmeticAgent(message.AttackerAgentId, out attacker);
+        return true;
+    }
+
+    private bool IsValidDamageOrigin(NetworkApplyTournamentDamage message, string victimAuthority, string attackerAuthority)
+    {
+        // The campaign snapshot can overtake a knockout on the mission connection.
+        if (message.IsKnockout)
+        {
+            victimAuthority = hostTransfers.GetOwnerAt(message.VictimAgentId, message.Revision, victimAuthority);
+            attackerAuthority = hostTransfers.GetOwnerAt(message.AttackerAgentId, message.Revision, attackerAuthority);
+        }
+
+        if (TournamentDamageAuthority.IsValidOrigin(
+                message.OriginControllerId, victimAuthority, message.AttackerAgentId, attackerAuthority))
+            return true;
+
+        if (message.IsKnockout)
+        {
+            Logger.Warning(
+                "[Tournament] Rejected knockout in {MatchId}: victim={Victim}, attacker={Attacker}, origin={Origin}, " +
+                "revision={Revision}, victimOwner={VictimOwner}, attackerOwner={AttackerOwner}, snapshot={SnapshotRevision}",
+                message.MatchId, message.VictimAgentId, message.AttackerAgentId, message.OriginControllerId,
+                message.Revision, victimAuthority, attackerAuthority, snapshot?.Revision);
+        }
+        return false;
+    }
+
     private void ApplyTournamentDamage(NetworkApplyTournamentDamage message)
         => ApplyTournamentDamageWithProgression(message, null, null);
 
@@ -632,25 +682,30 @@ public class CoopTournamentController : CoopMissionController
     {
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(message.VictimAgentId, out var victimInfo)) return;
-        CoopAgentInfo attackerInfo = null;
-        if (message.AttackerAgentId != Guid.Empty &&
-            !registry.TryGetAgentInfo(message.AttackerAgentId, out attackerInfo)) return;
-        if (!TournamentDamageAuthority.IsValidOrigin(
-                message.OriginControllerId,
-                victimInfo.CurrentAuthority,
-                message.AttackerAgentId,
-                attackerInfo?.CurrentAuthority)) return;
+        if (!TryResolveDamageAttacker(message, out Agent attacker, out string authority)) return;
+        if (!IsValidDamageOrigin(message, victimInfo.CurrentAuthority, authority)) return;
 
         Agent victim = victimInfo.Agent;
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
         Blow blow = message.Blow;
         AttackCollisionData collisionData = message.CollisionData;
-        blow.OwnerId = attackerInfo?.Agent?.Index ?? -1;
+        blow.OwnerId = attacker?.Index ?? -1;
 
         if (blow.IsMissile)
         {
             blow.WeaponRecord._isMissile = false;
             blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
+        }
+
+        // Local health can differ, so set it just high or low enough to replay the sender's outcome.
+        if (message.IsKnockout != IsKnockoutBlow(victim.Health, blow.InflictedDamage))
+        {
+            Logger.Debug(
+                "[Tournament] Adjusting health in {MatchId}: victim={Victim}, origin={Origin}, sequence={Sequence}, " +
+                "health={Health}, damage={Damage}, knockout={Knockout}",
+                message.MatchId, message.VictimAgentId, message.OriginControllerId, message.Sequence,
+                victim.Health, blow.InflictedDamage, message.IsKnockout);
+            victim.Health = message.IsKnockout ? blow.InflictedDamage : blow.InflictedDamage + MinimumSurvivingHealth;
         }
 
         applyingDamage.Add(message.VictimAgentId);
@@ -661,7 +716,7 @@ public class CoopTournamentController : CoopMissionController
         activeDamageMessage = message;
         activeDamageWeaponIdentity = originWeaponIdentity;
         activeDamageShotDifficulty = originShotDifficulty;
-        activeDamageFatal = victim.Health - blow.InflictedDamage < 1f;
+        activeDamageFatal = IsKnockoutBlow(victim.Health, blow.InflictedDamage);
         Agent mountBeforeBlow = victim.MountAgent;
         try
         {
@@ -1018,14 +1073,8 @@ public class CoopTournamentController : CoopMissionController
 
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(message.VictimAgentId, out var victimInfo)) return true;
-        CoopAgentInfo attackerInfo = null;
-        if (message.AttackerAgentId != Guid.Empty &&
-            !registry.TryGetAgentInfo(message.AttackerAgentId, out attackerInfo)) return true;
-        if (!TournamentDamageAuthority.IsValidOrigin(
-                message.OriginControllerId,
-                victimInfo.CurrentAuthority,
-                message.AttackerAgentId,
-                attackerInfo?.CurrentAuthority)) return false;
+        if (!TryResolveDamageAttacker(message, out _, out string authority)) return true;
+        if (!IsValidDamageOrigin(message, victimInfo.CurrentAuthority, authority)) return false;
         if (!receivedDamageSequences.TryAccept(message.OriginControllerId, message.Sequence)) return false;
 
         ApplyTournamentDamage(message);
@@ -1305,7 +1354,8 @@ public class CoopTournamentController : CoopMissionController
                 pending.VictimId,
                 pending.AttackerId,
                 pending.Blow,
-                pending.CollisionData);
+                pending.CollisionData,
+                isKnockout: IsKnockoutBlow(pending.Victim.Health, pending.Blow.InflictedDamage));
             receivedDamageSequences.TryAccept(
                 session.OwnControllerId,
                 sequence);
@@ -1953,6 +2003,9 @@ public class CoopTournamentController : CoopMissionController
             out weapon);
     }
 
+    internal static bool IsKnockoutBlow(float health, int damage) =>
+        health - damage < MinimumSurvivingHealth;
+
     private bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
         current.RawDataForNetwork == canonical.RawDataForNetwork &&
         weaponMatcher.MatchesIdentity(current, canonical);
@@ -2006,8 +2059,14 @@ public class CoopTournamentController : CoopMissionController
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
+
+            // An agent already gone here can still have a knockout in flight.
+            hostTransfers.Record(data.AgentId, snapshot.Revision, previousHost);
             if (data.MountAgentId != Guid.Empty)
+            {
+                hostTransfers.Record(data.MountAgentId, snapshot.Revision, previousHost);
                 TransferHostAgent(data.MountAgentId);
+            }
             TransferHostAgent(data.AgentId);
         }
     }
@@ -2257,6 +2316,7 @@ public class CoopTournamentController : CoopMissionController
         pendingLocalDamage.Clear();
         guardedHitWindow.Reset();
         pendingTournamentPackets.Clear();
+        hostTransfers.Clear();
         receivedDamageSequences.Clear();
         appliedDamageSequences.Clear();
         pendingApplyManifest = null;
