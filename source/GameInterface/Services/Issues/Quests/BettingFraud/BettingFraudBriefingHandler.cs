@@ -79,12 +79,6 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
             notableId, quest._counterOfferAccepted));
     }
 
-    // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
-    private static bool AcceptsCounterOffer(int fixedTournamentCount, string counterOfferNotableId)
-    {
-        return fixedTournamentCount == Quest.TournamentFixCount - 1 && counterOfferNotableId != null;
-    }
-
     private void HandleBriefing(MessagePayload<RequestBettingFraudBriefing> payload)
     {
         if (!(payload.Who is NetPeer peer))
@@ -128,9 +122,11 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
     private void ApplyBriefing(Quest quest, string issueId, string controllerId, Directives directive,
         RequestBettingFraudBriefing data)
     {
+        // With a directive still pending, the owner can already be in the tournament it was for
+        var hasPendingBriefing = quest._currentDirective != Directives.None;
         quest._currentDirective = directive;
         quest._counterOfferAccepted = false;
-        if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
+        if (data.CounterOfferNotableId != null &&
             objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
         {
             quest._counterOfferNotable = notable;
@@ -138,6 +134,9 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
         }
 
         // The owner sends the briefing before the join, so the tournament it is for isn't in the registry yet
-        judge.MarkSettled(issueId, sessions.GetJoinedSessionIds(controllerId));
+        if (!hasPendingBriefing)
+        {
+            judge.MarkSettled(issueId, sessions.GetJoinedSessionIds(controllerId));
+        }
     }
 }

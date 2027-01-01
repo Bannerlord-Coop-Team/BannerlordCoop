@@ -127,7 +127,7 @@ public class BettingFraudTournamentJudgeTests
     private static BettingFraudTournamentJudge CreateJudge(MessageBroker broker)
     {
         return new BettingFraudTournamentJudge(broker, Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(),
-            Mock.Of<IBettingFraudProgressHandler>());
+            progress: null);
     }
 
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,

@@ -144,26 +144,22 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
 
         // snapshot is null when the town has no tournament session yet
         controller.TryGetTownSession(townId, out var snapshot);
-        var isEnrolled = !StartsNewSession(snapshot) && IsLocalMissionMember(snapshot, controller.LocalControllerId);
-        if (!isEnrolled && TryGetRedirectMenu(snapshot, out var redirectMenuId))
+        if (!CanJoin(snapshot))
+        {
+            return ActiveMenuId;
+        }
+
+        if (IsEnrolledInPreparation(snapshot, controller))
+        {
+            return PreparationMenuId;
+        }
+
+        if (TryGetRedirectMenu(snapshot, out var redirectMenuId))
         {
             return redirectMenuId;
         }
 
-        if (StartsNewSession(snapshot))
-        {
-            controller.RequestJoin(townId, null, 0);
-            return PreparationMenuId;
-        }
-
-        if (snapshot.Phase != TournamentSessionPhase.Preparation)
-            return ActiveMenuId;
-
-        if (!isEnrolled)
-        {
-            controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
-        }
-
+        RequestArenaJoin(townId, controller, snapshot);
         return PreparationMenuId;
     }
 
@@ -248,6 +244,13 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
 
         // snapshot is null when the town has no tournament session yet
         controller.TryGetTownSession(townId, out var snapshot);
+        // A second join click sent before the first was answered can finish after the player is enrolled
+        if (IsEnrolledInPreparation(snapshot, controller))
+        {
+            GameMenu.SwitchToMenu(PreparationMenuId);
+            return;
+        }
+
         RequestArenaJoin(townId, controller, snapshot);
     }
 
@@ -272,6 +275,12 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
     private static bool CanJoin(TournamentSessionSnapshot snapshot)
     {
         return StartsNewSession(snapshot) || snapshot.Phase == TournamentSessionPhase.Preparation;
+    }
+
+    private static bool IsEnrolledInPreparation(TournamentSessionSnapshot snapshot, ITournamentUIController controller)
+    {
+        return snapshot?.Phase == TournamentSessionPhase.Preparation &&
+            IsLocalMissionMember(snapshot, controller.LocalControllerId);
     }
 
     private static bool StartsNewSession(TournamentSessionSnapshot snapshot) => snapshot == null || snapshot.IsCompleted;

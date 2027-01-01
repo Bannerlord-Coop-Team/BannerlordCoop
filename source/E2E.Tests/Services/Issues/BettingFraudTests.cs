@@ -9,11 +9,13 @@ using GameInterface.Services.Issues.Quests.BettingFraud;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
+using GameInterface.Services.Tournaments.UI;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.ObjectSystem;
@@ -34,6 +36,7 @@ public class BettingFraudTests : IDisposable
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
     private readonly string counterOfferNotableId;
+    private readonly string settlementId;
     private readonly string townId;
     private readonly StubIssuePreconditions preconditions = new(typeof(Issue));
     private readonly MethodCallRecorder menus = new(Priority.First, AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)));
@@ -43,7 +46,7 @@ public class BettingFraudTests : IDisposable
         environment = new E2ETestEnvironment(output);
         scenario = new QuestScenario(environment, (_, hero) => new Issue(hero));
         counterOfferNotableId = environment.CreateRegisteredObject<Hero>();
-        var settlementId = environment.CreateRegisteredObject<Settlement>();
+        settlementId = environment.CreateRegisteredObject<Settlement>();
         townId = environment.CreateRegisteredObject<Town>();
         foreach (var instance in environment.Clients.Prepend(environment.Server))
         {
@@ -262,6 +265,59 @@ public class BettingFraudTests : IDisposable
     }
 
     [Fact]
+    public void JoiningAtTheArenaMasterMeetsTheThugUntilTheOwnerIsEnrolled()
+    {
+        scenario.Accept(scenario.ClientA);
+        scenario.ClientA.Call(() =>
+        {
+            ((Quest)scenario.QuestOf(scenario.ClientA)).OfferDialogFlowConsequence();
+            PutOwnerInTournamentTown();
+
+            Assert.Equal(BettingFraudIssueBehavior.JoinTournamentForBettingFraudQuestMenuId,
+                CoopTournamentCampaignBehavior.EnterTournamentAndGetMenuId());
+            Assert.Empty(scenario.ClientA.NetworkSentMessages.GetMessages<NetworkRequestJoinTournament>());
+
+            Assert.True(scenario.ClientA.Resolve<TournamentUIController>().CacheSnapshot(Snapshot("session", lostRound: null, townId)));
+            Assert.Equal(CoopTournamentCampaignBehavior.PreparationMenuId,
+                CoopTournamentCampaignBehavior.EnterTournamentAndGetMenuId());
+            Assert.Empty(scenario.ClientA.NetworkSentMessages.GetMessages<NetworkRequestJoinTournament>());
+        });
+    }
+
+    [Fact]
+    public void TheBriefingIsSentBeforeTheJoin()
+    {
+        scenario.Accept(scenario.ClientA);
+        scenario.ClientA.Call(() =>
+        {
+            ((Quest)scenario.QuestOf(scenario.ClientA)).OfferDialogFlowConsequence();
+            PutOwnerInTournamentTown();
+        });
+
+        Brief(Directives.LoseAt3RdRound);
+
+        var sent = scenario.ClientA.NetworkSentMessages.Messages
+            .Where(message => message is RequestBettingFraudBriefing || message is NetworkRequestJoinTournament)
+            .Select(message => message.GetType());
+        Assert.Equal(new[] { typeof(RequestBettingFraudBriefing), typeof(NetworkRequestJoinTournament) }, sent);
+    }
+
+    [Fact]
+    public void ASecondBriefingForTheSameTournamentStillJudgesIt()
+    {
+        var ownerQuest = AcceptAndBrief(Directives.WinTheTournament);
+        scenario.Server.Call(() =>
+            Assert.True(scenario.Server.Resolve<ITournamentSessionRegistry>().ApplySnapshot(Snapshot("session", lostRound: null))));
+
+        Brief(Directives.LoseAt3RdRound);
+        scenario.Server.Call(() => scenario.Server.Resolve<IMessageBroker>().Publish(this,
+            new TournamentSessionUpdated(Snapshot("session", LoseAt3RdRoundIndex))));
+        environment.FlushCoalescer();
+
+        scenario.ClientA.Call(() => Assert.Equal(1, ownerQuest._fixedTournamentCount));
+    }
+
+    [Fact]
     public void TheOwnerTakesTheThugTheServerPicked()
     {
         var thugIds = new[] { "betting_fraud_thug_male", "betting_fraud_thug_female" };
@@ -340,6 +396,21 @@ public class BettingFraudTests : IDisposable
         scenario.Server.Call(() => Assert.Equal(directive, ServerQuest()._currentDirective));
     }
 
+    private void PutOwnerInTournamentTown()
+    {
+        var town = scenario.ClientA.GetRegisteredObject<Town>(townId);
+        var party = scenario.ClientA.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+        var tournamentGame = ObjectHelper.SkipConstructor<FightTournamentGame>();
+        using (new AllowedThread())
+        {
+            Campaign.Current.MainParty = party;
+            party._currentSettlement = scenario.ClientA.GetRegisteredObject<Settlement>(settlementId);
+            tournamentGame.Town = town;
+            Campaign.Current.TournamentManager = new TournamentManager();
+            ((TournamentManager)Campaign.Current.TournamentManager)._activeTournaments.Add(tournamentGame);
+        }
+    }
+
     private Quest ServerQuest() => (Quest)scenario.QuestOf(scenario.Server);
 
     private IssueBase IssueOf(EnvironmentInstance instance) => instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
@@ -352,7 +423,7 @@ public class BettingFraudTests : IDisposable
 
     private Hero OwnerOnServer() => scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
 
-    private static TournamentSessionSnapshot Snapshot(string sessionId, int? lostRound)
+    private static TournamentSessionSnapshot Snapshot(string sessionId, int? lostRound, string snapshotTownId = "town")
     {
         var owner = new TournamentContestantData(slotId: OwnerSlot, characterId: "hero", descriptorSeed: 1,
             controllerId: QuestScenario.ControllerA, displayName: "Owner", isHuman: true, isReplaced: false, isLord: false,
@@ -370,7 +441,7 @@ public class BettingFraudTests : IDisposable
             phase = TournamentSessionPhase.AwaitingChoices;
         }
 
-        return new TournamentSessionSnapshot(sessionId: sessionId, missionInstanceId: "mission", townId: "town",
+        return new TournamentSessionSnapshot(sessionId: sessionId, missionInstanceId: "mission", townId: snapshotTownId,
             sceneName: "arena", prizeItemId: "prize", phase: phase, revision: 1, bracketRevision: 1,
             currentMatchId: null, hostControllerId: QuestScenario.ControllerA, successorControllerIds: Array.Empty<string>(),
             contestants: new[] { owner }, spectatorControllerIds: Array.Empty<string>(),
