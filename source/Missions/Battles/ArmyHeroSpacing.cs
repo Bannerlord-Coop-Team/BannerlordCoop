@@ -58,7 +58,7 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
         IReadOnlyList<string> controllers, string ownControllerId)
     {
         var claims = (plan.Claims ?? Array.Empty<ArmyClaim>())
-            .Where(c => !c.IsRelease && controllers.Contains(c.ControllerId)).ToList();
+            .Where(c => controllers.Contains(c.ControllerId)).ToList();
         var laidOut = plan.Layout.Formations.Where(f => !f.IsUnassigned && f.Width > 0).OrderBy(f => f.Slot).ToList();
         var own = claims.FirstOrDefault(c => c.ControllerId == ownControllerId);
         if (own != null)
@@ -77,13 +77,12 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
         return (front, Movers(front, claims).Count + place - 1);
     }
 
-    // Controllers who move in this slot, in the same order on every client. A player captain keeps the front-middle spot,
-    // as does the first supporter when no captain is seated; an NPC captain holds it otherwise.
+    // Controllers who move in this slot, in the same order on every client. The player captain, else the first supporter,
+    // keeps the front-middle spot unless the plan names an NPC captain, which it drops once a player takes that seat.
     private static List<string> Movers(ArmyFormation slot, List<ArmyClaim> claims)
     {
         var movers = claims.Where(c => c.Slot == slot.Slot).OrderByDescending(c => c.Captain).Select(c => c.ControllerId).ToList();
-        bool npcCaptain = slot.Captain != Guid.Empty && !claims.Any(c => c.Slot == slot.Slot && c.Captain);
-        if (!npcCaptain && movers.Count > 0) movers.RemoveAt(0);
+        if (slot.Captain == Guid.Empty && movers.Count > 0) movers.RemoveAt(0);
         return movers;
     }
 

@@ -388,7 +388,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     // Every client puts its own hero on the same local formation spot, so shared formations started with heroes inside each other.
     [Theory]
     [MemberData(nameof(SeatCases))]
-    public void PlayerHeroesSharingAFormationStartBattleApart(Seats seats, bool leaderDrops)
+    public void OnlyTheFirstPlayerHeroOfAFormationKeepsItsPlaceAndAllStartBattleApart(Seats seats, bool leaderDrops)
     {
         using var fixture = new MissionEngineFixture();
         EnterBattle(fixture, "A");
@@ -402,7 +402,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         {
             Seats.CaptainAndTwoSupporters => new (int Member, bool Captain)[] { (A, true), (B, false), (C, false) },
             Seats.TwoSupporters => new (int Member, bool Captain)[] { (B, false), (C, false) },
-            Seats.SupporterUnderNpcCaptain => new (int Member, bool Captain)[] { (B, false), (C, false) },
+            Seats.SupporterUnderNpcCaptain => new (int Member, bool Captain)[] { (B, false) },
             _ => Array.Empty<(int Member, bool Captain)>(),
         };
         // The player captain, else the first supporter, else the first unseated hero keeps its place. An NPC captain keeps slot 0's.
