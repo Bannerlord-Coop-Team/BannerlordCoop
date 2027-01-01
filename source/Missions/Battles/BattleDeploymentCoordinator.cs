@@ -2,6 +2,7 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
+using Missions.Agents.Extensions;
 using Missions.Messages;
 using Serilog;
 using System;
@@ -108,6 +109,11 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     private bool deployerFinished;
 
     private readonly IArmyDeployment armyDeployment;
+
+    // Idle ridden horses were seen setting off at Start Battle after a leader returned before Ready.
+    private const float HaltedMountSeconds = 0.75f;
+    private Agent haltedMount;
+    private float haltedMountUntil;
     private readonly IBattlePlayerPartyResolver playerParties;
 
     public BattleDeploymentCoordinator(
@@ -139,6 +145,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void Dispose()
     {
+        if (haltedMount != null) ReleaseHaltedMount();
         autoFinishPending = false;
         messageBroker.Unsubscribe<NetworkBattleDeploymentFinished>(Handle_NetworkBattleDeploymentFinished);
         messageBroker.Unsubscribe<NetworkBattleActivated>(Handle_NetworkBattleActivated);
@@ -211,7 +218,37 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         Logger.Information("[BattleSync] Local deployment finished (host={IsHost}, activated={Active})",
             session.IsLocalHost, activator.IsActivated);
 
+        HaltLocalMount();
         return firstCommit;
+    }
+
+    // Pauses our hero's horse for a moment at Start Battle, as a live pause stopped the observed drift.
+    private void HaltLocalMount()
+    {
+        var mission = Mission.Current;
+        var mount = mission?.MainAgent?.MountAgent;
+        if (!mount.IsLive()) return;
+        mount.SetIsAIPaused(true);
+        haltedMount = mount;
+        haltedMountUntil = mission.CurrentTime + HaltedMountSeconds;
+    }
+
+    // The pause ends early once the player rides or leaves that horse.
+    private void TickHaltedMount()
+    {
+        if (haltedMount == null) return;
+        var mission = Mission.Current;
+        var rider = mission?.MainAgent;
+        if (mission != null && mission.CurrentTime < haltedMountUntil && ReferenceEquals(rider?.MountAgent, haltedMount)
+            && !rider.MovementInputVector.IsNonZero()) return;
+        ReleaseHaltedMount();
+    }
+
+    private void ReleaseHaltedMount()
+    {
+        var mount = haltedMount;
+        haltedMount = null;
+        if (mount.IsLive()) mount.SetIsAIPaused(false);
     }
 
     public void OnAfterDeploymentFinished()
@@ -248,6 +285,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
+        TickHaltedMount();
         // A host that already deployed gets no remote finish from an entirely absent army.
         if (committed && !activator.IsActivated && session.IsLocalHost && !armyDeployment.WaitingForArmies)
             ActivateAfterDeployment();

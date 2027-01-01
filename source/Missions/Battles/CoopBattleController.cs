@@ -107,10 +107,6 @@ public class CoopBattleController : CoopMissionController
 
     // Whether the pre-live hold on vanilla's battle-end checks has been lifted (see OnMissionTick).
     private bool endConditionHoldReleased;
-    // Long enough for the horse to lose its gait; the experiment showed a halted horse stays still once resumed.
-    private const float HaltedMountSeconds = 0.75f;
-    private Agent haltedMount;
-    private float haltedMountUntil;
     private readonly ISupplyProgressReporter supplyReporter;
     private readonly BattleTeamDiagnostics diagnostics = new BattleTeamDiagnostics();
     private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
@@ -325,7 +321,6 @@ public class CoopBattleController : CoopMissionController
 
     protected override void DisposeMission()
     {
-        ReleaseHaltedMount(force: true);
         Cleanup(
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
@@ -418,7 +413,6 @@ public class CoopBattleController : CoopMissionController
         replicator.RecoverRetainedPlayerHandoffs(dt);
         authorityMigrator.TickPlayerHandoffs(dt);
         reinforcementFielder.Tick();
-        ReleaseHaltedMount(force: false);
 
         // Vanilla's end checks unlock at the LOCAL deployment finish, but a side whose troops arrive as
         // another client's puppets can be empty long after activation (own-party troops stay withheld
@@ -637,7 +631,6 @@ public class CoopBattleController : CoopMissionController
     public override void OnDeploymentFinished()
     {
         base.OnDeploymentFinished();
-        HaltLocalMount();
 
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
@@ -648,28 +641,6 @@ public class CoopBattleController : CoopMissionController
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();
-    }
-
-    // A ridden horse keeps its gait, so the AI must not start our hero's horse toward a stale deployment target.
-    private void HaltLocalMount()
-    {
-        var mount = Mission?.MainAgent?.MountAgent;
-        if (mount == null || !mount.IsActive()) return;
-        mount.SetIsAIPaused(true);
-        haltedMount = mount;
-        haltedMountUntil = Mission.CurrentTime + HaltedMountSeconds;
-    }
-
-    // Resumes the horse after the halt, at once if the player rides, leaves it or the mission ends.
-    private void ReleaseHaltedMount(bool force)
-    {
-        var mount = haltedMount;
-        if (mount == null) return;
-        var rider = Mission?.MainAgent;
-        if (!force && Mission.CurrentTime < haltedMountUntil && ReferenceEquals(rider?.MountAgent, mount)
-            && !rider.MovementInputVector.IsNonZero()) return;
-        haltedMount = null;
-        if (!mount._isDeleted && mount.IsActive()) mount.SetIsAIPaused(false);
     }
 
     public override void OnAfterDeploymentFinished()

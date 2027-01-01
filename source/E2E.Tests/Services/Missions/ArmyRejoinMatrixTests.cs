@@ -307,16 +307,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         OpenDeployment(fixture, "B");
         StartBattle();
         Leave(C, connectionLost: false);
-        var characterId = CreateRegisteredObject<CharacterObject>();
-        foreach (var client in clients)
-            client.Call(() =>
-            {
-                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[C], out var hero));
-                character.HeroObject = hero;
-                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mobileParties[C], out var party));
-                party.Party.SetCustomName(new TaleWorlds.Localization.TextObject("C"));
-            });
+        var characterId = CreateHeroCharacter(C);
         Return(fixture, C, connectionLost: false, heroCharacter: characterId);
         Commit(C);
         PumpAll();
@@ -336,20 +327,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     {
         using var fixture = new MissionEngineFixture();
         EnterBattle(fixture, "A");
-        var characters = new Dictionary<int, string>();
-        foreach (int i in new[] { B, C })
-        {
-            characters[i] = CreateRegisteredObject<CharacterObject>();
-            foreach (var client in clients)
-                client.Call(() =>
-                {
-                    Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characters[i], out var character));
-                    Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[i], out var hero));
-                    character.HeroObject = hero;
-                    Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mobileParties[i], out var party));
-                    party.Party.SetCustomName(new TaleWorlds.Localization.TextObject(Ids[i]));
-                });
-        }
+        var characters = new Dictionary<int, string> { [B] = CreateHeroCharacter(B), [C] = CreateHeroCharacter(C) };
         foreach (int i in Members) missions[i].TrackInitialPlayerAgent = true;
         foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters.TryGetValue(i, out var c) ? c : null);
         Agent[] own = new Agent[4];
@@ -357,9 +335,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             clients[i].Call(() =>
             {
                 own[i] = missions[i].Agents.Single(agent => agent.Character?.IsHero == true && agent.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == parties[i]);
-                own[i].Controller = AgentControllerType.Player;
-                Mission.Current.MainAgent = own[i];
-                missions[i].InitialPlayerAgent = own[i];
+                Mission.Current._initialPlayerAgent = own[i];
             });
         foreach (int i in Members) OpenLayout(i);
         PumpAll();
@@ -367,6 +343,13 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         PumpAll();
         Return(fixture, A, connectionLost);
         for (int pass = 0; pass < 2; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
+        // Native deployment hands each player their hero at Start Battle.
+        foreach (int i in new[] { B, C })
+            clients[i].Call(() =>
+            {
+                own[i].Controller = AgentControllerType.Player;
+                Mission.Current.MainAgent = own[i];
+            });
         StartBattle();
         for (int pass = 0; pass < 3; pass++) { foreach (int i in Members) Tick(i); PumpAll(); }
         foreach (int i in new[] { B, C })
@@ -421,6 +404,22 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Assert.True(battles[C].ArmyDeployment.IsActive);
         foreach (var info in AssertEqualRosters(new[] { B, C }).Where(info => !info.Agent.IsMount))
             Assert.Equal(info.Agent.Formation.FormationIndex == FormationClass.Infantry ? "B" : "C", info.CurrentAuthority);
+    }
+
+    // A hero character for this member's player, so its party's hero troop is a real hero.
+    private string CreateHeroCharacter(int i)
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        foreach (var client in clients)
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[i], out var hero));
+                character.HeroObject = hero;
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mobileParties[i], out var party));
+                party.Party.SetCustomName(new TaleWorlds.Localization.TextObject(Ids[i]));
+            });
+        return characterId;
     }
 
     private void EnterBattle(MissionEngineFixture fixture, string host)
