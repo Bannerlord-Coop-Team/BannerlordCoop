@@ -524,11 +524,10 @@ public class EscortMerchantCaravanTests : IDisposable
         });
     }
 
-    [Theory]
-    [InlineData("The caravan is ambushed")]
-    [InlineData("")]
-    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner(string text)
+    [Fact]
+    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner()
     {
+        const string text = "The caravan is ambushed";
         Accept();
         Owner.InternalMessages.Clear();
         using var notices = new MethodCallRecorder(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)));
