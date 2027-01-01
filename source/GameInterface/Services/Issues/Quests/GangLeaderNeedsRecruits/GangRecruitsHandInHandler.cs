@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.TroopRosters.Interfaces;
