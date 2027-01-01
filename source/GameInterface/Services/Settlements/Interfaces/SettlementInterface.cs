@@ -3,11 +3,13 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -39,6 +41,9 @@ public interface ISettlementInterface : IGameAbstraction
 
     /// <summary>Corrects both sides after replicated settlement entry made the visitor a defender.</summary>
     void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide);
+
+    /// <summary>Closes the local quest menu and asks the server to move the party out of the village.</summary>
+    void LeaveQuestVillage();
 
     /// <summary>
     /// Ends the local player's settlement encounter, leaving the way <paramref name="leaveType"/> describes.
@@ -175,6 +180,25 @@ internal class SettlementInterface : ISettlementInterface
     public void CorrectPartyPosition(MobileParty party)
     {
         messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: party.IsCurrentlyAtSea));
+    }
+
+    // An attached party moves with its leader and a fighting party waits for battle teardown.
+    internal static bool CanLeaveVillageThroughServer(MobileParty party) =>
+        party.IsActive && party.CurrentSettlement != null && party.AttachedTo == null && party.MapEvent == null;
+
+    public void LeaveQuestVillage()
+    {
+        var party = MobileParty.MainParty;
+        if (!CanLeaveVillageThroughServer(party))
+        {
+            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+            return;
+        }
+
+        party.HoldAndPublish(messageBroker);
+        // The menu can tick again after its quest is gone. Let the leave reply finish the encounter.
+        GameMenu.ExitToLast();
+        messageBroker.Publish(party, new EndSettlementEncounterAttempted(party));
     }
 
     public void EndSettlementEncounter(SettlementLeaveType leaveType = SettlementLeaveType.Leave)

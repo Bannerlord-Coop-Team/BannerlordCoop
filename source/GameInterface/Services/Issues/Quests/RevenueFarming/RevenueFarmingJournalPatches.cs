@@ -1,13 +1,16 @@
 ﻿using Common;
 using HarmonyLib;
 using GameInterface.Policies;
+using GameInterface.Services.Settlements.Interfaces;
 using Helpers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade.GauntletUI;
@@ -65,9 +68,18 @@ internal class RevenueFarmingRemoveTrackingPatch
 [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
 internal class RevenueFarmingFinalizationMenuPatch
 {
-    private static bool Prefix(Quest __instance) => ModInformation.IsClient &&
-        ContainerProvider.TryResolve<IRevenueFarmingSessionStore>(out var sessions) &&
-        sessions.IsLocal(__instance);
+    private static bool Prefix(Quest __instance)
+    {
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IRevenueFarmingSessionStore>(out var sessions) ||
+            !sessions.IsLocal(__instance)) return false;
+
+        // Outside the map vanilla switches to village_outside instead of finishing the encounter.
+        if (Game.Current.GameStateManager.ActiveState is not MapState) return true;
+        if (!RevenueFarmingStateHandler.IsRevenueMenu(__instance, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId)) return false;
+        if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+        settlements.LeaveQuestVillage();
+        return false;
+    }
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]

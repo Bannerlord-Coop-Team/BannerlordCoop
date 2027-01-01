@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Players;
@@ -103,6 +104,15 @@ public static class MobilePartyExtensions
     public static void SetCurrentSettlementDirectly(this MobileParty party, Settlement settlement)
     {
         party._currentSettlement = settlement;
+    }
+
+    /// <summary>Hold locally and on the server because the leave reply skips the usual hold in Finish.</summary>
+    internal static void HoldAndPublish(this MobileParty party, IMessageBroker messageBroker)
+    {
+        party.SetMoveModeHold();
+        // Quest replay also runs under AllowedThread, which skips the movement patch's navigation reset.
+        party.SetNavigationModeHold();
+        messageBroker.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
     }
 
     /// <summary>
