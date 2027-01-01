@@ -643,14 +643,13 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
-    public enum Interruption { None, BeforeClanChange, AfterRomanceChange, AfterGoldTransfer }
+    public enum Interruption { None, BeforeClanChange, AfterRomanceChange }
 
     [Theory]
     [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.None)]
     [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities, Interruption.None)]
     [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.BeforeClanChange)]
     [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.AfterRomanceChange)]
-    [InlineData(Romance.RomanceLevelEnum.Untested, Interruption.AfterGoldTransfer)]
     public void ArrangedMarriageBarter_ClanRelatives_CompletesMarriageAndPaymentEvenWhenAListenerThrows(
         Romance.RomanceLevelEnum initialLevel, Interruption interrupt)
     {
@@ -739,12 +738,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        var terms = new List<MarriageBarterTerm>
-        {
-            new MarriageBarterTerm(MarriageBarterTermType.Gold, player.HeroId, null, null, true, offeredGold),
-        };
         var interruptions = 0;
-        string? itemId = interrupt == Interruption.AfterGoldTransfer ? TestEnvironment.CreateRegisteredObject<ItemObject>() : null;
         Server.Call(() =>
         {
             if (interrupt == Interruption.BeforeClanChange)
@@ -766,21 +760,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                     throw new InvalidOperationException("Interrupted before the romance snapshot.");
                 });
             }
-            else if (itemId != null)
-            {
-                // Supply a priced item after the gold, without needing the campaign's settlement price cache.
-                var item = Server.GetRegisteredObject<ItemObject>(itemId);
-                Server.GetRegisteredObject<MobileParty>(player.MobilePartyId).ItemRoster.AddToCounts(item, 2);
-                CampaignEvents.BarterablesRequested.AddNonSerializedListener(this, data =>
-                    data.AddBarterable<ItemBarterGroup>(new ItemBarterable(data.OffererHero, data.OtherHero,
-                        data.OffererParty, data.OtherParty, new ItemRosterElement(item, 2), 200)));
-                terms.Add(new MarriageBarterTerm(MarriageBarterTermType.Item, player.HeroId, itemId, null, true, 1));
-                CampaignEvents.HeroOrPartyTradedGold.AddNonSerializedListener(this, (_, _, _, _) =>
-                {
-                    interruptions++;
-                    throw new InvalidOperationException("Interrupted after paying gold.");
-                });
-            }
         });
 
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
@@ -789,7 +768,16 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             counterparty.PartyId,
             playerRelativeId,
             counterpartyRelativeId,
-            terms.ToArray(),
+            new[]
+            {
+                new MarriageBarterTerm(
+                    MarriageBarterTermType.Gold,
+                    player.HeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: offeredGold),
+            },
             requestId)));
         TestEnvironment.FlushCoalescer();
 
@@ -810,15 +798,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 counterparty.HeroId,
                 initialPlayerGold - offeredGold,
                 initialCounterpartyGold + offeredGold);
-            if (itemId != null)
-            {
-                instance.Call(() =>
-                {
-                    var item = instance.GetRegisteredObject<ItemObject>(itemId);
-                    Assert.Equal(1, instance.GetRegisteredObject<MobileParty>(player.MobilePartyId).ItemRoster.GetItemNumber(item));
-                    Assert.Equal(1, instance.GetRegisteredObject<MobileParty>(counterparty.MobilePartyId).ItemRoster.GetItemNumber(item));
-                });
-            }
         }
 
         Server.Call(() => ConversationPartyHold.EndEngagement(

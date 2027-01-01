@@ -42,7 +42,6 @@ internal sealed class MarriageBarterHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IRomanceAuthority romanceAuthority;
-    private readonly IMarriageCompletion marriageCompletion;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly ILocationConversationTracker locationConversationTracker;
     private readonly IBarterClientPresentation barterClientPresentation;
@@ -56,7 +55,6 @@ internal sealed class MarriageBarterHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IRomanceAuthority romanceAuthority,
-        IMarriageCompletion marriageCompletion,
         ConversationPartyTracker conversationPartyTracker,
         ILocationConversationTracker locationConversationTracker,
         IBarterClientPresentation barterClientPresentation,
@@ -67,7 +65,6 @@ internal sealed class MarriageBarterHandler : IHandler
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.romanceAuthority = romanceAuthority;
-        this.marriageCompletion = marriageCompletion;
         this.conversationPartyTracker = conversationPartyTracker;
         this.locationConversationTracker = locationConversationTracker;
         this.barterClientPresentation = barterClientPresentation;
@@ -155,10 +152,7 @@ internal sealed class MarriageBarterHandler : IHandler
         using var playerContext = new BarterPlayerContext(
             playerHero,
             GetPlayerParty(player, playerHero)?.MobileParty);
-        List<Barterable> offered;
-        MarriageBarterable marriage;
-        float offerValue;
-        Hero counterpartyHero;
+        var mutationApplied = false;
         try
         {
             if (!TryConsumeAuthorization(peer, request))
@@ -176,7 +170,7 @@ internal sealed class MarriageBarterHandler : IHandler
                     request.ContextId,
                     request.HeroBeingProposedToId,
                     request.ProposingHeroId,
-                    out counterpartyHero,
+                    out var counterpartyHero,
                     out var heroBeingProposedTo,
                     out var proposingHero,
                     out var reason))
@@ -213,83 +207,81 @@ internal sealed class MarriageBarterHandler : IHandler
                 return;
             }
 
-            offerValue = barterManager.GetOfferValueForFaction(barterData, counterpartyHero.Clan);
+            var offerValue = barterManager.GetOfferValueForFaction(barterData, counterpartyHero.Clan);
             if (offerValue < -0.01f)
             {
                 Reject(peer, request, playerHero.Gold, "The marriage offer is not acceptable.");
                 return;
             }
 
-            offered = barterData.GetOfferedBarterables();
-            marriage = offered.OfType<MarriageBarterable>().Single();
-            try
-            {
-                marriage.Apply();
-            }
-            catch (Exception exception) when (marriageCompletion.IsComplete(heroBeingProposedTo, proposingHero))
-            {
-                Logger.Error(exception, "Marriage barter interrupted after the marriage completed");
-            }
-
-            // Vanilla can decline without throwing. No other term may move until the marriage took.
-            if (!marriageCompletion.IsComplete(heroBeingProposedTo, proposingHero))
-            {
-                Reject(peer, request, playerHero.Gold, "The marriage did not complete.");
-                return;
-            }
+            ApplyMarriage(
+                peer,
+                request,
+                playerHero,
+                barterData,
+                heroBeingProposedTo,
+                proposingHero,
+                offerValue,
+                ref mutationApplied);
         }
         catch (Exception exception)
         {
             Logger.Error(exception, "Failed to apply an authoritative marriage barter");
-            Reject(peer, request, playerHero.Gold, "The server could not process the marriage offer.");
+            if (mutationApplied)
+            {
+                // The marriage is already done server-side; telling the client it failed would be
+                // the desync, not the fix. Report success and let the replicated state stand.
+                Accept(peer, request, playerHero.Gold);
+                return;
+            }
+
+            Reject(
+                peer,
+                request,
+                playerHero.Gold,
+                "The server could not process the marriage offer.");
+        }
+    }
+
+    /// <summary>
+    /// Commits the marriage and reports success.
+    /// </summary>
+    /// <remarks>
+    /// Once the spouse links are set, a later failure must not make the client roll back the marriage.
+    /// </remarks>
+    private void ApplyMarriage(
+        NetPeer peer,
+        NetworkRequestMarriageBarter request,
+        Hero playerHero,
+        BarterData barterData,
+        Hero heroBeingProposedTo,
+        Hero proposingHero,
+        float offerValue,
+        ref bool mutationApplied)
+    {
+        var offeredBarterables = barterData.GetOfferedBarterables();
+        var marriage = offeredBarterables.OfType<MarriageBarterable>().Single();
+        marriage.Apply();
+        if (heroBeingProposedTo.Spouse != proposingHero || proposingHero.Spouse != heroBeingProposedTo)
+        {
+            Reject(peer, request, playerHero.Gold, "The marriage did not complete.");
             return;
         }
 
-        try
+        mutationApplied = true;
+        foreach (var barterable in offeredBarterables)
         {
-            ApplyTerms(playerHero, counterpartyHero, offered, marriage, offerValue);
-        }
-        catch (Exception exception)
-        {
-            Logger.Error(exception, "Failed to notify an accepted marriage barter");
+            if (barterable != marriage) barterable.Apply();
         }
 
+        CampaignEventDispatcher.Instance.OnBarterAccepted(playerHero, barterData.OtherHero, offeredBarterables);
+        ApplyOverpayRelationBonus(playerHero, barterData.OtherHero, MathF.Max(0f, offerValue));
+
+        FlushHeroGold(playerHero);
+        FlushHeroGold(barterData.OtherHero);
+        FlushHeroGold(heroBeingProposedTo);
+        FlushHeroGold(proposingHero);
         Accept(peer, request, playerHero.Gold);
-    }
-
-    private void ApplyTerms(
-        Hero playerHero,
-        Hero otherHero,
-        List<Barterable> offered,
-        MarriageBarterable marriage,
-        float offerValue)
-    {
-        foreach (var term in offered)
-        {
-            if (term == marriage) continue;
-            try
-            {
-                term.Apply();
-            }
-            catch (Exception exception)
-            {
-                // A transfer listener can throw after payment. Never charge twice or skip later terms.
-                Logger.Error(exception, "Interrupted {Term} in an accepted marriage barter", term.GetType().Name);
-            }
-        }
-
-        try
-        {
-            CampaignEventDispatcher.Instance.OnBarterAccepted(playerHero, otherHero, offered);
-            ApplyOverpayRelationBonus(playerHero, otherHero, MathF.Max(0f, offerValue));
-        }
-        finally
-        {
-            FlushHeroGold(playerHero);
-            FlushHeroGold(otherHero);
-            FlushHeroGold(marriage.HeroBeingProposedTo);
-            FlushHeroGold(marriage.ProposingHero);
-        }
     }
 
     private void ProcessAuthorization(NetPeer peer, NetworkAuthorizeMarriageBarter request)
