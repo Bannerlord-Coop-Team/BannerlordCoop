@@ -940,6 +940,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         for (int slotIndex = 0; slotIndex < machine.StandingPoints.Count; slotIndex++)
         {
             var standingPoint = machine.StandingPoints[slotIndex];
+            // Vanilla sends a seated reloader to the pile when the weapon needs ammo.
+            if (machine.AmmoPickUpPoints.Contains(standingPoint)) continue;
             if (standingPoint.HasUser || standingPoint.HasAIMovingTo || standingPoint.IsDeactivated) continue;
 
             Agent best = null;

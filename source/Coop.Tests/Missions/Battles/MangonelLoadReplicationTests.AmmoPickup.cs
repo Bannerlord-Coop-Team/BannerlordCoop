@@ -73,6 +73,64 @@ public sealed partial class MangonelLoadReplicationTests
         ((List<StandingPoint>)AccessTools.Property(typeof(UsableMachine), "AmmoPickUpPoints").GetValue(machine))[0];
 
     [Fact]
+    public void CrewGrant_SeatsPilotAndReloaderWithoutSendingSpareTroopsToThePile()
+    {
+        var peer = SupplyReplica("crew", trebuchet: true);
+        Stop(peer.Info.Agent);
+        var weapon = peer.Machine;
+        var pilot = New<StandingPoint>();
+        var reload = New<StandingPoint>();
+        var pickup = PickupPoint(weapon);
+        AccessTools.Property(typeof(UsableMachine), "PilotStandingPoint").SetValue(weapon, pilot);
+        AccessTools.Field(typeof(RangedSiegeWeapon), "ReloadStandingPoints").SetValue(weapon, new List<StandingPoint> { reload });
+        AccessTools.Property(typeof(UsableMachine), "StandingPoints").SetValue(weapon,
+            new TaleWorlds.Library.MBList<StandingPoint> { pilot, pickup, reload });
+        var troops = new TaleWorlds.MountAndBlade.Missions.AgentList(Enumerable.Range(0, 4).Select(_ => New<Agent>()));
+        AccessTools.Field(typeof(Mission), "_activeAgents").SetValue(mission.Instance, troops);
+        Mock.Get(Field<INetworkAgentRegistry>(peer.Sut, "agentRegistry"))
+            .Setup(r => r.IsLocallyControlled(It.IsAny<Agent>())).Returns(true);
+        Stub(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI), nameof(NotAi));
+        Stub(typeof(StandingPoint), nameof(StandingPoint.IsDisabledForAgent), nameof(NotAi));
+        Stub(typeof(Agent), "get_IsAIControlled", nameof(Active));
+        Stub(typeof(Agent), nameof(Agent.CanBeAssignedForScriptedMovement), nameof(Active));
+        Stub(typeof(Agent), "get_Position", nameof(Skip));
+        Stub(typeof(ScriptComponentBehavior), "get_GameEntity", nameof(Entity));
+        Stub(typeof(WeakGameEntity), "get_GlobalPosition", nameof(Skip));
+        Stub(typeof(UsableMachine), nameof(UsableMachine.AddAgentAtSlotIndex), nameof(RecordCrewAssignment));
+
+        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            var grant = new NetworkSiegeMachineAuthority(weapon.Id.Id, "crew", 3, 3, "host", boulderAmmo: 1);
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineAuthority").Invoke(peer.Sut,
+                new object[] { new MessagePayload<NetworkSiegeMachineAuthority>(this, grant) });
+            GameThread.Run(() => { }, blocking: true);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(weapon.Id.Id));
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "ScanMachineClaims").Invoke(peer.Sut, new object[] { 0.25f });
+
+            Assert.Contains(pilot.MovingAgent, troops);
+            Assert.Contains(reload.MovingAgent, troops);
+            Assert.NotSame(pilot.MovingAgent, reload.MovingAgent);
+            Assert.Null(pickup.MovingAgent);
+            Assert.Equal(1, weapon.AmmoCount);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private static bool RecordCrewAssignment(UsableMachine __instance, Agent __0, int __1)
+    {
+        __instance.StandingPoints[__1].AddMovingAgent(__0);
+        __0.Detachment = __instance;
+        return false;
+    }
+
+    [Fact]
     public void LastBoulder_TwoClientsRequestBeforeEitherReply_OnlyOneGrantAndBothPickupsDeactivate()
     {
         var host = SupplyReplica("host");
