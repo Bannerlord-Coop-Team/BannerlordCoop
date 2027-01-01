@@ -1,6 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -28,7 +29,8 @@ internal class NearbyBanditBaseQuestEventPatches
     [HarmonyPostfix]
     private static void MapEventEndedPostfix(MapEvent mapEvent)
     {
-        if (!ContainerProvider.TryResolve<IOwnerCaptureValidator>(out var captureValidator))
+        if (!ContainerProvider.TryResolve<IOwnerCaptureValidator>(out var captureValidator) ||
+            !ContainerProvider.TryResolve<IRetreatedMapEventPartyTracker>(out var retreatedPartyTracker))
         {
             return;
         }
@@ -38,6 +40,7 @@ internal class NearbyBanditBaseQuestEventPatches
             var owner = Hero.MainHero;
             var outcome = Classify(
                 ownerHasParty: owner.PartyBelongedTo != null,
+                ownerRetreated: retreatedPartyTracker.IsRetreated(mapEvent, owner.PartyBelongedTo?.Party),
                 atTargetHideout: mapEvent.MapEventSettlement == quest._targetHideout,
                 ownerCapturedLosingThisAssault: captureValidator.WasCapturedLosingThisAssault(owner, mapEvent),
                 attackerVictory: mapEvent.BattleState == BattleState.AttackerVictory);
@@ -57,9 +60,15 @@ internal class NearbyBanditBaseQuestEventPatches
         });
     }
 
-    internal static NearbyBanditBaseMapEventOutcome Classify(bool ownerHasParty, bool atTargetHideout,
+    internal static NearbyBanditBaseMapEventOutcome Classify(bool ownerHasParty, bool ownerRetreated, bool atTargetHideout,
         bool ownerCapturedLosingThisAssault, bool attackerVictory)
     {
+        // a retreated party stays in the battle until it is finalized, so vanilla would pay the owner for someone else's win
+        if (ownerRetreated && atTargetHideout && attackerVictory)
+        {
+            return NearbyBanditBaseMapEventOutcome.Cancel;
+        }
+
         if (ownerHasParty)
         {
             return NearbyBanditBaseMapEventOutcome.RunVanilla;

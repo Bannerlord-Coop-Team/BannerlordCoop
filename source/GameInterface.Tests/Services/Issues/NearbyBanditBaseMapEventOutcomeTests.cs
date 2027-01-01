@@ -7,16 +7,18 @@ namespace GameInterface.Tests.Services.Issues;
 public class NearbyBanditBaseMapEventOutcomeTests
 {
     [Theory]
-    [InlineData(true, true, false, true, NearbyBanditBaseMapEventOutcome.RunVanilla)]
-    [InlineData(true, false, false, false, NearbyBanditBaseMapEventOutcome.RunVanilla)]
-    [InlineData(false, false, true, true, NearbyBanditBaseMapEventOutcome.None)]
-    [InlineData(false, true, true, false, NearbyBanditBaseMapEventOutcome.Fail)]
-    [InlineData(false, true, false, true, NearbyBanditBaseMapEventOutcome.Cancel)]
-    [InlineData(false, true, false, false, NearbyBanditBaseMapEventOutcome.None)]
-    public void ClassifiesTheHideoutBattleLikeVanilla(bool ownerHasParty, bool atTargetHideout,
+    [InlineData(true, false, true, false, true, NearbyBanditBaseMapEventOutcome.RunVanilla)]
+    [InlineData(true, false, false, false, false, NearbyBanditBaseMapEventOutcome.RunVanilla)]
+    [InlineData(false, false, false, true, true, NearbyBanditBaseMapEventOutcome.None)]
+    [InlineData(false, false, true, true, false, NearbyBanditBaseMapEventOutcome.Fail)]
+    [InlineData(false, false, true, false, true, NearbyBanditBaseMapEventOutcome.Cancel)]
+    [InlineData(false, false, true, false, false, NearbyBanditBaseMapEventOutcome.None)]
+    [InlineData(true, true, true, false, true, NearbyBanditBaseMapEventOutcome.Cancel)]
+    [InlineData(true, true, true, false, false, NearbyBanditBaseMapEventOutcome.RunVanilla)]
+    public void ClassifiesTheHideoutBattleLikeVanilla(bool ownerHasParty, bool ownerRetreated, bool atTargetHideout,
         bool ownerCapturedLosingThisAssault, bool attackerVictory, NearbyBanditBaseMapEventOutcome expected)
     {
         Assert.Equal(expected, NearbyBanditBaseQuestEventPatches.Classify(
-            ownerHasParty, atTargetHideout, ownerCapturedLosingThisAssault, attackerVictory));
+            ownerHasParty, ownerRetreated, atTargetHideout, ownerCapturedLosingThisAssault, attackerVictory));
     }
 }

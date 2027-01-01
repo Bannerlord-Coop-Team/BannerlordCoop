@@ -9,6 +9,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -383,6 +384,24 @@ public class NearbyBanditBaseTests : IDisposable
     }
 
     [Fact]
+    public void AnOwnerWhoRetreatedIsNotPaidWhenAnotherPlayerClearsTheHideout()
+    {
+        CreateIssueOnServer();
+        AcceptOnClientA();
+
+        var goldBefore = GoldOfOwner(Server);
+        var powerBefore = PowerOfHeadman(Server);
+
+        EndHideoutBattleOnServer(otherPartyId, BattleState.AttackerVictory, otherHeroId, ownerRetreated: true);
+
+        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
+        Assert.Equal(goldBefore, GoldOfOwner(Server));
+        Assert.Equal(powerBefore, PowerOfHeadman(Server));
+        AssertIssueEndedEverywhere();
+    }
+
+    [Fact]
     public void AnOwnerWithoutAPartyKeepsTheQuestWhenAnotherPlayerLosesTheHideoutBattle()
     {
         CreateIssueOnServer();
@@ -649,7 +668,7 @@ public class NearbyBanditBaseTests : IDisposable
         });
     }
 
-    private void EndHideoutBattleOnServer(string attackerPartyId, BattleState battleState, string? finalizingHeroId = null, bool ownerCapturedByTheHideout = false)
+    private void EndHideoutBattleOnServer(string attackerPartyId, BattleState battleState, string? finalizingHeroId = null, bool ownerCapturedByTheHideout = false, bool ownerRetreated = false)
     {
         Server.Call(() =>
         {
@@ -660,6 +679,16 @@ public class NearbyBanditBaseTests : IDisposable
             mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
             mapEvent.Initialize(attacker.Party, hideout.Party, new HideoutEventComponent(mapEvent, false));
             mapEvent.MapEventVisual = null;
+
+            if (ownerRetreated)
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(ownerPartyId, out var ownerParty));
+
+                ownerParty.Party.MapEventSide = mapEvent.AttackerSide;
+                Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(mapEvent, ownerParty.Party);
+                Assert.Contains(ownerParty.Party, mapEvent.InvolvedParties);
+            }
+
             mapEvent._battleState = battleState;
 
             if (ownerCapturedByTheHideout)
