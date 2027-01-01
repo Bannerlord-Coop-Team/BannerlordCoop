@@ -66,6 +66,8 @@ public class CoopBattleController : CoopMissionController
     /// <summary>Deployment activation + reveal state (exposed for the join catch-up and tests).</summary>
     public IBattleDeploymentCoordinator Deployment { get; }
     public IArmyDeploymentControls ArmyDeployment { get; }
+
+    private readonly IArmyHeroSpacing heroSpacing;
     public IArmyPlanCoordinator ArmyPlans { get; }
     public IArmyCombat ArmyCombat { get; }
     public IArmyHealthReplicator ArmyHealth { get; }
@@ -146,6 +148,7 @@ public class CoopBattleController : CoopMissionController
         IBattleTeamResolver teamResolver,
         IBattleAgentFader agentFader,
         IBattlePlayerPartyResolver playerParties,
+        IArmyHeroSpacing heroSpacing,
         MissionMapTimeView mapTimeView,
 #if DEBUG
         SiegeInteractionDebugBehavior siegeInteractionDebugBehavior,
@@ -161,6 +164,7 @@ public class CoopBattleController : CoopMissionController
     {
         MapTimeView = mapTimeView;
         PlayerNameplateView = playerNameplateView;
+        this.heroSpacing = heroSpacing;
 #if DEBUG
         SiegeInteractionDebugBehavior = siegeInteractionDebugBehavior;
 #endif
@@ -647,6 +651,7 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnAfterDeploymentFinished();
         Deployment.OnAfterDeploymentFinished();
+        heroSpacing.Apply(ArmyDeployment.LocalPlan, ArmyDeployment.Army, Session.OwnControllerId);
     }
 
     // The live fixture only replays to a peer that this mission has actually mapped to a connected P2P link.

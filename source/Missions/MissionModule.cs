@@ -69,6 +69,7 @@ public class MissionModule : Module
         builder.RegisterType<HeroCombatFixture>().As<IHeroCombatFixture>().SingleInstance().AutoActivate();
 #endif
         builder.RegisterType<ReceivePathDiagnostics>().As<IReceivePathDiagnostics>().InstancePerDependency();
+        builder.RegisterType<ArmyHeroSpacing>().As<IArmyHeroSpacing>().InstancePerDependency();
         builder.RegisterType<SiegeGateHitApplier>().As<ISiegeGateHitApplier>().InstancePerDependency();
         builder.RegisterType<RangedSiegeWeaponPresentation>().As<IRangedSiegeWeaponPresentation>().InstancePerDependency();
         builder.RegisterType<SiegeLadderPresentation>().As<ISiegeLadderPresentation>().InstancePerDependency();

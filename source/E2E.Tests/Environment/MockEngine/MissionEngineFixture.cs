@@ -8,6 +8,7 @@ using GameInterface;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Agents.Packets;
+using Missions.Battles;
 using SandBox;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem.Party;
@@ -78,6 +79,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Mission), "get_PlayerEnemyTeam", nameof(Mission_get_PlayerEnemyTeam));
         Prefix(typeof(Mission), "get_PlayerAllyTeam", nameof(Mission_get_PlayerAllyTeam));
         Prefix(typeof(Mission), "get_SceneName", nameof(Mission_get_SceneName));
+        // Army hero spacing checks its spots against the native scene: mock missions are open, flat ground.
+        Prefix(typeof(ArmyHeroSpacing), nameof(ArmyHeroSpacing.TryGround), nameof(ArmyHeroSpacing_TryGround));
         // The non-host retreat despawn filters the retreater's troops by the player team's side.
         Prefix(typeof(Mission), "get_PlayerTeam", nameof(Mission_get_PlayerTeam));
         Prefix(typeof(Mission), "set_PlayerTeam", nameof(Mission_set_PlayerTeam));
@@ -403,6 +406,13 @@ public sealed class MissionEngineFixture : IDisposable
         if (!MockMission.ForShell(mission, out _)) return true;
         searchStruct.LastFoundAgent = null;
         return false;
+    }
+
+    private static bool ArmyHeroSpacing_TryGround(Mission mission, Vec2 position, out Vec3 ground, ref bool __result)
+    {
+        ground = new Vec3(position, 0f);
+        __result = MockMission.ForShell(mission, out _);
+        return !__result;
     }
 
     // Adopting a routed puppet asks for a flee position, which normally uses the native scene.

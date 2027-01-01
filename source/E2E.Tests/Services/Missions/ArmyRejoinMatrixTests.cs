@@ -6,6 +6,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
+using Moq;
 using Missions;
 using Missions.Agents.Extensions;
 using Missions.Battles;
@@ -13,6 +14,7 @@ using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
@@ -370,6 +372,106 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
                 Assert.Same(own[i], Mission.Current.MainAgent);
                 Assert.Same(own[i], Mission.Current.InitialPlayerAgent);
             });
+    }
+
+    public enum Seats { CaptainAndTwoSupporters, TwoSupporters, SupporterUnderNpcCaptain, Unseated }
+
+    public static TheoryData<Seats, bool> SeatCases()
+    {
+        var cases = new TheoryData<Seats, bool>();
+        foreach (var seats in Enum.GetValues<Seats>())
+            foreach (bool leaderDrops in new[] { false, true })
+                cases.Add(seats, leaderDrops);
+        return cases;
+    }
+
+    // Every client puts its own hero on the same local formation spot, so shared formations started with heroes inside each other.
+    [Theory]
+    [MemberData(nameof(SeatCases))]
+    public void PlayerHeroesSharingAFormationStartBattleApart(Seats seats, bool leaderDrops)
+    {
+        using var fixture = new MissionEngineFixture();
+        EnterBattle(fixture, "A");
+        var characters = Members.ToDictionary(i => i, CreateHeroCharacter);
+        foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters[i]);
+        foreach (int i in Members) OpenLayout(i);
+        var npcCaptain = seats == Seats.SupporterUnderNpcCaptain ? Guid.NewGuid() : Guid.Empty;
+        BindPlacedLayout(npcCaptain);
+        PumpAll();
+        var claims = seats switch
+        {
+            Seats.CaptainAndTwoSupporters => new[] { (A, true), (B, false), (C, false) },
+            Seats.TwoSupporters => new[] { (B, false), (C, false) },
+            Seats.SupporterUnderNpcCaptain => new[] { (B, false), (C, false) },
+            _ => Array.Empty<(int, bool)>(),
+        };
+        foreach (var (i, captain) in claims)
+        {
+            Guid heroAgent = Guid.Empty;
+            clients[i].Call(() => Assert.True(clients[i].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(PartyHero(i), out var info) && (heroAgent = info.AgentId) != Guid.Empty));
+            var request = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(Ids[i], heroAgent, slot: 0, generation: 0, captain));
+            clients[i].Call(() =>
+            {
+                if (i == A) clients[i].Resolve<IMessageBroker>().Publish(this, request);
+                else clients[i].Resolve<MockBattleNetwork>().Send("A", request);
+            });
+            PumpAll();
+        }
+        Assert.Equal(claims.Length, battles[B].ArmyDeployment.LocalPlan.Claims?.Length ?? 0);
+        if (leaderDrops)
+        {
+            Leave(A, connectionLost: false);
+            PumpAll();
+            Return(fixture, A, connectionLost: false, heroCharacter: characters[A]);
+            BindPlacedLayout(npcCaptain);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (int i in Members) Tick(i);
+                PumpAll();
+            }
+        }
+        // Each client puts its own hero on the front-middle spot of its formation, the generals' behind the army.
+        var seated = claims.Select(claim => claim.Item1).ToHashSet();
+        var own = new Dictionary<int, Agent>();
+        foreach (int i in Members)
+            clients[i].Call(() =>
+            {
+                own[i] = PartyHero(i);
+                own[i].TeleportToPosition(seated.Contains(i) ? Vec3.Zero : new Vec3(0f, -20f, 0f));
+                own[i].Controller = AgentControllerType.Player;
+                Mission.Current.MainAgent = own[i];
+            });
+        StartBattle();
+        foreach (int i in Members) clients[i].Call(battles[i].OnAfterDeploymentFinished);
+
+        // Each hero is simulated by its owner, so its owner's placement is what every peer sees.
+        foreach (int i in Members)
+            foreach (int j in Members.Where(j => j > i))
+                Assert.True(own[i].Position.AsVec2.Distance(own[j].Position.AsVec2) >= 2f,
+                    $"{Ids[i]} and {Ids[j]} start {own[i].Position.AsVec2.Distance(own[j].Position.AsVec2):0.00} m apart");
+        // Every peer derives the same spots from its frozen plan.
+        var spots = Members.Select(i => string.Join("|", army.Controllers.Select(id =>
+            ArmyHeroSpacing.Spot(battles[i].ArmyDeployment.LocalPlan, army.Controllers, id)?.ToString() ?? "stays"))).ToArray();
+        Assert.All(spots, spot => Assert.Equal(spots[0], spot));
+    }
+
+    // The leader's Order of Battle places both slots side by side, as the native view captures them.
+    private void BindPlacedLayout(Guid npcCaptain)
+    {
+        var view = new Mock<IArmyDeploymentView>();
+        view.SetupGet(v => v.SlotCount).Returns(2);
+        view.Setup(v => v.Capture(It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<int>()))
+            .Returns((int slot, Guid[] agents, int generation) => new ArmyFormation(slot, agents, DeploymentFormationClass.Infantry,
+                generation, Array.Empty<FormationFilterType>(), slot == 0 ? npcCaptain : Guid.Empty, Array.Empty<Guid>(),
+                new Vec2(20f * slot, 0f), new Vec2(0f, 1f), 10f,
+                ArrangementOrder.ArrangementOrderEnum.Line));
+        clients[A].Call(() =>
+        {
+            var leader = battles[A].ArmyDeployment;
+            leader.Bind(view.Object);
+            leader.LayoutChanged();
+            leader.Flush(0);
+        });
     }
 
     [Theory]
