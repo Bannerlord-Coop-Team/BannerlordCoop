@@ -303,6 +303,23 @@ public class BettingFraudTests : IDisposable
     }
 
     [Fact]
+    public void ARepeatedJoinOpensThePreparationMenuOnceTheOwnerIsEnrolled()
+    {
+        scenario.Accept(scenario.ClientA);
+        scenario.ClientA.Call(() =>
+        {
+            ((Quest)scenario.QuestOf(scenario.ClientA)).OfferDialogFlowConsequence();
+            PutOwnerInTournamentTown();
+            Assert.True(scenario.ClientA.Resolve<TournamentUIController>().CacheSnapshot(Snapshot("session", lostRound: null, townId)));
+        });
+
+        Brief(Directives.LoseAt3RdRound);
+
+        Assert.Empty(scenario.ClientA.NetworkSentMessages.GetMessages<NetworkRequestJoinTournament>());
+        Assert.Equal(CoopTournamentCampaignBehavior.PreparationMenuId, menus.MenusFor(scenario.ClientA).Last());
+    }
+
+    [Fact]
     public void ASecondBriefingForTheSameTournamentStillJudgesIt()
     {
         var ownerQuest = AcceptAndBrief(Directives.WinTheTournament);
