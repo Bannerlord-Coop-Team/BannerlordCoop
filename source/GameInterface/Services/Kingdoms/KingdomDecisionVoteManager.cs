@@ -876,12 +876,7 @@ namespace GameInterface.Services.Kingdoms
             // A later ballot can make the ruler's choice more expensive than it was when submitted.
             if (ModInformation.IsServer && state.Election._chooser == clan && state.Decision.IsKingsVoteAllowed)
             {
-                var election = state.Election;
-                var popular = TaleWorlds.Core.Extensions.MaxBy(election._possibleOutcomes, outcome => outcome.TotalSupportPoints);
-                // A support ballot sent before succession can arrive after the clan becomes ruler.
-                election.OverrideCostLimit = supportWeight != Supporter.SupportWeights.Choose || election._chosenOutcome == null
-                    ? 0
-                    : election.GetInfluenceRequiredToOverrideDecision(popular, election._chosenOutcome);
+                state.Election.AuthorizeOverride(supportWeight);
             }
 
             state.Votes[clanId] = new AppliedKingdomDecisionVote(clanId, voteData);
@@ -1132,15 +1127,13 @@ namespace GameInterface.Services.Kingdoms
             Clan currentRuler = state.Decision.DetermineChooser();
             if (currentRuler == null || currentRuler == state.Election._chooser) return;
 
-            state.Election._chooser = currentRuler;
-            state.Election._chosenOutcome = null;
-            state.Election.OverrideCostLimit = playerManager.Contains(currentRuler) ? 0 : null;
+            state.Election.ChangeChooser(currentRuler);
             if (!state.Decision.IsKingsVoteAllowed) return;
             if (!TryGetClanId(currentRuler, out string rulerClanId)) return;
             if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote) || rulerVote.VoteData.IsAbstain) return;
             if (!outcomeResolver.TryGetOutcome(rulerVote.VoteData, state.Election, objectManager, out DecisionOutcome rulerOutcome)) return;
 
-            // The new ruler voted as a supporter and never agreed to pay for an override.
+            // The support vote becomes the ruler's pick, so it no longer counts as paid support.
             ResetClanSupport(state.Election, currentRuler);
             state.Election._chosenOutcome = rulerOutcome;
         }
@@ -1425,12 +1418,7 @@ namespace GameInterface.Services.Kingdoms
             if (election._chooser != state.Election._chooser)
             {
                 election._chooser = state.Election._chooser;
-                decisionItem.IsPlayerSupporter = election._chooser != Clan.PlayerClan;
-                decisionItem.CurrentStageIndex = decisionItem.IsPlayerSupporter ? 0 : 1;
-                foreach (var option in decisionItem.DecisionOptionsList)
-                {
-                    option.IsPlayerSupporter = decisionItem.IsPlayerSupporter;
-                }
+                roundPresentation.ApplyChooserRole(decisionItem);
             }
 
             // Vanilla can initialize the panel with an AI choice before any player has voted.
@@ -1470,6 +1458,7 @@ namespace GameInterface.Services.Kingdoms
             {
                 election._chosenOutcome = selectedOutcome;
             }
+            // A pick made as ruler is never paid support, even after that clan loses the throne.
             else if (supportWeight != Supporter.SupportWeights.Choose)
             {
                 selectedOutcome.AddSupport(new Supporter(clan) { SupportWeight = supportWeight });
@@ -1649,9 +1638,6 @@ namespace GameInterface.Services.Kingdoms
                 eligibleClanIds,
                 deadlineUtc,
                 roundClans);
-
-            // An offline ruler never submits a ballot authorizing an override.
-            if (playerManager.Contains(state.Election._chooser)) state.Election.OverrideCostLimit = 0;
 
             // Match the ballot, which clears automatic support for clans that will vote themselves.
             foreach (string clanId in eligibleClanIds)
@@ -2011,8 +1997,7 @@ namespace GameInterface.Services.Kingdoms
                 ResetClanSupport(state.Election, clan);
                 if (state.Election._chooser == clan)
                 {
-                    state.Election._chosenOutcome = null;
-                    state.Election.OverrideCostLimit = 0;
+                    state.Election.ClearRulerChoice();
                 }
             }
             state.Election.DetermineOfficialSupport();

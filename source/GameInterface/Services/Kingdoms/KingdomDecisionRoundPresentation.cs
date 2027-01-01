@@ -24,6 +24,7 @@ namespace GameInterface.Services.Kingdoms
 
     public interface IKingdomDecisionRoundPresentation
     {
+        void ApplyChooserRole(DecisionItemBaseVM decisionItem);
         string GetBallotTitle(DecisionItemBaseVM decisionItem);
         string FormatTitle(string baseTitle, int? remainingSeconds);
         KingdomDecisionWaitingFeedback FormatWaitingFeedback(
@@ -34,6 +35,25 @@ namespace GameInterface.Services.Kingdoms
     internal class KingdomDecisionRoundPresentation : IKingdomDecisionRoundPresentation
     {
         internal const int ColumnCount = 4;
+
+        public void ApplyChooserRole(DecisionItemBaseVM decisionItem)
+        {
+            var election = decisionItem.KingdomDecisionMaker;
+            bool isChooser = election._chooser == Clan.PlayerClan;
+
+            // Stage 0 lets a clan spend influence on support. Stage 1 lets the ruler choose the outcome.
+            decisionItem.CurrentStageIndex = isChooser ? 1 : 0;
+            decisionItem.IsPlayerSupporter = !isChooser;
+            foreach (var option in decisionItem.DecisionOptionsList)
+            {
+                option.IsPlayerSupporter = !isChooser;
+            }
+
+            decisionItem.TitleText = GetBallotTitle(decisionItem);
+            decisionItem.DescriptionText = isChooser
+                ? election._decision.GetChooseDescription().ToString()
+                : election._decision.GetSupportDescription().ToString();
+        }
 
         public string GetBallotTitle(DecisionItemBaseVM decisionItem)
         {

@@ -4653,9 +4653,29 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     {
         var (ruler, vassal, kingdomId) = ProposePolicyWithTwoPlayerClans();
 
-        if (!rulerFirst) VoteOnPolicy(vassal, vassalSupports);
+        DecisionItemBaseVM vassalItem = null;
+        if (!rulerFirst) vassal.Call(() => vassalItem = SelectPolicyVote(vassalSupports));
 
-        Assert.Equal((float)overrideCost, VoteOnPolicy(ruler, true));
+        DecisionItemBaseVM rulerItem = null;
+        ruler.Call(() =>
+        {
+            rulerItem = SelectPolicyVote(true);
+            AssertRulerPortraitOnYes(rulerItem);
+        });
+        if (!rulerFirst)
+        {
+            // The ruler's preview reaches the open vassal panel before either player confirms.
+            vassal.Call(() =>
+            {
+                AssertRulerPortraitOnYes(vassalItem);
+                vassalItem.ExecuteFinalSelection();
+            });
+        }
+        ruler.Call(() =>
+        {
+            Assert.Equal((float)overrideCost, rulerItem._currentInfluenceCost);
+            rulerItem.ExecuteFinalSelection();
+        });
 
         if (rulerFirst) VoteOnPolicy(vassal, vassalSupports);
 
@@ -4669,6 +4689,19 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             var supporter = kingdom.Clans.Single(clan => clan != kingdom.RulingClan);
             Assert.Equal(vassalSupports ? 480f : 490f, supporter.Influence);
         });
+    }
+
+    private static void AssertRulerPortraitOnYes(DecisionItemBaseVM item)
+    {
+        var ruler = Clan.PlayerClan.Kingdom.RulingClan;
+        var yes = item.DecisionOptionsList.Single(option =>
+            option.Option is KingdomPolicyDecision.PolicyDecisionOutcome { ShouldDecisionBeEnforced: true });
+        var no = item.DecisionOptionsList.Single(option =>
+            option.Option is KingdomPolicyDecision.PolicyDecisionOutcome { ShouldDecisionBeEnforced: false });
+
+        var portrait = Assert.Single(yes.SupportersOfThisOption, supporter => supporter._clan == ruler);
+        Assert.NotNull(portrait.Visual);
+        Assert.DoesNotContain(no.SupportersOfThisOption, supporter => supporter._clan == ruler);
     }
 
     [Fact]
@@ -4710,29 +4743,63 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         });
     }
 
-    [Theory]
-    [InlineData(true, false, 500f)]
-    [InlineData(false, false, 500f)]
-    [InlineData(false, true, 480f)]
-    public void PolicyVote_NewRulerOnlyPaysForAnOverrideSubmittedAsRuler(
-        bool arrivesBeforeSuccession, bool submittedAsRuler, float expectedInfluence)
+    [Fact]
+    public void PolicyVote_VassalVotedBeforeSuccession_PickReplacesPaidSupport()
+    {
+        var (ruler, vassal, kingdomId) = ProposePolicyWithTwoPlayerClans();
+        VoteOnPolicy(vassal, true);
+
+        PromoteVassal(kingdomId);
+        VoteOnPolicy(ruler, false);
+
+        AssertPolicyPassedAfterSuccession(kingdomId, 500f);
+    }
+
+    [Fact]
+    public void PolicyVote_SupportBallotArrivesAfterSuccession_NewRulerPaysNoOverride()
     {
         var (ruler, vassal, kingdomId) = ProposePolicyWithTwoPlayerClans();
         KingdomDecisionVoteData pendingVote = null;
-        if (arrivesBeforeSuccession)
+        vassal.Call(() =>
         {
-            VoteOnPolicy(vassal, true);
-        }
-        else if (!submittedAsRuler)
-        {
-            vassal.Call(() =>
-            {
-                var item = SelectPolicyVote(true);
-                Assert.True(GetVoteManager(vassal).TryCreateVoteData(item, out pendingVote, isFinal: true));
-                Assert.Equal((int)Supporter.SupportWeights.SlightlyFavor, pendingVote.SupportWeight);
-            });
-        }
+            var item = SelectPolicyVote(true);
+            Assert.True(GetVoteManager(vassal).TryCreateVoteData(item, out pendingVote, isFinal: true));
+            Assert.Equal((int)Supporter.SupportWeights.SlightlyFavor, pendingVote.SupportWeight);
+        });
 
+        PromoteVassal(kingdomId);
+        VoteOnPolicy(ruler, false);
+        vassal.SimulateMessage(this, new KingdomDecisionVoteRequested(pendingVote));
+
+        AssertPolicyPassedAfterSuccession(kingdomId, 500f);
+    }
+
+    [Fact]
+    public void PolicyVote_OpenPanelChangesToRulerAfterSuccession_ChargesConfirmedOverride()
+    {
+        var (ruler, vassal, kingdomId) = ProposePolicyWithTwoPlayerClans();
+        DecisionItemBaseVM item = null;
+        vassal.Call(() =>
+        {
+            item = SelectPolicyVote(true);
+            Assert.True(item.IsPlayerSupporter);
+        });
+
+        PromoteVassal(kingdomId);
+        VoteOnPolicy(ruler, false);
+        vassal.Call(() =>
+        {
+            Assert.False(item.IsPlayerSupporter);
+            Assert.Equal(item.KingdomDecisionMaker._decision.GetChooseDescription().ToString(), item.DescriptionText);
+            Assert.Equal(20f, item._currentInfluenceCost);
+            item.ExecuteFinalSelection();
+        });
+
+        AssertPolicyPassedAfterSuccession(kingdomId, 480f);
+    }
+
+    private void PromoteVassal(string kingdomId)
+    {
         foreach (var instance in Clients.Prepend(Server))
         {
             instance.Call(() =>
@@ -4744,10 +4811,10 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 }
             });
         }
-        VoteOnPolicy(ruler, false);
-        if (pendingVote != null) vassal.SimulateMessage(this, new KingdomDecisionVoteRequested(pendingVote));
-        if (submittedAsRuler) Assert.Equal(20f, VoteOnPolicy(vassal, true));
+    }
 
+    private void AssertPolicyPassedAfterSuccession(string kingdomId, float expectedInfluence)
+    {
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>());
         Server.Call(() =>
         {
@@ -4782,7 +4849,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         ruler.Call(() =>
         {
             var clan = Clan.PlayerClan;
-            clan.Kingdom.AddDecision(new KingdomPolicyDecision(clan, PolicyObject.All.First()));
+            clan.Kingdom.AddDecision(new KingdomPolicyDecision(clan, DefaultPolicies.Senate));
         });
         Assert.Single(ruler.NetworkSentMessages.GetMessages<NetworkAddDecision>());
         Server.Call(() =>
@@ -4794,16 +4861,9 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         return (ruler, vassal, kingdomId);
     }
 
-    private static float VoteOnPolicy(EnvironmentInstance client, bool support)
+    private static void VoteOnPolicy(EnvironmentInstance client, bool support)
     {
-        float displayedCost = 0;
-        client.Call(() =>
-        {
-            var item = SelectPolicyVote(support);
-            displayedCost = item._currentInfluenceCost;
-            item.ExecuteFinalSelection();
-        });
-        return displayedCost;
+        client.Call(() => SelectPolicyVote(support).ExecuteFinalSelection());
     }
 
     private static DecisionItemBaseVM SelectPolicyVote(bool support)

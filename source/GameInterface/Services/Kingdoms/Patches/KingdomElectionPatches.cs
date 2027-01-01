@@ -19,22 +19,26 @@ internal class KingdomElectionPatches
     private static IEnumerable<CodeInstruction> HandleInfluenceCostsTranspiler(IEnumerable<CodeInstruction> instructions)
     {
         var overridePrice = AccessTools.Method(typeof(ClanPoliticsModel), nameof(ClanPoliticsModel.GetInfluenceRequiredToOverrideKingdomDecision));
+        int matches = 0;
         foreach (var instruction in instructions)
         {
             yield return instruction;
             if (!instruction.Calls(overridePrice)) continue;
 
+            matches++;
             yield return new CodeInstruction(OpCodes.Ldarg_0);
             yield return CodeInstruction.Call(typeof(KingdomElectionPatches), nameof(LimitOverrideCost));
         }
+
+        if (matches != 1)
+            throw new InvalidOperationException($"Expected one override price call in HandleInfluenceCosts, found {matches}.");
     }
 
     private static int LimitOverrideCost(int finalCost, KingdomElection election)
     {
         if (election is not CoopKingdomElection { OverrideCostLimit: int limit }) return finalCost;
 
-        int available = Math.Max(0, (int)election._chooser.Influence);
-        return Math.Min(finalCost, Math.Min(limit, available));
+        return CoopKingdomElection.LimitOverrideCost(finalCost, limit, election._chooser.Influence);
     }
 
     [HarmonyPatch(typeof(KingdomElection), nameof(KingdomElection.OnPlayerSupport))]
