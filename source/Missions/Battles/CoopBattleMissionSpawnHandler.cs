@@ -388,8 +388,10 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal void PrepareReturningReserve(BattleSideEnum side)
     {
         var team = BattleTeams.Resolve(side);
-        if (_missionAgentSpawnLogic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
-            _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+        if (_missionAgentSpawnLogic.DeploymentPlan is not DefaultMissionDeploymentPlan plan || plan.IsReinforcementPlanMade(team)) return;
+        // Only the screen hears of a new plan. After deployment it still calls the boundary marker deployment removed.
+        if (!plan.IsPlanMade(team)) plan.MakeDeploymentPlanAux(team);
+        _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
     }
 
     internal void ReconcileReturningReserve(BattleSideEnum side)
