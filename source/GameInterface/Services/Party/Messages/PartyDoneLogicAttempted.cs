@@ -37,6 +37,9 @@ public readonly struct PartyDoneLogicAttempted : IEvent
     public readonly Settlement DonationSettlement;
     public readonly FlattenedTroopRoster DonatedPrisonersRoster;
     public readonly string ForceTransferId;
+    // Taken from IPartyCommitHandIn when the commit hands troops in for a quest
+    public readonly string HandInIssueOwnerId;
+    public readonly string HandInIssueId;
 
     public PartyDoneLogicAttempted(
         Hero mainHero,
@@ -62,7 +65,9 @@ public readonly struct PartyDoneLogicAttempted : IEvent
         bool applyReleasedAndTakenPrisonerActions = false,
         Settlement donationSettlement = null,
         FlattenedTroopRoster donatedPrisonersRoster = null,
-        string forceTransferId = null)
+        string forceTransferId = null,
+        string handInIssueOwnerId = null,
+        string handInIssueId = null)
     {
         MainHero = mainHero;
         ReleasedPrisonersRoster = releasedPrisonersRoster;
@@ -88,5 +93,7 @@ public readonly struct PartyDoneLogicAttempted : IEvent
         DonationSettlement = donationSettlement;
         DonatedPrisonersRoster = donatedPrisonersRoster;
         ForceTransferId = forceTransferId;
+        HandInIssueOwnerId = handInIssueOwnerId;
+        HandInIssueId = handInIssueId;
     }
 }
