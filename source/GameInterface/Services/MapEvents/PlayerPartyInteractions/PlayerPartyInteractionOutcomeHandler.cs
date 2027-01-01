@@ -6,7 +6,6 @@ using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Patches;
-using GameInterface.Services.Heroes.RomanceFlow;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -101,7 +100,6 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IClanJoinRules clanJoinRules;
     private readonly IClanLeaveRules clanLeaveRules;
     private readonly IPlayerMarriageRules playerMarriageRules;
-    private readonly IMarriageCompletion marriageCompletion;
     private readonly IPlayerDivorceRules playerDivorceRules;
     private readonly IPlayerMapTracking mapTracking;
     private readonly IKingdomClanLimit kingdomClanLimit;
@@ -114,7 +112,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
-        IMarriageCompletion marriageCompletion,
         IPlayerDivorceRules playerDivorceRules,
         IPlayerMapTracking mapTracking,
         IKingdomClanLimit kingdomClanLimit,
@@ -126,7 +123,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.clanJoinRules = clanJoinRules;
         this.clanLeaveRules = clanLeaveRules;
         this.playerMarriageRules = playerMarriageRules;
-        this.marriageCompletion = marriageCompletion;
         this.playerDivorceRules = playerDivorceRules;
         this.mapTracking = mapTracking;
         this.kingdomClanLimit = kingdomClanLimit;
@@ -581,13 +577,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         var feudRefusal = GetBloodFeudRefusal(outcome, initiatorParty, responderParty, out var feudClans);
         if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
-        foreach (var (hero, spouse) in marriages)
-        {
-            MarriageAction.Apply(hero, spouse);
-            if (!marriageCompletion.IsComplete(hero, spouse))
-                return PlayerPartyTradeRefusedReason.MarriageUnavailable;
-        }
-
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
 
@@ -610,6 +599,14 @@ internal class PlayerPartyInteractionOutcomeHandler
             executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
         }
 
+        foreach (var (hero, spouse) in marriages)
+        {
+            // GetClanAfterMarriage keeps the clan of a first hero who IsHumanPlayerCharacter, so the npc always joins the player's clan.
+            if (spouse.IsPlayerHero())
+                MarriageAction.Apply(spouse, hero);
+            else
+                MarriageAction.Apply(hero, spouse);
+        }
         return PlayerPartyTradeRefusedReason.None;
     }
 
@@ -655,9 +652,6 @@ internal class PlayerPartyInteractionOutcomeHandler
                 return false;
             }
 
-            // Resolve the destination for every pair before trading anything, keeping the player first.
-            if (spouse.IsPlayerHero()) (hero, spouse) = (spouse, hero);
-            if (!marriageCompletion.CanMarry(hero, spouse, out _)) return false;
             marriages.Add((hero, spouse));
         }
 
@@ -845,8 +839,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         foreach (var transfer in transfers)
         {
             var character = transfer.Character;
-            // A hero offered both as a spouse and as a troop may already have left this roster.
-            if (character.IsHero && !sourceParty.MemberRoster.Contains(character)) continue;
             if (character.IsHero && character.HeroObject.IsWanderer)
             {
                 var companion = character.HeroObject;

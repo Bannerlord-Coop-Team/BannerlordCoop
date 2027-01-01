@@ -9,7 +9,6 @@ using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Inventory.Data;
-using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -199,61 +198,6 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
             Assert.True(trade.CanOffer(localFief));
             Assert.False(trade.CanOffer(remoteFief));
         });
-    }
-
-    [Fact]
-    public void TradeAccept_InterruptedWedding_FinishesMarriageBeforeTakingPayment()
-    {
-        var (client1, client2, firstPartyId, secondPartyId) = CreateTwoPlayerParties();
-        AssignPeaceTradeLeaders(firstPartyId, secondPartyId, responderRulesKingdom: false);
-        var firstId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var secondId = TestEnvironment.CreateRegisteredObject<Hero>();
-        int? goldAtWedding = null;
-        Server.Call(() =>
-        {
-            var payer = Server.GetRegisteredObject<PartyBase>(firstPartyId).LeaderHero;
-            var first = Server.GetRegisteredObject<Hero>(firstId);
-            var second = Server.GetRegisteredObject<Hero>(secondId);
-            first.Clan = payer.Clan;
-            second.Clan = Server.GetRegisteredObject<PartyBase>(secondPartyId).LeaderHero.Clan;
-            first.SetBirthDay(CampaignTime.YearsFromNow(-28f));
-            second.SetBirthDay(CampaignTime.YearsFromNow(-24f));
-            first.Occupation = second.Occupation = Occupation.Lord;
-            first.IsFemale = false;
-            second.IsFemale = true;
-            payer.Gold = 100;
-            CampaignEvents.BeforeHeroesMarried.AddNonSerializedListener(this, (_, _, _) =>
-            {
-                goldAtWedding = payer.Gold;
-                throw new InvalidOperationException("Interrupted before the clan change.");
-            });
-        });
-
-        var session = StartTrade(client1, client2, firstPartyId, secondPartyId);
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            session, firstPartyId, null, null, offeredGold: 25,
-            offeredMarriages: new[] { new PlayerPartyMarriageOfferData(firstId, secondId) })));
-        Server.NetworkSentMessages.Clear();
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(session, true)));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(session, true)));
-        TestEnvironment.FlushCoalescer();
-
-        Assert.Equal(100, goldAtWedding);
-        var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
-        Assert.Equal(PlayerPartyInteractionOutcomeType.TradeAccepted, ended.OutcomeType);
-        Server.Call(() => Assert.Equal(75, Server.GetRegisteredObject<PartyBase>(firstPartyId).LeaderHero.Gold));
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() =>
-            {
-                var first = instance.GetRegisteredObject<Hero>(firstId);
-                var second = instance.GetRegisteredObject<Hero>(secondId);
-                Assert.Same(first, second.Spouse);
-                Assert.Same(second, first.Spouse);
-                Assert.Same(first.Clan, second.Clan);
-                Assert.Equal(Romance.RomanceLevelEnum.Marriage, Romance.GetRomanticLevel(first, second));
-            });
-        }
     }
 
     [Fact]

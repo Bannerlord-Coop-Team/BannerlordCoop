@@ -158,11 +158,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         bool married = MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
         if (married)
         {
-            if (!MarryHeroesViaOffer(playerClanHero, otherClanHero))
-            {
-                network.SendAll(new NetworkMarriageOfferCanceled(playerHeroId, playerClanHeroId, otherClanHeroId));
-                return;
-            }
+            MarryHeroesViaOffer(playerClanHero, otherClanHero);
         }
         else
         {
@@ -324,23 +320,11 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         network.SendAll(new NetworkMarriageOfferSent(playerHeroId, playerClanHeroId, otherClanHeroId));
     }
 
-    private bool MarryHeroesViaOffer(Hero playerClanHero, Hero otherClanHero)
+    private void MarryHeroesViaOffer(Hero playerClanHero, Hero otherClanHero)
     {
-        try
-        {
-            var playerLeader = playerClanHero.Clan.Leader;
-            var otherLeader = otherClanHero.Clan.Leader;
-            MarriageAction.Apply(playerClanHero, otherClanHero);
-            if (playerClanHero.Spouse == otherClanHero)
-                ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerLeader, otherLeader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
-        }
-        catch (Exception exception)
-        {
-            Logger.Error(exception, "Interrupted marriage offer for {First} and {Second}", playerClanHero.StringId, otherClanHero.StringId);
-        }
-
-        // Cancel a failed wedding, but keep the acceptance if only the relation bonus failed.
-        return playerClanHero.Spouse == otherClanHero;
+        // Vanilla gives this relation to the main hero, so give it to the player leading the offered hero's clan
+        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerClanHero.Clan.Leader, otherClanHero.Clan.Leader, MarriageOfferCampaignBehavior.OfferRelationGainAmountWithTheMarriageClan);
+        MarriageAction.Apply(playerClanHero, otherClanHero);
     }
 
     private void RemoveEngagement(Dictionary<Hero, Hero> waitingOffers, Hero playerClanHero)

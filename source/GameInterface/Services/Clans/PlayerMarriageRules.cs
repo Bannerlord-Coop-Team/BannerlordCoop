@@ -46,11 +46,7 @@ public class PlayerMarriageRules : IPlayerMarriageRules
         var leader = firstHero.IsFemale == matrilineal ? firstHero : secondHero;
         var member = leader == firstHero ? secondHero : firstHero;
         if (member.Clan != leader.Clan)
-        {
-            var clan = Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(leader, member);
-            if (clan != leader.Clan && clan != member.Clan) return false;
             clanJoinRules.Apply(member, leader.Clan);
-        }
 
         // Joining first avoids vanilla removing the spouse from their player party.
         MarriageAction.Apply(leader, member);

@@ -35,7 +35,6 @@ using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
-using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
@@ -453,10 +452,9 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
 
     // M02, M03, M06, M10: either arrangement keeps both parties and locks departure symmetrically.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void PlayerMarriage_PreservesPartiesAndPreventsLeaveOrRemoval(bool matrilineal, bool preferMaleClan)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlayerMarriage_PreservesPartiesAndPreventsLeaveOrRemoval(bool matrilineal)
     {
         Server.Call(() =>
         {
@@ -464,7 +462,6 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
             var second = Get<Hero>(Server, member.HeroId);
             first.IsFemale = false;
             second.IsFemale = true;
-            if (preferMaleClan) Campaign.Current.Models.MarriageModel = new MaleClanMarriageModel();
             Assert.True(Server.Resolve<IPlayerMarriageRules>().TryApply(first, second, matrilineal));
             Assert.False(Server.Resolve<IPlayerMarriageRules>().TryApply(first, second, matrilineal));
         });
@@ -488,13 +485,6 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                 Assert.Same(second, Get<MobileParty>(instance, member.MobilePartyId).LeaderHero);
             });
         }
-    }
-
-    /// <summary>Prefers the male hero's clan even when the players agree to a matrilineal marriage.</summary>
-    private sealed class MaleClanMarriageModel : DefaultMarriageModel
-    {
-        public override Clan GetClanAfterMarriage(Hero firstHero, Hero secondHero) =>
-            firstHero.IsFemale ? secondHero.Clan : firstHero.Clan;
     }
 
     // Divorce must end the vanilla Marriage romance level everywhere, and remarrying must restore it.

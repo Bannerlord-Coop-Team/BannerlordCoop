@@ -11,7 +11,6 @@ using GameInterface.Configuration;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
-using GameInterface.Services.Heroes.RomanceFlow;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.MapEvents.Messages;
@@ -106,7 +105,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
-        IMarriageCompletion marriageCompletion,
         IPlayerDivorceRules playerDivorceRules,
         IPlayerMapTracking mapTracking,
         IPlayerPartyTradeContext trade,
@@ -138,7 +136,6 @@ internal class PlayerPartyInteractionHandler : IHandler
             clanJoinRules,
             clanLeaveRules,
             playerMarriageRules,
-            marriageCompletion,
             playerDivorceRules,
             mapTracking,
             kingdomClanLimit,
