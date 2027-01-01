@@ -331,6 +331,74 @@ public partial class MissileOutcomeTests
     }
 
     [Fact]
+    public void ReplicatedDeathDrop_ModifiedSwordMovesFromGroundToPicker()
+    {
+        ItemModifier sharp;
+        using (new AllowedThread()) sharp = new ItemModifier { StringId = "sharp_sword", Damage = 2 };
+        RunWinningPickup((client, _, drop, pickup) =>
+        {
+            client.Receive(drop);
+            SpawnedItemEntity? sword = null;
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out sword));
+                Assert.True(IsOnGround(sword));
+                Assert.Same(sharp, sword.WeaponCopy.ItemModifier);
+            });
+
+            client.Receive(pickup);
+            client.Instance.Call(() => Assert.False(IsOnGround(sword!)));
+        }, modifier: sharp);
+    }
+
+    [Fact]
+    public void ReplicatedDeathDrop_PartialRefillKeepsLargeBagOnGround()
+    {
+        ItemModifier largeBag;
+        using (new AllowedThread()) largeBag = new ItemModifier { StringId = "large_bag_arrows" };
+        largeBag.StackCount = LargeBagExtraRounds;
+        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        {
+            Guid pickerId = Guid.NewGuid();
+            var slot = drop.EquipmentIndex;
+            client.Instance.Call(() => ReplayDeath(client));
+            client.Receive(drop);
+            Agent? picker = null;
+            SpawnedItemEntity? bag = null;
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out bag));
+                Assert.True(IsOnGround(bag));
+                Assert.Equal(QuiverRounds + LargeBagExtraRounds, bag.WeaponCopy.Amount);
+                picker = SpawnPicker(client, pickerId);
+                picker.Equipment[slot] = new MissionWeapon(bag.WeaponCopy.Item, null, null) { Amount = QuiverRounds - 1 };
+            });
+
+            // Only the ground stack is modified. The ordinary quiver has room for one arrow.
+            owner.Instance.Call(() =>
+            {
+                native.EnableVanillaPickup(owner);
+                Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
+                var local = SpawnPicker(owner, pickerId);
+                local.Equipment[slot] = new MissionWeapon(item.WeaponCopy.Item, null, null) { Amount = QuiverRounds - 1 };
+                owner.PickUpAsVanilla(local, item);
+            });
+            client.Receive(Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>()));
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out var remaining));
+                Assert.Same(bag, remaining);
+                Assert.True(IsOnGround(remaining));
+                Assert.Equal(QuiverRounds + LargeBagExtraRounds - 1, remaining.WeaponCopy.Amount);
+                Assert.Same(largeBag, remaining.WeaponCopy.ItemModifier);
+                Assert.Equal(QuiverRounds, picker!.Equipment[slot].Amount);
+                Assert.Null(picker.Equipment[slot].ItemModifier);
+                TakeDrop(client, client.Shooter, remaining, native);
+            });
+        }, modifier: largeBag);
+    }
+
+    [Fact]
     public void ReplicatedDeathDrop_NativeCopyAfterConsumedPickup_IsRemoved()
     {
         RunWinningPickup((client, native, drop, pickup) =>
@@ -546,6 +614,7 @@ public partial class MissileOutcomeTests
             client.Instance.Call(() =>
             {
                 Assert.Same(expected, winner!.Equipment[drop.EquipmentIndex].Item);
+                Assert.Same(modifier, winner.Equipment[drop.EquipmentIndex].ItemModifier);
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
             });
@@ -662,7 +731,7 @@ public partial class MissileOutcomeTests
             Assert.Same(replaced, registered);
         }
         picker.Equipment[slot] = weapon;
-        client.Broker.Publish(picker, new WeaponPickedup(picker, copy, slot, weapon.Item, null, null,
+        client.Broker.Publish(picker, new WeaponPickedup(picker, copy, slot, weapon.Item, weapon.ItemModifier, null,
             new AgentEquipmentData(slot, EquipmentIndex.None, 0),
             previousSlotAmount: previous.IsEmpty ? (short)0 : previous.Amount,
             previousWorldItemAmount: weapon.Amount,
