@@ -1,5 +1,6 @@
-﻿using GameInterface.Services.MobileParties.Patches;
-using GameInterface.Services.SiegeEvents.Patches;
+﻿using Coop.Api.Messaging;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.MobileParties.Patches;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -33,6 +34,13 @@ public interface ISiegeBreakOut
 
 public class SiegeBreakOut : ISiegeBreakOut
 {
+    private readonly IMessageBroker messageBroker;
+
+    public SiegeBreakOut(IMessageBroker messageBroker)
+    {
+        this.messageBroker = messageBroker;
+    }
+
     public int GetRequiredCasualties(MobileParty party, bool isFromPort) => Math.Max(0,
         Campaign.Current.Models.TroopSacrificeModel.GetLostTroopCountForBreakingOutOfBesiegedSettlement(
             party, party.CurrentSettlement.SiegeEvent, isFromPort).RoundedResultNumber);
@@ -164,7 +172,7 @@ public class SiegeBreakOut : ISiegeBreakOut
     public void Continue()
     {
         // Clear the defend order before closing menus so the same siege cannot reopen the encounter.
-        SiegeEntryFlowPatches.HoldAfterSiegeLeave(MobileParty.MainParty);
+        MobileParty.MainParty.HoldAndPublish(messageBroker);
         if (PlayerSiege.PlayerSiegeEvent != null) PlayerSiege.FinalizePlayerSiege();
         PlayerLeaveSettlementPatch.RequestLeave();
     }

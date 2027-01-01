@@ -6,6 +6,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Utils.Commands;
 #if DEBUG
+using GameInterface.Services.Alleys.Commands;
 using SandBox;
 using SandBox.Conversation.MissionLogics;
 using TaleWorlds.Library;
@@ -44,8 +45,8 @@ public class LocationDebugCommand
         public CoopCommandSide Side => CoopCommandSide.Client;
         public IExpectedArgs[] ExpectedArgs { get; } =
         {
-            new ExpectedArgs("character_id", "Character id from location.list_characters, e.g. gangster_1."),
-            new ExpectedArgs("alley_index", "Optional zero-based index from alley.list.", isRequired: false),
+            new ExpectedArgs("characterId", "Character id from location.list_characters, e.g. gangster_1."),
+            new ExpectedArgs("alleyIndex", "Optional zero-based index from alley.list.", isRequired: false),
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -59,23 +60,22 @@ public class LocationDebugCommand
             if (!mission.IsAgentInteractionAllowed()) return Failed("Agent interaction is blocked.");
 
             Alley alley = null;
-            if (args.Count > 1)
-            {
-                var alleys = Settlement.CurrentSettlement?.Alleys;
-                if (alleys == null || !int.TryParse(args[1], out var index) || index < 0 || index >= alleys.Count)
-                    return Failed("Choose an alley index from coop.debug.alley.list.");
-                alley = alleys[index];
-            }
+            if (args.Count > 1 && !AlleyDebugCommand.TryGetAlley(Settlement.CurrentSettlement, args[1], out alley, out var error))
+                return Failed(error);
 
             var target = mission.Agents
-                .Where(agent => agent.IsHuman && agent.IsActive() && agent.Character is CharacterObject character &&
-                    !character.IsHero && character.StringId == args[0] &&
-                    (alley == null || agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley == alley))
+                .Where(agent => agent.IsHuman && agent.IsActive())
+                .Where(agent => agent.Character is CharacterObject { IsHero: false } character && character.StringId == args[0])
+                .Where(agent => alley == null || agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley == alley)
                 .OrderBy(agent => agent.GetDistanceTo(player))
                 .FirstOrDefault();
-            if (target == null) return Failed($"No active non-hero matches {args[0]}.");
+            if (target == null)
+            {
+                var filter = args.Count > 1 ? $" in alley {args[1]}" : "";
+                return Failed($"No active non-hero matches {args[0]}{filter}.");
+            }
 
-            // OnAgentInteraction checks distance and facing before starting the conversation.
+            // Vanilla requires distance > 0.2 and < 2. Some animations also require the look directions to differ by more than 45 degrees.
             var facing = target.GetMovementDirection().ToVec3();
             (player.MountAgent ?? player).TeleportToPosition(target.Position + (facing * 1.5f));
             player.LookDirection = facing * -1f;
@@ -83,7 +83,7 @@ public class LocationDebugCommand
             var picked = $"character={target.Character.StringId} index={target.Index}";
             return logic.ConversationManager.IsConversationInProgress
                 ? Succeeded($"Talking to {picked}")
-                : Failed($"Could not talk to {picked}");
+                : Failed($"Could not talk to {picked} mode={mission.Mode} enemy={target.IsEnemyOf(player)} distance={target.GetDistanceTo(player):0.00}");
         }
     }
 #endif

@@ -358,6 +358,7 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="호스트 저장 데이터를 불러오는 중..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="모듈 검증에 실패했습니다!&#xA;이유: {REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_password_needed" text="이 서버에 접속하려면 비밀번호가 필요합니다. 서버 소유자에게 문의하세요." /> <!-- This server needs a password. Ask its owner. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}에서 {NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop이 패치를 적용하지 못했습니다." /> <!-- Coop could not apply its patches. -->
@@ -369,6 +370,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="플레이어 제어 등록 중..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="서버가 연결을 거부했습니다." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="서버 비밀번호가 올바르지 않습니다." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="서버가 가득 찼습니다. 나중에 다시 시도하십시오." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="서버에 다시 연결하는 중..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="호스트 저장 데이터를 받았습니다." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="캐릭터를 호스트로 보내는 중..." /> <!-- Sending your character to the host... -->
@@ -427,7 +429,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="대화 중에는 버그를 신고할 수 없습니다." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="친구 초대" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="갇혔어요" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="부대를 포로 상태, 전투, 공성 진지, 정착지 또는 따라가는 군대에서 강제로 빼내시겠습니까?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="부대를 전투, 공성 캠프, 정착지 또는 따라가는 군대에서 강제로 이탈시키겠습니까? 아직 누군가에게 붙잡혀 있다면 포로로 남습니다." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="클라이언트에서는 캠페인 설정을 관리할 수 없습니다. 호스트가 관리합니다." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="정착지 안에서는 일일 골드 변동이 비활성화됨 (모드 설정)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="은신처 전투의 동기화가 끝나지 않았습니다. 다시 참여해 보십시오." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -553,6 +555,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="Coop 설정" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="서버 대여" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="Coop 버그 신고" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="싱글 플레이를 시작하기 전에 Bannerlord를 다시 시작하세요. 다시 시작할 때까지 협동 모드의 변경 사항이 유지되어 게임을 저장할 수 없습니다." /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC로 만들어져 War Sails를 끈 상태에서는 불러올 수 없습니다. NavalDLC 없이 만든 저장 파일로 호스팅하거나 War Sails를 켜십시오." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC 없이 만들어졌으며, 캠페인에 나중에 추가할 수 없습니다. NavalDLC로 만든 저장 파일로 호스팅하거나 War Sails를 끄십시오." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop은 추가 모듈과 함께 사용하면 불안정할 수 있습니다. 다음 활성 모듈은 지원되지 않습니다:&#xA;&#xA;{MODULES}&#xA;&#xA;계속 진행할 경우 그에 따른 위험은 본인이 부담합니다." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -680,6 +683,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="협동 서버를 시작하는 중입니다. 서버가 준비되면 자동으로 참여합니다" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="호스트와의 Steam 연결을 설정할 수 없으며, 대신 사용할 공개 주소도 호스트가 공유하지 않았습니다" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="침입이 완료되기 전에 공성전 상황이 바뀌었습니다. 그곳까지 가는 동안 이미 소대 {LOST}명을 잃었습니다." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="공성전 상황이 바뀌었습니다. 수비군을 도울 방법을 다시 선택하십시오." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="공성 야영지에 더 가까이 가서 다시 시도하십시오." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="요새 공격이 시작되지 않았습니다. 다시 시도하려면 공격을 누르십시오." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="요새 공격이 시작됩니다." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="요새 전투가 시작되었습니다. 결과를 보게 됩니다." /> <!-- The keep battle has started. You will see the result. -->
@@ -690,8 +695,12 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="요새 소대가 준비되었습니다. 다른 플레이어를 기다리는 중입니다." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 공격하여 {SECONDS}초 안에 소대를 최대 {TROOP_COUNT}명 선택하십시오." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 요새에 더 이상 자리가 없어 결과를 보게 됩니다." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="당신의 부대는 더 이상 이 정착지를 포위하고 있지 않습니다." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="공성전 지휘관만 공격을 명령할 수 있습니다." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="플레이어가 이 공성전에 관여하는 동안에는 사용할 수 없습니다." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="현재 공성전이 끝날 때까지 기다리십시오." /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="전투가 시작되었습니다. 공성 진영을 공격하여 성벽 밖에서 수비군에 합류하십시오." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="성벽 밖에서 안전한 위치를 찾지 못했습니다. 캠페인 지도로 돌아갑니다." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="다른 플레이어를 기다리는 시간이 초과되었습니다. 캠페인 지도로 돌아갑니다." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="클랜 지도자 임명" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="당신의 가문에 자격 있는 후계자가 없습니다. {HERO}이(가) 자신의 캐릭터를 유지한 채 클랜을 이끌게 됩니다. 당신의 여정은 끝나며, 다시 참여할 때 새 캐릭터를 만들게 됩니다." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="새 클랜 지도자 임명" /> <!-- Appoint a New Clan Leader -->
@@ -709,12 +718,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="일시 정지됨" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="교역이나 평화에 대해 이야기합시다." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="포로 상태를 복구하지 못했습니다: {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="로컬 조우를 초기화하지 못했습니다: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="멈춰 있던 게임 메뉴에서 나왔습니다." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="게임 메뉴에서 나가지 못했습니다: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[갇힘 해제] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="아직 포로 상태입니다." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="적대적 행동을 시작할 수 없습니다: 마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="자원자를 강제 모집할 수 없습니다: 마을의 가구수가 너무 적습니다." /> <!-- Unable to force volunteers: the village hearth is too low. -->

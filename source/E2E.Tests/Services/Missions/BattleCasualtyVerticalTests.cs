@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
@@ -16,12 +16,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// Phase D: the "back up to the server" end of the battle vertical. A battle casualty reported by an owner
-/// (<c>NetworkRequestBattleCasualty</c>) must be applied to the SERVER's authoritative map-event roster — the
-/// point where the mission-side outcome syncs back to the campaign. Exercises the real server pipeline
-/// (<c>BattleCasualtyHandler</c> resolving the troop character through <c>IObjectManager</c> →
-/// <c>MapEventParty.OnTroopKilled</c>), including the character-keyed matching that fixed the descriptor-churn
-/// KeyNotFound crash. The casualty is addressed purely by coop object id — never a raw StringId.
+/// A casualty report must still reach the server's map-event roster after a rebuild replaces the spawn seed.
 /// </summary>
 public class BattleCasualtyVerticalTests : MissionTestEnvironment
 {
@@ -38,7 +33,6 @@ public class BattleCasualtyVerticalTests : MissionTestEnvironment
             var party = mapEvent.DefenderSide.Parties[0];
             Assert.True(Server.ObjectManager.TryGetId(party, out var partyId));
 
-            // A troop character known to the object manager — the coop identity the casualty is keyed on.
             var troop = Server.CreateRegisteredObject<CharacterObject>("e2e_troop");
             Assert.True(Server.ObjectManager.TryGetId(troop, out var troopId));
 
@@ -54,10 +48,12 @@ public class BattleCasualtyVerticalTests : MissionTestEnvironment
             var broker = Server.Resolve<IMessageBroker>();
             broker.Subscribe<OnTroopKilledAttempted>(_ => applied++);
 
-            // An owner reports one of them as a (non-wounded) casualty, addressed by the character's object id.
-            broker.Publish(this, new NetworkRequestBattleCasualty(partyId, troopId, wounded: false));
+            var seed = party.Troops.FindIndexOfCharacter(troop).UniqueSeed;
+            party.Update();
+            Assert.DoesNotContain(party.Troops, element => element.Descriptor.UniqueSeed == seed);
+            broker.Publish(this, new NetworkRequestBattleCasualty(partyId, troopId, wounded: false, troopSeed: seed));
 
-            Assert.True(applied > 0, "BattleCasualtyHandler did not apply the casualty on the server");
+            Assert.Equal(1, applied);
             Assert.Equal(1, CountLive(party.Troops, troop)); // one killed in the authoritative roster
             Assert.Equal(casualtiesBefore + 1, mapEvent.DefenderSide.TroopCasualties);
         });

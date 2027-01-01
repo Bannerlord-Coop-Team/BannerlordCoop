@@ -1,5 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.Settlements.Interfaces;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -81,10 +83,12 @@ internal class PoachersQuestEventPatches
                     if (hero.IsPrisoner) EndCaptivityAction.ApplyByPeace(hero);
                 }, context: nameof(PoachersQuestEventPatches));
         }
-        else if (Campaign.Current.CurrentMenuContext?.GameMenu.StringId == "army_of_poachers_village")
+        else if (Campaign.Current.CurrentMenuContext?.GameMenu?.StringId == "army_of_poachers_village")
         {
-            // Replay runs under AllowedThread, so forcing the player out would only move the client party.
-            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+            // EndPlayerEncounter leaves the village once the battle results close.
+            if (StagedBattleResultUpdatePatch.HoldsBattleResultEncounter(PlayerEncounter.Current)) return false;
+            if (!ContainerProvider.TryResolve<ISettlementInterface>(out var settlements)) return true;
+            settlements.LeaveQuestVillage();
         }
 
         return false;

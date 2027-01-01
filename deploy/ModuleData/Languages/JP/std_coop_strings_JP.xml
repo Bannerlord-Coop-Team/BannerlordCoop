@@ -358,6 +358,7 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="ホストのセーブデータを読み込んでいます..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="モジュールの検証に失敗しました！&#xA;理由：{REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_password_needed" text="このサーバーにはパスワードが必要です。サーバーの所有者にお問い合わせください。" /> <!-- This server needs a password. Ask its owner. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coopはパッチを適用できませんでした。" /> <!-- Coop could not apply its patches. -->
@@ -369,6 +370,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="サーバーが接続を拒否しました。" /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="サーバーのパスワードが正しくありません。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="サーバーは満員です。しばらくしてからもう一度お試しください。" /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="サーバーへの接続を再試行しています..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="ホストのセーブデータを受信しました。" /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="キャラクターをホストに送信しています..." /> <!-- Sending your character to the host... -->
@@ -427,7 +429,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="会話中はバグを報告できません。" /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="フレンドを招待" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="動けなくなった" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="捕虜状態、バトル、攻城キャンプ、集落、追従中の軍隊から部隊を強制的に離脱させますか？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="部隊を戦闘、包囲陣地、集落、または追従中の軍勢から強制的に離脱させますか？ 拘束されている場合は捕虜のままです。" /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="クライアントではキャンペーンオプションを管理できません。ホストが管理します。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="集落内での毎日のゴールド変動は無効です（MOD設定）" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="隠れ家のバトルの同期が完了していません。もう一度参加してみてください。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -553,6 +555,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="Coopオプション" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="サーバーをレンタル" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="Coopのバグを報告" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="シングルプレイを始める前に、Bannerlordを再起動してください。再起動するまで協力プレイの変更が有効なため、ゲームをセーブできません。" /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="セーブデータ「{SAVE_NAME}」はNavalDLCを使用して作成されたため、War Sailsが無効の状態では読み込めません。NavalDLCなしで作成したセーブデータをホストするか、War Sailsを有効にしてください。" /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="セーブデータ「{SAVE_NAME}」はNavalDLCなしで作成されており、キャンペーンに後から追加することはできません。NavalDLCを使用して作成したセーブデータをホストするか、War Sailsを無効にしてください。" /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coopは追加のモジュールと併用すると不安定になる場合があります。以下の有効なモジュールはサポートされていません：&#xA;&#xA;{MODULES}&#xA;&#xA;続行する場合は自己責任でお願いします。" /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -680,6 +683,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="協力プレイサーバーを起動しています。起動が完了すると自動的に参加します" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="ホストへのSteam接続を設定できず、ホストは代替となる公開アドレスを共有していません" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="乱入が完了する前に攻城戦の状況が変わりました。到達するまでにすでに{LOST}人の兵士ユニットを失っています。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="包囲の状況が変わりました。守備側をどう支援するか、もう一度選んでください。" /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="包囲軍の野営地に近づいてから、もう一度試してください。" /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="要塞への攻撃が開始されませんでした。もう一度試すには「攻撃」を押してください。" /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="要塞への攻撃を開始します。" /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="要塞でのバトルが始まりました。結果が表示されます。" /> <!-- The keep battle has started. You will see the result. -->
@@ -690,8 +695,12 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="要塞に向かう兵士ユニットの準備ができました。他のプレイヤーを待っています。" /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="防壁を制圧しました。防衛側は要塞へ後退しました。「攻撃」を押して、{SECONDS}秒以内に兵士ユニットを最大{TROOP_COUNT}人選択してください。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="防壁を制圧しました。防衛側は要塞へ後退しました。要塞にはあなたが入る余地がないため、結果が表示されます。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="あなたの部隊はもうこの居住地を包囲していません。" /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="攻撃を指揮できるのは攻城戦の指揮官のみです。" /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="この攻城戦にプレイヤーが関わっている間は利用できません。" /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="現在の攻城戦が終わるまでお待ちください。" /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="戦闘はすでに始まっています。攻城軍の陣地を襲撃し、城壁の外で守備隊に加わってください。" /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="城壁の外に安全な場所が見つかりませんでした。キャンペーンマップに戻ります。" /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="他のプレイヤーの待機時間が切れました。キャンペーンマップに戻ります。" /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="クランリーダーを任命" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="あなたの家系には条件を満たす跡継ぎがいません。{HERO}は自分のキャラクターのまま、あなたのクランを率いることになります。あなたの旅は終わり、再参加時に新しいキャラクターを作成します。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="新しいクランリーダーを任命" /> <!-- Appoint a New Clan Leader -->
@@ -709,12 +718,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="一時停止中" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="マップ時間：{MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="交易か和平について話し合おう。" /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="サーバーによる捕虜状態の解除を待っています。ローカルの状態は解除処理によって復元されます。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="捕虜状態を復元できませんでした：{ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="ローカルの集落／遭遇の状態をクリアしました。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="ローカルの遭遇をクリアできませんでした：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="動けなくなったゲームメニューを終了しました。" /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="ゲームメニューを終了できませんでした：{ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[脱出] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="まだ捕虜の身です。" /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="敵対的な行動を開始できません：この村は最近の敵対行為から回復中です。" /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="敵対的な行動を開始できません。" /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="志願兵を強制徴募できません：村の暖炉（世帯数）が少なすぎます。" /> <!-- Unable to force volunteers: the village hearth is too low. -->

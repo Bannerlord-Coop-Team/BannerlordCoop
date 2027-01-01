@@ -13,7 +13,6 @@ internal class TownSync : IAutoSync
     public TownSync(AutoSyncRegistry AutoSyncRegistry)
     {
         //// Fields
-        AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._prosperity)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._isCastle)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town.GarrisonAutoRecruitmentIsEnabled)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._ownerClan)));
@@ -26,6 +25,7 @@ internal class TownSync : IAutoSync
         //AutoSyncRegistry.AddField(AccessTools.Field(typeof(Town), nameof(Town._marketData))); // readonly
 
         //// Properties
+        AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Town), nameof(Town.Prosperity)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Town), nameof(Town.Governor)));
         //AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Town), nameof(Town.TradeTaxAccumulated))); // Handled by coalescer
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Town), nameof(Town.Security)));

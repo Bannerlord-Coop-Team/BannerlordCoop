@@ -174,6 +174,7 @@ public sealed class LiveTestUi : ILiveTestUi
     }
 
     private bool SameTarget(UiWidget a, UiWidget b) =>
+        ReferenceEquals(a.NotificationScene, b.NotificationScene) &&
         a.Type == b.Type && a.Text == b.Text && a.Value == b.Value && a.FullText == b.FullText && a.FullValue == b.FullValue && a.Redacted == b.Redacted &&
         a.Minimum == b.Minimum && a.Maximum == b.Maximum && a.Step == b.Step &&
         Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1 &&

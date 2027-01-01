@@ -6,8 +6,11 @@ using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
+using Missions.Battles;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -54,11 +57,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             Assert.Null(Campaign.Current.GameMenuManager.GetLeaveMenuOption(context));
         });
 
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, join.Request), SceneMethods);
-        join.Client.Call(() => join.Client.PumpGameThread(), WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
-
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        Approve(join);
         join.Client.Call(() =>
         {
             var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
@@ -76,6 +75,54 @@ public class PendingSiegeJoinTests : MapEventTestBase
         }, WithoutNetworkDelivery());
 
         Assert.Equal(join.MobilePartyId, Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>()).PartyId);
+    }
+
+    [Fact]
+    public void SiegeJoin_BeforeTheFirstMission_RefusedExteriorRetryKeepsTheBesiegerInTheCamp()
+    {
+        var join = BeginJoin();
+        Approve(join);
+
+        join.Client.Call(() =>
+        {
+            var controller = join.Client.Resolve<CoopBattleController>();
+            var id = join.Request.MapEventId;
+            Assert.True(controller.Session.TryBegin(id));
+            var defenders = new CoopTroopSupplier(id, BattleSideEnum.Defender, join.Client.ObjectManager, null!);
+            var attackers = new CoopTroopSupplier(id, BattleSideEnum.Attacker, join.Client.ObjectManager, null!);
+            var relief = new SiegeReliefDeployment(defenders, attackers, BattleSideEnum.Attacker, isLateJoin: false,
+                controller.PendingAttackerPositions);
+            void SetReserve(bool outside)
+            {
+                var party = new PartyReserve(join.MobilePartyId, 0, Array.Empty<TroopReserveEntry>(),
+                    isReceiverPlayerParty: true, deployOutside: outside);
+                attackers.SetReserve(new[] { party }, 0, 1, 100);
+            }
+
+            SetReserve(false);
+            Assert.Equal(SiegeEntryResult.Entered, controller.SiegeDeployment.TryEnter(relief, deadlinePassed: false));
+            SetReserve(true);
+            Assert.True(relief.EnterOutside);
+            controller.SiegeDeployment.ReportRefused(relief);
+        });
+        Assert.Equal(new[] { true, false }, join.Client.NetworkSentMessages
+            .GetMessages<NetworkSiegeDeploymentResult>().Select(result => result.Accepted));
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
+            var battle = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            Assert.Same(battle.AttackerSide, party.Party.MapEventSide);
+            Assert.Same(battle.MapEventSettlement.SiegeEvent.BesiegerCamp, party.BesiegerCamp);
+        });
+    }
+
+    private void Approve(PendingJoin join)
+    {
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, join.Request), SceneMethods);
+        join.Client.Call(() => join.Client.PumpGameThread(), WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
     }
 
     [Fact]
@@ -111,10 +158,25 @@ public class PendingSiegeJoinTests : MapEventTestBase
         Assert.Equal(reserved.ReservationId, released.ReservationId);
     }
 
-    private PendingJoin BeginJoin()
+    [Fact]
+    public void JoinContinuingSiege_AfterAiReliefAttacksTheCamp_StillJoinsTheBesiegers()
+    {
+        var join = BeginJoin(withAiRelief: true);
+        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, join.Request), SceneMethods);
+        join.Client.Call(() =>
+        {
+            join.Client.PumpGameThread();
+            var battle = join.Client.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            Assert.Same(battle.AttackerSide, PartyBase.MainParty.MapEventSide);
+            Assert.Same(battle.MapEventSettlement.SiegeEvent.BesiegerCamp, MobileParty.MainParty.BesiegerCamp);
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+        }, WithoutNetworkDelivery().Concat(SceneMethods).ToArray());
+    }
+
+    private PendingJoin BeginJoin(bool withAiRelief = false)
     {
         var client = Clients.First();
-        var (mapEventId, settlementId) = CreateSiegeJoinBattle();
+        var (mapEventId, settlementId) = CreateSiegeJoinBattle(withAiRelief);
         var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         client.NetworkSentMessages.Clear();
@@ -123,7 +185,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
             Campaign.Current.MapStateData ??= new MapStateData();
             var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
-            Assert.Equal(MapEvent.BattleTypes.Siege, mapEvent.EventType);
+            Assert.Equal(withAiRelief ? MapEvent.BattleTypes.SiegeOutside : MapEvent.BattleTypes.Siege, mapEvent.EventType);
 
             var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             encounter._encounteredParty = mapEvent.DefenderSide.LeaderParty;
@@ -173,12 +235,13 @@ public class PendingSiegeJoinTests : MapEventTestBase
     /// <summary>The client's pending request and the corresponding campaign objects.</summary>
     private sealed record PendingJoin(EnvironmentInstance Client, string MobilePartyId, NetworkRequestJoinBattle Request);
 
-    private (string MapEventId, string SettlementId) CreateSiegeJoinBattle()
+    private (string MapEventId, string SettlementId) CreateSiegeJoinBattle(bool withAiRelief)
     {
         // Start the native battle with its leaders. The harness has no campaign to search for other siege parties.
         var componentType = typeof(SiegeAssaultEventComponent);
         var disabledMethods = MapEventDisabledMethods
             .Concat(SiegeCreationDisabledMethods)
+            .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)))
             .Append(AccessTools.Method(componentType, nameof(SiegeAssaultEventComponent.AddMapEventParties)))
             .Append(AccessTools.Method(componentType, nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)))
             .ToArray();
@@ -192,6 +255,11 @@ public class PendingSiegeJoinTests : MapEventTestBase
             besieger._besiegerCamp = settlement.SiegeEvent.BesiegerCamp;
             var mapEvent = SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, settlement.Party).MapEvent;
             Assert.Equal(MapEvent.BattleTypes.Siege, mapEvent.EventType);
+            if (withAiRelief)
+            {
+                GameObjectCreator.CreateInitializedObject<MobileParty>().Party.MapEventSide = mapEvent.DefenderSide;
+                Assert.Equal(MapEvent.BattleTypes.SiegeOutside, mapEvent.EventType);
+            }
             Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
             Assert.True(Server.ObjectManager.TryGetId(settlement, out settlementId));
         }, disabledMethods);

@@ -1,11 +1,9 @@
 ﻿using Common;
-using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Workshops.Messages;
-using Serilog;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
 
@@ -20,7 +18,6 @@ namespace GameInterface.Services.Workshops.Handlers
         private readonly IMessageBroker messageBroker;
         private readonly IObjectManager objectManager;
         private readonly INetwork network;
-        private readonly ILogger Logger = LogManager.GetLogger<WorkshopHandler>();
 
         public WorkshopHandler(IMessageBroker messageBroker, IObjectManager objectManager, INetwork network)
         {
@@ -47,16 +44,14 @@ namespace GameInterface.Services.Workshops.Handlers
         {
             var payload = obj.What.Data;
 
-            if (objectManager.TryGetObject(payload.SettlementHandle, out Settlement settlement) == false) {
-                return;
-            }
-            
-            GameThread.Run(() =>
+            GameThread.RunSafe(() =>
             {
+                if (!objectManager.TryGetObjectWithLogging<Settlement>(payload.SettlementHandle, out var settlement)) return;
+
                 using (new AllowedThread())
                 {
-                    var Workshop = new Workshop(settlement, payload.Tag);
-                    objectManager.AddExisting(payload.WorkshopId, Workshop, payload.WorkshopHandle);
+                    var workshop = new Workshop(settlement, payload.Tag);
+                    objectManager.AddExisting(payload.WorkshopId, workshop, payload.WorkshopHandle);
                 }
             });
         }

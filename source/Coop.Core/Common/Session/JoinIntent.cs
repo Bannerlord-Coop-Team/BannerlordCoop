@@ -14,4 +14,7 @@ public enum JoinIntent
 
     /// <summary>This instance hosted, and is connecting to its own standalone server process.</summary>
     HostLoopback,
+
+    /// <summary>A client started without the join menu.</summary>
+    AutoConnect,
 }

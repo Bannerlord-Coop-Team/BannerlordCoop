@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Commands;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyBases.Extensions;
 using Missions.Agents.Packets;
 using Newtonsoft.Json;
 #if DEBUG
@@ -233,6 +234,45 @@ internal static class BattleDebugCommands
 #endif
 
 #if DEBUG
+    /// <summary>Reduces one finite pile before Ready. Peers only receive counts included in SiegeMachineStateReplicator snapshots.</summary>
+    public sealed class LimitSiegeAmmoCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+        public string Name => "limit_siege_ammo";
+        public string Description => "Limits loose rounds on a deployed trebuchet or mangonel. Peers only receive counts that SiegeMachineStateReplicator snapshots.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("machine_id", "Deployed weapon id from dump_machines all."),
+            new ExpectedArgs("count", "Positive number of rounds to leave in the pile.")
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var battle = mission?.GetMissionBehavior<CoopBattleController>();
+            if (mission?.IsSiegeBattle != true || battle?.Session.IsLocalHost != true || battle.Deployment.IsCommitted)
+                return Failed("Run on the mission host during siege deployment.");
+            if (!int.TryParse(args[0], out int id) || !int.TryParse(args[1], out int count) || count < 1)
+                return Failed("Expected a weapon id and a positive count.");
+
+            var weapon = mission.MissionObjects.OfType<RangedSiegeWeapon>().FirstOrDefault(w => w.Id.Id == id);
+            if (weapon == null) return Failed("No ranged siege weapon with that id.");
+            bool hasFinitePile = SiegeInteractionDebugBehavior.HasLooseAmmoPile(weapon) &&
+                weapon.StartingAmmoCount > 0 && weapon.AmmoPickUpPoints.Count > 0;
+            if (!hasFinitePile || !weapon.GameEntity.IsVisibleIncludeParents())
+                return Failed("Expected a visible trebuchet or mangonel with a finite pile.");
+            if (count > weapon.AmmoCount) return Failed("The pile has fewer rounds than that.");
+
+            int before = weapon.AmmoCount;
+            weapon.SetAmmo(count);
+            return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
+            {
+                weaponId = id, before, remaining = weapon.AmmoCount
+            }));
+        }
+    }
+
     public sealed class SiegeInteractionObserveCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.battle";
@@ -329,11 +369,14 @@ internal static class BattleDebugCommands
 
     public sealed class SiegeInteractionRequestCoopCommand : ICoopCommand
     {
-        private static readonly string[] AttackerActions = { "capture", "dismount", "man", "handler-stop", "restore" };
+        private static readonly string[] AttackerActions =
+        {
+            "capture", "dismount", "man", "handler-stop", "handler-fire", "handler-reload", "restore"
+        };
         private static readonly string[] DefenderOnlyActions =
         {
             "stage", "approach", "aim", "watch", "arm-use", "arm-stop", "use", "fire", "attack", "stop",
-            "handler-use", "handler-fire", "handler-reload", "prepare-arrows", "handler-throw"
+            "handler-use", "prepare-arrows", "handler-throw"
         };
 
         private readonly IPlayerManager players;
@@ -1618,6 +1661,86 @@ internal static class BattleDebugCommands
         }
     }
 #endif
+
+    internal sealed class SiegeSpawnDiagnostics : MissionLogic
+    {
+        internal readonly Dictionary<Agent, Vec3> PlayerSpawns = new();
+        internal readonly List<(string PartyId, Vec3 Position)> TroopSpawns = new();
+
+        public override void OnAgentBuild(Agent agent, Banner banner)
+        {
+            if (agent.Origin is not CoopAgentOrigin origin || origin.Party?.IsPlayerParty() != true) return;
+            if (agent.Character == origin.Party.LeaderHero?.CharacterObject)
+                PlayerSpawns[agent] = agent.Position;
+            else if (agent.IsHuman)
+                TroopSpawns.Add((origin.MapEventPartyId, agent.Position));
+        }
+    }
+
+    /// <summary>Compares initial and current player positions on each peer, including the castle navigation group.</summary>
+    public sealed class SiegeSpawnsCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+        public string Name => "siege_spawns";
+        public string Description => "Reports player spawn positions relative to the castle and attacking army.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var relief = mission?.GetMissionBehavior<SiegeReliefDeployment>();
+            var spawns = mission?.GetMissionBehavior<SiegeSpawnDiagnostics>();
+            if (relief == null || spawns == null) return Failed("No active walls assault.");
+
+            var markers = relief.AttackerMarkers(out _);
+            var gate = mission.Scene.FindEntityWithTag("outer_gate")?.GetGlobalFrame().origin;
+            var attackers = mission.Agents
+                .Where(agent => agent.IsActive() && agent.IsHuman && agent.Team?.Side == BattleSideEnum.Attacker)
+                .Select(agent => agent.Position.AsVec2).ToArray();
+
+            object Describe(Vec3 position)
+            {
+                bool valid = SiegeReliefDeployment.TryGetFace(mission, position, out int group);
+                return new
+                {
+                    position.X,
+                    position.Y,
+                    position.Z,
+                    group,
+                    valid,
+                    outside = valid && SiegeReliefDeployment.IsExterior(group),
+                    gateDistance = gate?.AsVec2.Distance(position.AsVec2),
+                    nearestMarker = markers.Count == 0 ? (float?)null : markers.Min(point => point.Distance(position.AsVec2)),
+                    nearestAttacker = attackers.Length == 0 ? (float?)null : attackers.Min(point => point.Distance(position.AsVec2))
+                };
+            }
+
+            var players = spawns.PlayerSpawns.Where(pair => pair.Key.IsActive()).Select(pair => new
+            {
+                party = ((CoopAgentOrigin)pair.Key.Origin).MapEventPartyId,
+                local = pair.Key == mission.MainAgent,
+                side = pair.Key.Team?.Side.ToString(),
+                spawn = Describe(pair.Value),
+                current = Describe(pair.Key.Position)
+            });
+            return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
+            {
+                relief.EnterOutside,
+                mission.IsDeploymentFinished,
+                markerCount = markers.Count,
+                players,
+                troops = spawns.TroopSpawns.GroupBy(spawn => spawn.PartyId).Select(group => new
+                {
+                    party = group.Key,
+                    count = group.Count(),
+                    outside = group.Count(spawn => SiegeReliefDeployment.TryGetFace(mission, spawn.Position, out int face)
+                        && SiegeReliefDeployment.IsExterior(face)),
+                    last = Describe(group.Last().Position)
+                })
+            }));
+        }
+    }
 
     public sealed class StateCoopCommand : ICoopCommand
     {

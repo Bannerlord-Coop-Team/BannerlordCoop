@@ -11,6 +11,21 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
 
+/// <summary>The last committed pointer and remaining troop seeds when a party changes hands.</summary>
+public readonly struct DroppedParty
+{
+    public readonly string PartyId;
+    public readonly int Committed;
+    public readonly int[] UnfieldedSeeds;
+
+    public DroppedParty(string partyId, int committed, int[] unfieldedSeeds)
+    {
+        PartyId = partyId;
+        Committed = committed;
+        UnfieldedSeeds = unfieldedSeeds;
+    }
+}
+
 /// <summary>
 /// A coop battle's troop supplier for one side: instead of pulling from the local <c>MapEventSide</c> pool
 /// (as the native <c>PartyGroupTroopSupplier</c> does), it serves troops the SERVER committed — fed in over
@@ -126,6 +141,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private sealed class PartyState
     {
         public string PartyId;
+        public bool DeployOutside;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
         // The next entry to hand out. Entries before it can still be queued, so ledger reports use GetCommittedSupply.
         public int Supplied;
@@ -189,14 +205,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// A party's pointer never rewinds: if we have already supplied further than a (possibly stale) resend
     /// carries, we keep our local pointer — see the monotonic resume below.
     /// <para>
-    /// Returns the committed supply for each dropped party. Capturing it under the same lock as the
-    /// replacement keeps the flush in sync with the last troop committed before the party changed hands.
+    /// Capture each dropped party's committed pointer and unfielded seeds under the same lock so the flush
+    /// and the returning owner start at the same troop.
     /// </para>
     /// </summary>
-    public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
+    public IReadOnlyList<DroppedParty> SetReserve(IReadOnlyList<PartyReserve> reserve,
         int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0)
     {
-        var dropped = new List<(string PartyId, int Committed)>();
+        var dropped = new List<DroppedParty>();
         lock (gate)
         {
             sideTotalTroops = Math.Max(0, sideTotal);
@@ -228,6 +244,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     var state = new PartyState
                     {
                         PartyId = party.PartyId,
+                        DeployOutside = party.DeployOutside,
                         Entries = entries,
                         Supplied = supplied,
                         ServerSupplied = Math.Min(supplied, Math.Max(party.SuppliedCount, local?.ServerSupplied ?? 0)),
@@ -265,9 +282,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             populated = true;
             reserveRevision++;
 
-            // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
+            // The native queue still counts as unfielded. Capture the tail before removing its origins.
             foreach (var prior in priorParties.Values)
-                dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
+            {
+                int committed = GetCommittedSupply(prior);
+                var seeds = new int[prior.Entries.Length - committed];
+                for (int i = 0; i < seeds.Length; i++)
+                    seeds[i] = prior.Entries[committed + i].Seed;
+                dropped.Add(new DroppedParty(prior.PartyId, committed, seeds));
+            }
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
@@ -313,6 +336,16 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     /// <summary>Whether the server's reserve has arrived (counts/identity known and final).</summary>
     public bool IsPopulated { get { lock (gate) { return populated; } } }
+
+    internal bool? PlayerDeploysOutside
+    {
+        get { lock (gate) return parties.Find(party => party.PartyId == playerPartyId)?.DeployOutside; }
+    }
+
+    internal bool RequiresExterior
+    {
+        get { lock (gate) return parties.Exists(party => party.DeployOutside); }
+    }
 
     /// <summary>The server-authored reserve id of this client's own party, when it belongs to this side.</summary>
     public string PlayerPartyId { get { lock (gate) { return playerPartyId; } } }
@@ -456,7 +489,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     if (partyIndex < 0) break;
 
                     var party = parties[partyIndex];
-                    var origin = CreateOrigin(party.Entries[previewPointers[partyIndex]], party.PartyId);
+                    var origin = CreateOrigin(party.Entries[previewPointers[partyIndex]], party);
                     int slots = SlotsForOrigin(origin);
                     if (slots > slotBudget) return action(origins);
 
@@ -531,7 +564,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             {
                 if (selected[i])
                 {
-                    var origin = CreateOrigin(party.Entries[i], partyId);
+                    var origin = CreateOrigin(party.Entries[i], party);
                     if (origin != null) origins.AddLast(origin);
                 }
                 party.Supplied = Math.Max(party.Supplied, i + 1);
@@ -704,7 +737,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 var party = GetNextPartyWithRemaining();
                 if (party == null) break;
 
-                var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+                var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 int slots = SlotsForOrigin(origin);
                 // Stop rather than skip: the supplied pointer advances sequentially, so a troop that does
                 // not fit now must remain unsupplied (wave-eligible) instead of being jumped over.
@@ -739,7 +772,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             var party = GetNextPartyWithRemaining();
             if (party == null) return null;
 
-            var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+            var origin = CreateOrigin(party.Entries[party.Supplied], party);
             party.Supplied++;
             if (origin != null) nativeSeeds.Add(origin.UniqueSeed);
             return origin;
@@ -791,7 +824,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 if (party.PartyId != partyId) continue;
                 if (party.Supplied >= party.Entries.Length) return null;
 
-                var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+                var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 party.Supplied++;
                 return origin;
             }
@@ -811,7 +844,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 if (partyIndex < 0) break;
 
                 var party = parties[partyIndex];
-                var origin = CreateOrigin(party.Entries[pointers[partyIndex]++], party.PartyId);
+                var origin = CreateOrigin(party.Entries[pointers[partyIndex]++], party);
                 if (origin != null) origins.Add(origin);
             }
         }
@@ -886,8 +919,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
 
-    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, string partyId)
+    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, PartyState state)
     {
+        string partyId = state.PartyId;
         if (!TryResolveCharacter(entry, out var character))
         {
             Logger.Warning("[TroopSupply] {Side} could not resolve character {CharId} (seed={Seed}) — not spawning",
@@ -899,7 +933,10 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         // It also carries this supplier, so removals feed back into NumRemovedTroops (the engine's
         // reinforcement quota) — see OnTroopWounded/Killed/Routed above.
         var party = ResolveParty(partyId);
-        var origin = new CoopAgentOrigin(character, party, -1, null, new UniqueTroopDescriptor(entry.Seed), partyId, this, entry.Health);
+        var origin = new CoopAgentOrigin(character, party, -1, null, new UniqueTroopDescriptor(entry.Seed), partyId, this, entry.Health)
+        {
+            DeployOutside = state.DeployOutside
+        };
         if (party == null)
             Logger.Warning("[TroopSupply] {Side} origin char={Char} (isHero={Hero}) got NULL party — partyId {PartyId} unresolvable → no team / not player-commanded",
                 Side, entry.CharacterId, character.IsHero, partyId);

@@ -1,6 +1,7 @@
 ﻿using Coop.Api.Commands;
 using Common;
 using Common.Extensions;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Utils.Commands;
 using System;
@@ -352,7 +353,7 @@ public class ArmyDebugCommand
             var leader = army.LeaderParty;
             if (leader?.MapFaction is not Kingdom kingdom || leader.MapEvent != null)
                 return Failed("Choose an army that belongs to a kingdom and is outside battle.");
-            if (!ArmyRemovalFixtureSetupCommand.IsIdleAlliedLord(party, kingdom))
+            if (!party.IsIdleAlliedLord(kingdom))
                 return Failed("Choose an idle lord party in the army's kingdom.");
 
             party.Position = leader.Position;

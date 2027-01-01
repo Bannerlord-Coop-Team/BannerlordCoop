@@ -18,6 +18,9 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
+    internal static readonly TextObject SiegeBusyTooltip =
+        new("{=str_coop_siege_relief_busy}Wait for the current siege battle to finish.");
+
     internal static readonly TextObject PendingJoinTooltip =
         new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
 
@@ -71,6 +74,14 @@ internal class JoinEncounterConditionPatch
         }
 
         if (ModInformation.IsServer || !__result) return;
+
+        var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+        if (battle?.IsClosedToNewParties() == true)
+        {
+            args.IsEnabled = false;
+            args.Tooltip = SiegeBusyTooltip;
+            return;
+        }
 
         DisableIfMainPartyJoinIsPending(args);
     }

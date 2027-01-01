@@ -28,6 +28,23 @@ public class MessageBrokerTests
     {
     }
 
+    /// <summary>Value-type message delivered to the generic override.</summary>
+    private readonly record struct ValueMessage(int Number) : IMessage;
+
+    /// <summary>Base handler for a subscriber that overrides a generic method.</summary>
+    private abstract class GenericSubscriber
+    {
+        public IMessage? Received { get; protected set; }
+
+        public abstract void Handle<T>(MessagePayload<T> payload) where T : IMessage;
+    }
+
+    /// <summary>Records the message delivered through the override.</summary>
+    private sealed class RecordingSubscriber : GenericSubscriber
+    {
+        public override void Handle<T>(MessagePayload<T> payload) => Received = payload.What;
+    }
+
     /// <summary>
     /// Subscriber whose instance method records what it received.
     /// </summary>
@@ -64,11 +81,13 @@ public class MessageBrokerTests
     /// <summary>
     /// Subscriber whose handler always throws, to exercise the failure logging of a publish.
     /// </summary>
-    private sealed class ThrowingSubscriber
+    private class ThrowingSubscriber
     {
         public int Received { get; private set; }
 
-        public void Handle(MessagePayload<ProbeMessage> payload)
+        public void Handle(MessagePayload<ProbeMessage> payload) => Handle<ProbeMessage>(payload);
+
+        public virtual void Handle<T>(MessagePayload<T> payload) where T : IMessage
         {
             Received++;
             throw new InvalidOperationException("probe handler failure");
@@ -473,6 +492,19 @@ public class MessageBrokerTests
     }
 
     [Fact]
+    public void Publish_WithAnOverriddenGenericHandler_DeliversTheMessageToTheOverride()
+    {
+        var broker = new MessageBroker();
+        GenericSubscriber subscriber = new RecordingSubscriber();
+        broker.Subscribe<ValueMessage>(subscriber.Handle<ValueMessage>);
+        var message = new ValueMessage(42);
+
+        broker.Publish(this, message);
+
+        Assert.Equal(message, Assert.IsType<ValueMessage>(subscriber.Received));
+    }
+
+    [Fact]
     public void Publish_WithAnUnrootedLambdaSubscription_DoesNotReachItAfterCollection()
     {
         var broker = new ProbeBroker();
@@ -517,17 +549,23 @@ public class MessageBrokerTests
         GC.KeepAlive(thrower);
     }
 
-    [Fact]
-    public void Publish_WhenAHandlerThrows_LogsTheHandlerExceptionInsteadOfTheReflectionWrapper()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Publish_WhenAHandlerThrows_LogsTheHandlerExceptionInsteadOfTheReflectionWrapper(bool virtualGeneric)
     {
         var broker = new ProbeBroker();
         var thrower = new ThrowingSubscriber();
-        broker.Subscribe<ProbeMessage>(thrower.Handle);
+        if (virtualGeneric)
+            broker.Subscribe<ProbeMessage>(thrower.Handle<ProbeMessage>);
+        else
+            broker.Subscribe<ProbeMessage>(thrower.Handle);
 
         var messages = PublishAndCaptureLog(broker);
 
         var failure = Assert.Single(messages, message => message.Contains("Failed to run \"Handle\" for \"ProbeMessage\""));
         Assert.Contains("probe handler failure", failure);
+        Assert.Contains("ThrowingSubscriber.Handle", failure);
         Assert.DoesNotContain(nameof(TargetInvocationException), failure);
         GC.KeepAlive(thrower);
     }
