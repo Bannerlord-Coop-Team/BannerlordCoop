@@ -20,6 +20,8 @@ namespace Missions.Agents.Messages
         [ProtoMember(3)]
         public string ItemObjectId { get; }
 
+        // ProtoMember 4 carried the item modifier and is reserved.
+
         [ProtoMember(5)]
         public Banner Banner { get; }
 

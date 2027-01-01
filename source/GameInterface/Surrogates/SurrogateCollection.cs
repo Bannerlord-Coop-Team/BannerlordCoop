@@ -26,8 +26,6 @@ public class SurrogateCollection : ISurrogateCollection
             AddSurrogate<CampaignVec2, CampaignVec2Surrogate>();
             AddSurrogate<Banner, BannerSurrogate>();
             AddSurrogate<CampaignTime, CampaignTimeSurrogate>();
-            AddSurrogate<ItemModifierGroup, ItemModifierGroupSurrogate>();
-            AddSurrogate<ItemModifier, ItemModifierSurrogate>();
             AddSurrogate<TextObject, TextObjectSurrogate>();
             AddSurrogate<EquipmentElement, EquipmentElementSurrogate>();
             AddSurrogate<Equipment, EquipmentSurrogate>();

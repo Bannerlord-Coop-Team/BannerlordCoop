@@ -525,7 +525,7 @@ public class EscortMerchantCaravanTests : IDisposable
     }
 
     [Fact]
-    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner()
+    public void EscortNoticeReachesOnlyTheQuestOwner()
     {
         const string text = "The caravan is ambushed";
         Accept();
