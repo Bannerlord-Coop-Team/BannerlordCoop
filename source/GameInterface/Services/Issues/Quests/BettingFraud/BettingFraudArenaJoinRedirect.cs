@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.UI;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -20,17 +19,11 @@ internal class BettingFraudArenaJoinRedirect : IArenaJoinRedirect
         this.questFeatureFlag = questFeatureFlag;
     }
 
-    public bool TryGetRedirectMenu(TournamentSessionSnapshot townSession, out string menuId)
+    public bool TryGetRedirectMenu(out string menuId)
     {
         menuId = null;
         // Quests are off in builds without TESTER, where the vanilla menu's quest patches are not applied
         if (!questFeatureFlag.IsEnabled)
-        {
-            return false;
-        }
-
-        // A tournament the owner can only watch has nothing to fix
-        if (!CoopTournamentCampaignBehavior.CanJoin(townSession))
         {
             return false;
         }

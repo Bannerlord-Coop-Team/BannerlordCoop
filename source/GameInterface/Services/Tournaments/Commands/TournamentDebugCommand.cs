@@ -81,23 +81,10 @@ public class TournamentDebugCommand
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
             string outcome = args.Count > 2 ? args[2] : "win";
-            bool loses;
-            switch (outcome.ToLowerInvariant())
+            bool loses = outcome.Equals("lose", StringComparison.OrdinalIgnoreCase);
+            if (!loses && !outcome.Equals("win", StringComparison.OrdinalIgnoreCase))
             {
-                case "win":
-                {
-                    loses = false;
-                    break;
-                }
-                case "lose":
-                {
-                    loses = true;
-                    break;
-                }
-                default:
-                {
-                    return Failed($"Unknown outcome {outcome}, use win or lose.");
-                }
+                return Failed($"Unknown outcome {outcome}, use win or lose.");
             }
 
             string slotId = null;

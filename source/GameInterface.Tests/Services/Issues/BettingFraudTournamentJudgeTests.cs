@@ -1,9 +1,6 @@
 ﻿using Common.Messaging;
-using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.BettingFraud;
-using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
 using GameInterface.Services.Tournaments.Data;
 using Moq;
 using System;
@@ -114,25 +111,6 @@ public class BettingFraudTournamentJudgeTests
     }
 
     [Fact]
-    public void AForgottenTournamentOrIssueCanBeSettledAgain()
-    {
-        using var broker = new MessageBroker();
-        using var judge = CreateJudge(broker);
-        judge.MarkSettled("issue", new[] { "session" });
-        judge.MarkSettled("other-issue", new[] { "session" });
-
-        judge.ForgetSession("session");
-
-        Assert.True(judge.TrySettle("issue", "session"));
-        Assert.True(judge.TrySettle("other-issue", "session"));
-
-        judge.ForgetIssue("issue");
-
-        Assert.True(judge.TrySettle("issue", "session"));
-        Assert.False(judge.TrySettle("other-issue", "session"));
-    }
-
-    [Fact]
     public void ATournamentStillInProgressIsJudgedOnceItFinishes()
     {
         using var broker = new MessageBroker();
@@ -148,8 +126,8 @@ public class BettingFraudTournamentJudgeTests
 
     private static BettingFraudTournamentJudge CreateJudge(MessageBroker broker)
     {
-        return new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
-            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+        return new BettingFraudTournamentJudge(broker, Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(),
+            Mock.Of<IBettingFraudProgressHandler>());
     }
 
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,

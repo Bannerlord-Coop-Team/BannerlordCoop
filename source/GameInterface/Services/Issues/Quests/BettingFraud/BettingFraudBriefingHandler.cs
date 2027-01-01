@@ -2,25 +2,20 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
-using Common.Util;
-using GameInterface.Services.Entity;
-using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments;
 using LiteNetLib;
 using Serilog;
-using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
-using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
 using Directives = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.Directives;
 using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest;
 
 namespace GameInterface.Services.Issues.Quests.BettingFraud;
 
 /// <summary>
-/// Carries the thug's briefing from the owner to the server, and the server's judged counts back to the owner.
+/// Carries the thug's briefing from the owner to the server.
 /// </summary>
 internal interface IBettingFraudBriefingHandler
 {
@@ -37,32 +32,26 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
     private readonly IObjectManager objectManager;
     private readonly IIssueResolver issueResolver;
     private readonly IIssueOwnerResolver owners;
-    private readonly IIssueConversationGuard conversationGuard;
     private readonly IBettingFraudTournamentJudge judge;
     private readonly ITournamentSessionRegistry sessions;
-    private readonly IControllerIdProvider controllerIdProvider;
 
     public BettingFraudBriefingHandler(IMessageBroker broker, INetwork network, IObjectManager objectManager,
-        IIssueResolver issueResolver, IIssueOwnerResolver owners, IIssueConversationGuard conversationGuard,
-        IBettingFraudTournamentJudge judge, ITournamentSessionRegistry sessions, IControllerIdProvider controllerIdProvider)
+        IIssueResolver issueResolver, IIssueOwnerResolver owners, IBettingFraudTournamentJudge judge,
+        ITournamentSessionRegistry sessions)
     {
         this.broker = broker;
         this.network = network;
         this.objectManager = objectManager;
         this.issueResolver = issueResolver;
         this.owners = owners;
-        this.conversationGuard = conversationGuard;
         this.judge = judge;
         this.sessions = sessions;
-        this.controllerIdProvider = controllerIdProvider;
         broker.Subscribe<RequestBettingFraudBriefing>(HandleBriefing);
-        broker.Subscribe<NetworkBettingFraudProgress>(HandleProgress);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<RequestBettingFraudBriefing>(HandleBriefing);
-        broker.Unsubscribe<NetworkBettingFraudProgress>(HandleProgress);
     }
 
     public void SendBriefing(Quest quest)
@@ -81,19 +70,17 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
 
         // A notable without an id only loses the counter offer, the directive still goes out
         string notableId = null;
-        if (quest._counterOfferNotable != null)
+        if (quest._counterOfferNotable != null && !objectManager.TryGetIdWithLogging(quest._counterOfferNotable, out notableId))
         {
-            objectManager.TryGetIdWithLogging(quest._counterOfferNotable, out notableId);
+            quest._counterOfferAccepted = false;
         }
 
-        var joinedSessionIds = sessions.GetJoinedSessionIds(controllerIdProvider.ControllerId);
-
         network.SendAll(new RequestBettingFraudBriefing(issueOwnerId, issue.StringId, (int)quest._currentDirective,
-            notableId, quest._counterOfferAccepted, joinedSessionIds));
+            notableId, quest._counterOfferAccepted));
     }
 
     // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
-    internal static bool AcceptsCounterOffer(int fixedTournamentCount, string counterOfferNotableId)
+    private static bool AcceptsCounterOffer(int fixedTournamentCount, string counterOfferNotableId)
     {
         return fixedTournamentCount == Quest.TournamentFixCount - 1 && counterOfferNotableId != null;
     }
@@ -131,14 +118,15 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
                 return;
             }
 
-            ApplyBriefing(quest, issue.StringId, directive, data);
+            ApplyBriefing(quest, issue.StringId, controllerId, directive, data);
 
             Logger.Information("Betting fraud {issue} briefed {controller} with {directive}, counter offer accepted {accepted}",
                 data.IssueId, controllerId, directive, quest._counterOfferAccepted);
         }, context: nameof(BettingFraudBriefingHandler));
     }
 
-    private void ApplyBriefing(Quest quest, string issueId, Directives directive, RequestBettingFraudBriefing data)
+    private void ApplyBriefing(Quest quest, string issueId, string controllerId, Directives directive,
+        RequestBettingFraudBriefing data)
     {
         quest._currentDirective = directive;
         quest._counterOfferAccepted = false;
@@ -149,47 +137,7 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
             quest._counterOfferAccepted = data.CounterOfferAccepted;
         }
 
-        judge.MarkSettled(issueId, data.JoinedSessionIds ?? Array.Empty<string>());
-    }
-
-    private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)
-    {
-        var data = payload.What;
-        GameThread.RunSafe(
-            () => conversationGuard.RunInOrder(
-                () => ApplyProgress(data),
-                data.IssueOwnerId),
-            context: nameof(BettingFraudBriefingHandler));
-    }
-
-    private void ApplyProgress(NetworkBettingFraudProgress data)
-    {
-        if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
-        {
-            return;
-        }
-
-        if (!(issue.IssueQuest is Quest quest))
-        {
-            Logger.Warning("Found no betting fraud quest for {issue}, skipping its progress", data.IssueId);
-            return;
-        }
-
-        using var replay = new AllowedThread();
-        using var journalReplay = new QuestJournalReplay();
-        quest._fixedTournamentCount = data.FixedTournamentCount;
-        quest._minorOffensiveCount = data.MinorOffensiveCount;
-        quest._startLog.UpdateCurrentProgress(data.FixedTournamentCount);
-
-        var state = (ConversationState)data.ConversationState;
-        if (state == ConversationState.None)
-        {
-            return;
-        }
-
-        // Vanilla's quest opens the thug's after tournament dialog on the next game menu
-        quest._currentDirective = Directives.None;
-        quest._afterTournamentConversationState = state;
-        quest._startTournamentEndConversation = true;
+        // The owner sends the briefing before the join, so the tournament it is for isn't in the registry yet
+        judge.MarkSettled(issueId, sessions.GetJoinedSessionIds(controllerId));
     }
 }

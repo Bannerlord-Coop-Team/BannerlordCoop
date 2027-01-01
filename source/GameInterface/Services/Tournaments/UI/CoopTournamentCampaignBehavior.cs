@@ -142,7 +142,15 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return TownArenaMenuId;
         }
 
-        if (!controller.TryGetTownSession(townId, out var snapshot) || snapshot.IsCompleted)
+        // snapshot is null when the town has no tournament session yet
+        controller.TryGetTownSession(townId, out var snapshot);
+        var isEnrolled = !StartsNewSession(snapshot) && IsLocalMissionMember(snapshot, controller.LocalControllerId);
+        if (!isEnrolled && TryGetRedirectMenu(snapshot, out var redirectMenuId))
+        {
+            return redirectMenuId;
+        }
+
+        if (StartsNewSession(snapshot))
         {
             controller.RequestJoin(townId, null, 0);
             return PreparationMenuId;
@@ -151,8 +159,10 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         if (snapshot.Phase != TournamentSessionPhase.Preparation)
             return ActiveMenuId;
 
-        if (!IsLocalMissionMember(snapshot, controller.LocalControllerId))
+        if (!isEnrolled)
+        {
             controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
+        }
 
         return PreparationMenuId;
     }
@@ -198,19 +208,32 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
 
         // snapshot is null when the town has no tournament session yet
         controller.TryGetTownSession(townId, out var snapshot);
-        if (ContainerProvider.TryResolve<IEnumerable<IArenaJoinRedirect>>(out var redirects))
+        if (TryGetRedirectMenu(snapshot, out var redirectMenuId))
         {
-            foreach (var redirect in redirects)
-            {
-                if (redirect.TryGetRedirectMenu(snapshot, out var menuId))
-                {
-                    GameMenu.SwitchToMenu(menuId);
-                    return;
-                }
-            }
+            GameMenu.SwitchToMenu(redirectMenuId);
+            return;
         }
 
         RequestArenaJoin(townId, controller, snapshot);
+    }
+
+    private static bool TryGetRedirectMenu(TournamentSessionSnapshot snapshot, out string menuId)
+    {
+        menuId = null;
+        if (!CanJoin(snapshot) || !ContainerProvider.TryResolve<IEnumerable<IArenaJoinRedirect>>(out var redirects))
+        {
+            return false;
+        }
+
+        foreach (var redirect in redirects)
+        {
+            if (redirect.TryGetRedirectMenu(out menuId))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Finishes a join IArenaJoinRedirect sent to its own menu, without asking the redirect again.
@@ -246,7 +269,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
     }
 
     // A tournament already past preparation can only be watched, a missing or completed one starts a new session
-    internal static bool CanJoin(TournamentSessionSnapshot snapshot)
+    private static bool CanJoin(TournamentSessionSnapshot snapshot)
     {
         return StartsNewSession(snapshot) || snapshot.Phase == TournamentSessionPhase.Preparation;
     }
@@ -279,10 +302,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         TournamentSessionSnapshot snapshot,
         string controllerId)
     {
-        return snapshot.Contestants.Any(contestant =>
-                   contestant.IsHuman &&
-                   !contestant.IsReplaced &&
-                   contestant.ControllerId == controllerId) ||
+        return snapshot.FindPlayerContestant(controllerId) != null ||
                snapshot.SpectatorControllerIds.Contains(controllerId);
     }
 

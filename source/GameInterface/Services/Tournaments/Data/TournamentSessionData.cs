@@ -187,6 +187,13 @@ public sealed class TournamentMatchData
         WinnerSlotIds = winnerSlotIds ?? Array.Empty<string>();
         QualificationMode = qualificationMode;
     }
+
+    public bool IsLostBy(string slotId)
+    {
+        return State == (int)TournamentMatch.MatchState.Finished &&
+            Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
+            !WinnerSlotIds.Contains(slotId);
+    }
 }
 
 [ProtoContract(SkipConstructor = true)]
@@ -312,13 +319,6 @@ public sealed class TournamentSessionSnapshot
     // The round where this slot lost a finished match, null while the slot has not lost a finished match
     public TournamentRoundData FindRoundLost(string slotId)
     {
-        return Rounds.FirstOrDefault(round => round.Matches.Any(match => LostMatch(match, slotId)));
-    }
-
-    private static bool LostMatch(TournamentMatchData match, string slotId)
-    {
-        return match.State == (int)TournamentMatch.MatchState.Finished &&
-            match.Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
-            !match.WinnerSlotIds.Contains(slotId);
+        return Rounds.FirstOrDefault(round => round.Matches.Any(match => match.IsLostBy(slotId)));
     }
 }

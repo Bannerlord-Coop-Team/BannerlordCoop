@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.BettingFraud;
@@ -11,6 +12,7 @@ using GameInterface.Services.Tournaments.Messages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
@@ -34,6 +36,7 @@ public class BettingFraudTests : IDisposable
     private readonly string counterOfferNotableId;
     private readonly string townId;
     private readonly StubIssuePreconditions preconditions = new(typeof(Issue));
+    private readonly MethodCallRecorder menus = new(Priority.First, AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)));
 
     public BettingFraudTests(ITestOutputHelper output)
     {
@@ -64,6 +67,7 @@ public class BettingFraudTests : IDisposable
 
     public void Dispose()
     {
+        menus.Dispose();
         preconditions.Dispose();
         environment.Dispose();
     }
@@ -104,8 +108,8 @@ public class BettingFraudTests : IDisposable
     [Fact]
     public void ATournamentTheOwnerWasInBeforeTheBriefingIsNotJudged()
     {
-        scenario.ClientA.Call(() =>
-            Assert.True(scenario.ClientA.Resolve<ITournamentSessionRegistry>().ApplySnapshot(Snapshot("earlier", lostRound: null))));
+        scenario.Server.Call(() =>
+            Assert.True(scenario.Server.Resolve<ITournamentSessionRegistry>().ApplySnapshot(Snapshot("earlier", lostRound: null))));
 
         AcceptAndBrief(Directives.LoseAt3RdRound);
         scenario.Server.Call(() => scenario.Server.Resolve<IMessageBroker>().Publish(this,
@@ -190,18 +194,20 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, true, StartingSecurity - 20f)]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, StartingSecurity)]
-    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, true, StartingSecurity + 10f)]
-    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, true, StartingSecurity + 15f)]
-    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, StartingSecurity + 15f)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, true, StartingSecurity - 20f, Quest.BigReward)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, StartingSecurity, 0)]
+    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, true, StartingSecurity + 10f, 0)]
+    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, true, StartingSecurity + 15f, 0)]
+    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, StartingSecurity + 15f, Quest.CounterOfferReward)]
     public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(byte branch, ConversationState state,
-        bool counterOffer, bool runs, float expectedSecurity)
+        bool counterOffer, bool runs, float expectedSecurity, int goldChange)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
         var serverQuest = ServerQuest();
+        var initialGold = 0;
         scenario.Server.Call(() =>
         {
+            initialGold = OwnerOnServer().Gold;
             using (new AllowedThread())
             {
                 serverQuest._afterTournamentConversationState = state;
@@ -237,6 +243,7 @@ public class BettingFraudTests : IDisposable
         scenario.Server.Call(() =>
         {
             Assert.Equal(!runs, serverQuest.IsOngoing);
+            Assert.Equal(initialGold + goldChange, OwnerOnServer().Gold);
             Assert.Equal(expectedSecurity, scenario.Server.GetRegisteredObject<Town>(townId).Security);
         });
         scenario.ClientA.Call(() => Assert.Equal(expectedSecurity, scenario.ClientA.GetRegisteredObject<Town>(townId).Security));
@@ -328,7 +335,7 @@ public class BettingFraudTests : IDisposable
                 quest._counterOfferAccepted = counterOfferAccepted;
             }
 
-            scenario.ClientA.Resolve<IBettingFraudBriefingHandler>().SendBriefing(quest);
+            quest.StartTournamentMission();
         });
         scenario.Server.Call(() => Assert.Equal(directive, ServerQuest()._currentDirective));
     }

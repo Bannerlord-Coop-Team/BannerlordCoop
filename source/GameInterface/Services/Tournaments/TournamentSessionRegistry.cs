@@ -996,12 +996,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             contestant.IsHuman && contestant.IsDisconnected && !IsEliminated(contestant.SlotId);
 
         public bool IsEliminated(string slotId) =>
-            Rounds.SelectMany(round => round.Matches).Any(match => IsEliminatedByMatch(match, slotId));
-
-        private static bool IsEliminatedByMatch(TournamentMatchData match, string slotId) =>
-            match.State == (int)TournamentMatch.MatchState.Finished &&
-            match.Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
-            !match.WinnerSlotIds.Contains(slotId);
+            Rounds.SelectMany(round => round.Matches).Any(match => match.IsLostBy(slotId));
 
         public bool IsControllerInCurrentMatch(string controllerId)
         {

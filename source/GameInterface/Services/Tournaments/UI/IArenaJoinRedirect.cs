@@ -1,6 +1,4 @@
-﻿using GameInterface.Services.Tournaments.Data;
-
-namespace GameInterface.Services.Tournaments.UI;
+﻿namespace GameInterface.Services.Tournaments.UI;
 
 /// <summary>
 /// Lets a feature open its own menu instead of the arena's tournament join, it finishes the join later with
@@ -8,6 +6,6 @@ namespace GameInterface.Services.Tournaments.UI;
 /// </summary>
 internal interface IArenaJoinRedirect
 {
-    // townSession is null when the town has no tournament session yet
-    bool TryGetRedirectMenu(TournamentSessionSnapshot townSession, out string menuId);
+    // Only asked when the player can join, not when they can only watch
+    bool TryGetRedirectMenu(out string menuId);
 }

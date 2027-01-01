@@ -1,11 +1,8 @@
 ﻿using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
-using Common.Network;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
 using Serilog;
@@ -22,15 +19,12 @@ using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.Betting
 namespace GameInterface.Services.Issues.Quests.BettingFraud;
 
 /// <summary>
-/// Judges each of the owner's briefed tournaments once on the server and tells the owner what the thug says.
+/// Judges each of the owner's briefed tournaments once on the server.
 /// </summary>
 internal interface IBettingFraudTournamentJudge
 {
     // Server: these tournaments are never judged for the issue, because the owner was in them before the briefing
     void MarkSettled(string issueId, IEnumerable<string> sessionIds);
-
-    // Server: sends the quest's counts to the owner, with what the thug says when a tournament was judged
-    void SendProgress(Quest quest, ConversationState state);
 }
 
 internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHandler
@@ -38,23 +32,19 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
     private static readonly ILogger Logger = LogManager.GetLogger<BettingFraudTournamentJudge>();
 
     private readonly IMessageBroker broker;
-    private readonly INetwork network;
-    private readonly IObjectManager objectManager;
     private readonly IIssueOwnerResolver owners;
     private readonly IOutcomeDispatcher dispatcher;
-    private readonly IPlayerManager players;
+    private readonly IBettingFraudProgressHandler progress;
     // Tournaments each issue was already judged for, or that ran before the owner was briefed
     private readonly Dictionary<string, HashSet<string>> settledSessions = new();
 
-    public BettingFraudTournamentJudge(IMessageBroker broker, INetwork network, IObjectManager objectManager,
-        IIssueOwnerResolver owners, IOutcomeDispatcher dispatcher, IPlayerManager players)
+    public BettingFraudTournamentJudge(IMessageBroker broker, IIssueOwnerResolver owners,
+        IOutcomeDispatcher dispatcher, IBettingFraudProgressHandler progress)
     {
         this.broker = broker;
-        this.network = network;
-        this.objectManager = objectManager;
         this.owners = owners;
         this.dispatcher = dispatcher;
-        this.players = players;
+        this.progress = progress;
         broker.Subscribe<TournamentSessionUpdated>(HandleUpdated);
         broker.Subscribe<TournamentSessionRemoved>(HandleRemoved);
         broker.Subscribe<IssueOutcomeObserved>(HandleIssueEnded);
@@ -149,35 +139,6 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         return outcome;
     }
 
-    public void SendProgress(Quest quest, ConversationState state)
-    {
-        var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !owners.TryGetOwnerControllerId(issue, out var controllerId))
-        {
-            Logger.Warning("Could not send the betting fraud progress of {quest}, its issue or owner is missing", quest.StringId);
-            return;
-        }
-
-        SendProgress(quest, issue, controllerId, state);
-    }
-
-    private void SendProgress(Quest quest, IssueBase issue, string controllerId, ConversationState state)
-    {
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId))
-        {
-            return;
-        }
-
-        if (!players.TryGetPeer(controllerId, out var peer))
-        {
-            Logger.Warning("Owner {controller} of betting fraud {quest} is not connected, progress not sent", controllerId, quest.StringId);
-            return;
-        }
-
-        network.Send(peer, new NetworkBettingFraudProgress(issueOwnerId, issue.StringId,
-            quest._fixedTournamentCount, quest._minorOffensiveCount, (int)state));
-    }
-
     private void HandleUpdated(MessagePayload<TournamentSessionUpdated> payload)
     {
         if (ModInformation.IsClient)
@@ -209,7 +170,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         var state = Apply(quest, outcome);
         Logger.Information("Betting fraud {issue} judged {state} for {controller}: fixed {fixedCount}, minor {minorCount}",
             issue.StringId, state, controllerId, quest._fixedTournamentCount, quest._minorOffensiveCount);
-        SendProgress(quest, issue, controllerId, state);
+        progress.SendProgress(quest, state);
     }
 
     // Returns what the thug tells the owner, which vanilla picks from the quest's counts
@@ -239,6 +200,24 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         return quest._afterTournamentConversationState;
     }
 
+    // The progress log is the owner's, so bind vanilla's field to its mirrored row
+    private static void BindProgressLog(Quest quest)
+    {
+        if (quest._startLog != null)
+        {
+            return;
+        }
+
+        quest._startLog = quest.JournalEntries.FirstOrDefault(log => log.Range == Quest.TournamentFixCount);
+        if (quest._startLog != null)
+        {
+            return;
+        }
+
+        Logger.Warning("Found no mirrored progress log for betting fraud {quest}, counting on a detached one", quest.StringId);
+        quest._startLog = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, quest._fixedTournamentCount, Quest.TournamentFixCount);
+    }
+
     private void HandleRemoved(MessagePayload<TournamentSessionRemoved> payload)
     {
         if (ModInformation.IsClient)
@@ -261,7 +240,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         GameThread.RunSafe(() => ForgetIssue(issueId), context: nameof(BettingFraudTournamentJudge));
     }
 
-    internal void ForgetSession(string sessionId)
+    private void ForgetSession(string sessionId)
     {
         foreach (var settled in settledSessions.Values)
         {
@@ -269,26 +248,8 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         }
     }
 
-    internal void ForgetIssue(string issueId)
+    private void ForgetIssue(string issueId)
     {
         settledSessions.Remove(issueId);
-    }
-
-    // The progress log is the owner's, so bind vanilla's field to its mirrored row
-    private static void BindProgressLog(Quest quest)
-    {
-        if (quest._startLog != null)
-        {
-            return;
-        }
-
-        quest._startLog = quest.JournalEntries.FirstOrDefault(log => log.Range == Quest.TournamentFixCount);
-        if (quest._startLog != null)
-        {
-            return;
-        }
-
-        Logger.Warning("Found no mirrored progress log for betting fraud {quest}, counting on a detached one", quest.StringId);
-        quest._startLog = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, quest._fixedTournamentCount, Quest.TournamentFixCount);
     }
 }

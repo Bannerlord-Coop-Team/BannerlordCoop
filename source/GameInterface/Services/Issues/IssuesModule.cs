@@ -78,6 +78,7 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
         builder.Register(context => context.Resolve<BettingFraudBriefingHandler>()).As<IBettingFraudBriefingHandler>();
+        builder.Register(context => context.Resolve<BettingFraudProgressHandler>()).As<IBettingFraudProgressHandler>();
         builder.Register(context => context.Resolve<BettingFraudTournamentJudge>()).As<IBettingFraudTournamentJudge>();
         builder.RegisterType<BettingFraudArenaJoinRedirect>().As<IArenaJoinRedirect>().InstancePerDependency();
         builder.RegisterType<TheConquestOfSettlementService>()
