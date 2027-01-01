@@ -47,7 +47,6 @@ namespace E2E.Tests.Services.Clans
             TestEnvironment.AssertField<Clan, float>(nameof(Clan._aggressiveness), 0.8f);
             TestEnvironment.AssertField<Clan, int>(nameof(Clan._tributeWallet), 20000);
             TestEnvironment.AssertReferenceField<Clan, Settlement>(nameof(Clan._home));
-            TestEnvironment.AssertField<Clan, int>(nameof(Clan._clanDebtToKingdom), 5000);
         }
 
         [Fact]
@@ -60,6 +59,7 @@ namespace E2E.Tests.Services.Clans
 
             //TestEnvironment.AssertProperty<Clan, TextObject>(nameof(Clan.Name), new TextObject("new clan", new()), clan.Name);
             //TestEnvironment.AssertProperty<Clan, TextObject>(nameof(Clan.InformalName), new TextObject("new clan informational", new()), clan.InformalName);
+            TestEnvironment.AssertProperty<Clan, int>(nameof(Clan.DebtToKingdom), 5000);
             TestEnvironment.AssertReferenceProperty<Clan, CultureObject>(nameof(Clan.Culture));
             TestEnvironment.AssertProperty<Clan, CampaignTime>(nameof(Clan.LastFactionChangeTime), new CampaignTime(12341));
             TestEnvironment.AssertProperty<Clan, int>(nameof(Clan.AutoRecruitmentExpenses), 20);

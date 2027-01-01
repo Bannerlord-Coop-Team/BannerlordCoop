@@ -38,6 +38,45 @@ public class FreeOrCapturePrisonerHeroesTests : IDisposable
     }
 
     [Fact]
+    public void ApplyByPeace_LordWithNoDefaultPlayerClan_StaysReleased()
+    {
+        var fixture = CreateFixture();
+        var lordId = CreateCaptiveHero(null, fixture.CaptorPartyId, Occupation.Lord);
+
+        Server.Call(() =>
+        {
+            var lord = Server.GetRegisteredObject<Hero>(lordId);
+            Assert.Null(Clan.PlayerClan);
+            Assert.Null(lord.CompanionOf);
+            Assert.False(lord.IsPlayerCompanion);
+
+            EndCaptivityAction.ApplyByPeace(lord);
+
+            Assert.Equal(Hero.CharacterStates.Released, lord.HeroState);
+        });
+    }
+
+    [Fact]
+    public void ApplyByPeace_CompanionOfAnotherPlayer_BecomesFugitive()
+    {
+        var fixture = CreateFixture();
+        var companionId = CreateCaptiveHero(fixture.OwnerPartyId, fixture.CaptorPartyId, Occupation.Wanderer);
+
+        Server.Call(() =>
+        {
+            var companion = Server.GetRegisteredObject<Hero>(companionId);
+            Campaign.Current.PlayerDefaultFaction = Server.GetRegisteredObject<MobileParty>(fixture.CaptorPartyId).ActualClan;
+            Assert.NotNull(Clan.PlayerClan);
+            Assert.NotSame(Clan.PlayerClan, companion.CompanionOf);
+            Assert.True(companion.IsPlayerCompanion);
+
+            EndCaptivityAction.ApplyByPeace(companion);
+
+            Assert.Equal(Hero.CharacterStates.Fugitive, companion.HeroState);
+        });
+    }
+
+    [Fact]
     public void DoFreeOrCapturePrisonerHeroes_ForeignPlayerCompanion_ReleasesWithoutConversation()
     {
         var fixture = CreateFixture();
