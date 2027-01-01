@@ -7,6 +7,7 @@ using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.MobileParties;
+using Coop.Core.Server.Services.MobileParties.Handlers;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
@@ -576,7 +577,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
-        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => now;
+        ((SettlementRejectionTracker)Server.Resolve<ISettlementRejectionTracker>()).Timestamp = () => now;
 
         Server.Call(() =>
         {
@@ -635,11 +636,22 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
-        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => now;
+        ((SettlementRejectionTracker)Server.Resolve<ISettlementRejectionTracker>()).Timestamp = () => now;
         long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
-        MoveServerParty(context, Position(900f, 900f));
+        var otherSettlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(context.PartyId);
+            var otherSettlement = Server.GetRegisteredObject<Settlement>(otherSettlementId);
+            party._position = Position(900f, 900f);
+            party._defaultBehavior = AiBehavior.GoToSettlement;
+            party._targetSettlement = otherSettlement;
+            party.PartyMoveMode = MoveModeType.Point;
+            party.MoveTargetPoint = otherSettlement.GatePosition;
+            Assert.True(ServerSettlementExitEnterHandler.IsWalkingTo(party, otherSettlement));
+        });
 
-        // The server party has no order to move to this town, so the first refusal needs an explanation.
+        // The server party is walking to another settlement, so the first refusal needs an explanation.
         void ArriveAtGate() => client.Call(() =>
         {
             var settlement = PrepareClientMenuContext(client, context);

@@ -35,7 +35,7 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IKingdomCreationSettlementTracker settlementTracker;
     private readonly ISettlementEncounterDistanceValidator distanceValidator;
-    private readonly ISettlementRejectionMessageTracker rejectionMessageTracker;
+    private readonly ISettlementRejectionTracker rejectionTracker;
     private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
 
@@ -47,7 +47,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         ISettlementInterface settlementInterface,
         IKingdomCreationSettlementTracker settlementTracker,
         ISettlementEncounterDistanceValidator distanceValidator,
-        ISettlementRejectionMessageTracker rejectionMessageTracker,
+        ISettlementRejectionTracker rejectionTracker,
         IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
@@ -57,7 +57,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.settlementTracker = settlementTracker;
         this.distanceValidator = distanceValidator;
-        this.rejectionMessageTracker = rejectionMessageTracker;
+        this.rejectionTracker = rejectionTracker;
         // Only registered while War Sails is on, which is the only time a client asks for a ferry
         this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<NetworkRequestStartSettlementEncounter>(Handle);
@@ -117,7 +117,7 @@ public class ServerSettlementExitEnterHandler : IHandler
             {
                 if (mobileParty.CurrentSettlement == settlement)
                 {
-                    rejectionMessageTracker.ClearApproach(payload.PartyId);
+                    rejectionTracker.ClearApproach(payload.PartyId);
 #if DEBUG
                     Logger.Debug("SettlementEncounterRecovery phase=approve branch=already-inside partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
                         payload.PartyId, payload.SettlementId);
@@ -144,7 +144,7 @@ public class ServerSettlementExitEnterHandler : IHandler
             {
                 // The client retries at the gate. Give the server party that first retry to catch up.
                 if (IsWalkingTo(mobileParty, settlement) &&
-                    rejectionMessageTracker.IsFirstRefusalOnApproach(payload.PartyId, payload.SettlementId))
+                    rejectionTracker.IsFirstRefusalOnApproach(payload.PartyId, payload.SettlementId))
                 {
                     Logger.Debug("Deferring position correction for party {PartyId} approaching settlement {SettlementId}",
                         payload.PartyId, payload.SettlementId);
@@ -162,7 +162,7 @@ public class ServerSettlementExitEnterHandler : IHandler
                 return;
             }
 
-            rejectionMessageTracker.ClearApproach(payload.PartyId);
+            rejectionTracker.ClearApproach(payload.PartyId);
 #if DEBUG
             Logger.Debug("SettlementEncounterRecovery phase=approve branch=validated-entry partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
                 payload.PartyId, payload.SettlementId);
@@ -198,7 +198,7 @@ public class ServerSettlementExitEnterHandler : IHandler
             payload.PartyId, payload.SettlementId, reason);
 #endif
         network.Send(peer, new NetworkSettlementEncounterRejected(payload));
-        if (!rejectionMessageTracker.ShouldSend(payload.PartyId, payload.SettlementId, reason)) return;
+        if (!rejectionTracker.ShouldSend(payload.PartyId, payload.SettlementId, reason)) return;
 
         network.Send(peer, new SendInformationMessage($"Unable to enter the settlement: {reason}."));
     }

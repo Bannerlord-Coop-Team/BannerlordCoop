@@ -9,18 +9,21 @@ using System.Linq;
 namespace Coop.Core.Server.Services.MobileParties;
 
 /// <summary>Tracks repeated approaches and explanations. Every refusal still gets a rejection reply.</summary>
-public interface ISettlementRejectionMessageTracker : IDisposable
+public interface ISettlementRejectionTracker : IDisposable
 {
     bool IsFirstRefusalOnApproach(uint partyId, uint settlementId);
     void ClearApproach(uint partyId);
     bool ShouldSend(uint partyId, uint settlementId, string reason);
 }
 
-/// <summary>Tracks the last explanation sent for each party, settlement and reason until expiry or party destruction.</summary>
-internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTracker
+/// <summary>Tracks each party's last refused approach, and the last explanation sent for each party, settlement and reason, until expiry or party destruction.</summary>
+internal class SettlementRejectionTracker : ISettlementRejectionTracker
 {
     // A client whose party is ahead of the server's copy retries until the copy catches up, so each reason is shown once per interval instead of on every retry.
     internal static readonly long RepeatedRejectionMessageTicks = Stopwatch.Frequency * 10L;
+
+    // Must stay longer than the client's RejectedEntryRetryTicks, otherwise every retry counts as a first refusal.
+    internal static readonly long FreshApproachTicks = Stopwatch.Frequency * 10L;
 
     private readonly Dictionary<uint, (uint SettlementId, long RejectedAt)> lastRefusedApproach = new();
     private readonly Dictionary<(uint PartyId, uint SettlementId, string Reason), long> lastRejectionMessageSentAt = new();
@@ -29,7 +32,7 @@ internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTr
 
     internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
-    public SettlementRejectionMessageTracker(IMessageBroker messageBroker, IObjectManager objectManager)
+    public SettlementRejectionTracker(IMessageBroker messageBroker, IObjectManager objectManager)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -45,9 +48,9 @@ internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTr
     public bool IsFirstRefusalOnApproach(uint partyId, uint settlementId)
     {
         long now = Timestamp();
-        // A gap as long as the message quiet period counts as a fresh approach after riding away.
+        // A long enough gap counts as a fresh approach after riding away.
         bool first = !lastRefusedApproach.TryGetValue(partyId, out var last) ||
-            last.SettlementId != settlementId || now - last.RejectedAt >= RepeatedRejectionMessageTicks;
+            last.SettlementId != settlementId || now - last.RejectedAt >= FreshApproachTicks;
         lastRefusedApproach[partyId] = (settlementId, now);
         return first;
     }

@@ -12,16 +12,16 @@ using Xunit;
 namespace Coop.Tests.Server.Services.MobileParties;
 
 /// <summary>Checks independent quiet periods and party cleanup with a controlled clock.</summary>
-public class SettlementRejectionMessageTrackerTests : IDisposable
+public class SettlementRejectionTrackerTests : IDisposable
 {
     private readonly MessageBroker broker = new();
     private readonly Mock<IObjectManager> objects = new();
-    private readonly SettlementRejectionMessageTracker tracker;
+    private readonly SettlementRejectionTracker tracker;
     private long now;
 
-    public SettlementRejectionMessageTrackerTests()
+    public SettlementRejectionTrackerTests()
     {
-        tracker = new SettlementRejectionMessageTracker(broker, objects.Object) { Timestamp = () => now };
+        tracker = new SettlementRejectionTracker(broker, objects.Object) { Timestamp = () => now };
     }
 
     public void Dispose()
@@ -34,12 +34,12 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
     public void RepeatedApproach_OnlyStartsOverAfterAGapOrDestinationChange()
     {
         Assert.True(tracker.IsFirstRefusalOnApproach(1, 2));
-        now += SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks - 1;
+        now += SettlementRejectionTracker.FreshApproachTicks - 1;
         Assert.False(tracker.IsFirstRefusalOnApproach(1, 2));
         now++;
         Assert.False(tracker.IsFirstRefusalOnApproach(1, 2));
 
-        now += SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
+        now += SettlementRejectionTracker.FreshApproachTicks;
         Assert.True(tracker.IsFirstRefusalOnApproach(1, 2));
         Assert.True(tracker.IsFirstRefusalOnApproach(1, 3));
     }
@@ -48,7 +48,7 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
     public void RepeatedReason_ExpiresExactlyOneIntervalAfterSend()
     {
         Assert.True(tracker.ShouldSend(1, 2, "too far"));
-        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks - 1;
+        now = SettlementRejectionTracker.RepeatedRejectionMessageTicks - 1;
         Assert.False(tracker.ShouldSend(1, 2, "too far"));
         now++;
         Assert.True(tracker.ShouldSend(1, 2, "too far"));
@@ -58,11 +58,11 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
     public void SecondReason_DoesNotRestartFirstReasonsQuietPeriod()
     {
         Assert.True(tracker.ShouldSend(1, 2, "too far"));
-        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks / 2;
+        now = SettlementRejectionTracker.RepeatedRejectionMessageTicks / 2;
         Assert.True(tracker.ShouldSend(1, 2, "in battle"));
         Assert.False(tracker.ShouldSend(1, 2, "too far"));
 
-        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
+        now = SettlementRejectionTracker.RepeatedRejectionMessageTicks;
         Assert.True(tracker.ShouldSend(1, 2, "too far"));
         Assert.False(tracker.ShouldSend(1, 2, "in battle"));
     }
@@ -78,8 +78,10 @@ public class SettlementRejectionMessageTrackerTests : IDisposable
         Assert.True(tracker.ShouldSend(4, 2, "too far"));
 
         Assert.True(tracker.IsFirstRefusalOnApproach(partyId, 2));
+        Assert.True(tracker.IsFirstRefusalOnApproach(4, 2));
         broker.Publish(this, new MobilePartyDestroyed(party));
         Assert.True(tracker.IsFirstRefusalOnApproach(partyId, 2));
+        Assert.False(tracker.IsFirstRefusalOnApproach(4, 2));
 
         Assert.True(tracker.ShouldSend(partyId, 2, "too far"));
         Assert.True(tracker.ShouldSend(partyId, 3, "too far"));
