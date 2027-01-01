@@ -400,7 +400,8 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         PumpAll();
         var claims = seats switch
         {
-            Seats.CaptainAndTwoSupporters => new (int Member, bool Captain)[] { (A, true), (B, false), (C, false) },
+            // A supporter claims before the captain, who still keeps its place.
+            Seats.CaptainAndTwoSupporters => new (int Member, bool Captain)[] { (B, false), (A, true), (C, false) },
             Seats.TwoSupporters => new (int Member, bool Captain)[] { (B, false), (C, false) },
             Seats.SupporterUnderNpcCaptain => new (int Member, bool Captain)[] { (B, false) },
             _ => Array.Empty<(int Member, bool Captain)>(),

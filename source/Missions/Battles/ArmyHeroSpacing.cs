@@ -43,7 +43,8 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
         var agent = hero.MountAgent.IsLive() ? hero.MountAgent : hero;
         for (int attempt = 0; attempt < Attempts; attempt++)
         {
-            var position = Position(spot.Slot.Position, spot.Slot.Direction.Normalized(), spot.Index, AheadOfFrontRank + (attempt * RetryStep));
+            float ahead = AheadOfFrontRank + (attempt * RetryStep);
+            var position = Position(spot.Slot.Position, spot.Slot.Direction.Normalized(), spot.Index, ahead);
             if (!TryGround(mission, position, out var ground)) continue;
             agent.TeleportToPosition(ground);
             Logger.Information("[BattleSync] Moved the local hero to spot {Index} of slot {Slot} at {Position}",
@@ -78,7 +79,7 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
     }
 
     // Controllers who move in this slot, in the same order on every client. The player captain, else the first supporter,
-    // keeps the front-middle spot unless the plan names an NPC captain, which it drops once a player takes that seat.
+    // keeps the front-middle spot unless the plan names an NPC captain. The plan coordinator clears a captain a player displaced.
     private static List<string> Movers(ArmyFormation slot, List<ArmyClaim> claims)
     {
         var movers = claims.Where(c => c.Slot == slot.Slot).OrderByDescending(c => c.Captain).Select(c => c.ControllerId).ToList();
