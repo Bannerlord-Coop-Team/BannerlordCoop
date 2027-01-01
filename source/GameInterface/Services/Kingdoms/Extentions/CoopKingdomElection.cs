@@ -12,6 +12,8 @@ namespace GameInterface.Services.Kingdoms.Extentions
     public class CoopKingdomElection : KingdomElection
     {
         private float? randomFloat;
+        internal int? OverrideCostLimit { get; set; }
+
         public static readonly HashSet<KingdomDecision> _opponentProposedAllianceDecisions = new();
         public float RandomFloat
         {
@@ -96,6 +98,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
             if (this._chooser == clan && this._decision.IsKingsVoteAllowed)
             {
                 this._chosenOutcome = selectedOutcome;
+                return;
             }
 
             selectedOutcome.AddSupport(supporter);

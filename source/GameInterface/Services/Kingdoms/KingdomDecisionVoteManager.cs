@@ -165,7 +165,7 @@ namespace GameInterface.Services.Kingdoms
                 kingdomId,
                 decisionIndex,
                 outcomeIndex,
-                GetSupportWeightValue(decisionOption.IsOptionForAbstain, decisionOption.CurrentSupportWeight),
+                GetSupportWeightValue(decisionOption._kingdomDecisionMaker, decisionOption.IsOptionForAbstain, decisionOption.CurrentSupportWeight),
                 decisionOption.IsOptionForAbstain,
                 isFinal,
                 outcomeKey);
@@ -202,7 +202,7 @@ namespace GameInterface.Services.Kingdoms
                 kingdomId,
                 decisionIndex,
                 outcomeIndex,
-                GetSupportWeightValue(selectedOption.IsOptionForAbstain, selectedOption.CurrentSupportWeight),
+                GetSupportWeightValue(decisionItem.KingdomDecisionMaker, selectedOption.IsOptionForAbstain, selectedOption.CurrentSupportWeight),
                 selectedOption.IsOptionForAbstain,
                 isFinal,
                 outcomeKey);
@@ -511,7 +511,6 @@ namespace GameInterface.Services.Kingdoms
         public bool HandleVoteRequest(string controllerId, KingdomDecisionVoteData voteData)
         {
             if (string.IsNullOrEmpty(controllerId) || voteData == null || playerManager == null) return false;
-            voteData = NormalizeVoteData(voteData);
             if (!TryGetDecision(voteData, out KingdomDecision decision)) return false;
             if (!playerManager.TryGetPlayer(controllerId, out Player player)) return false;
             if (!TryGetVoterClan(player, decision.Kingdom, out Clan voterClan)) return false;
@@ -536,7 +535,6 @@ namespace GameInterface.Services.Kingdoms
         public void ApplyRemoteVote(string clanId, KingdomDecisionVoteData voteData)
         {
             if (string.IsNullOrEmpty(clanId) || voteData == null) return;
-            voteData = NormalizeVoteData(voteData);
             if (!TryGetDecision(voteData, out KingdomDecision decision) ||
                 !TryGetClan(clanId, decision.Kingdom, out Clan clan))
             {
@@ -603,7 +601,7 @@ namespace GameInterface.Services.Kingdoms
                 kingdomId,
                 decisionIndex,
                 outcomeIndex,
-                GetSupportWeightValue(isAbstain, Supporter.SupportWeights.FullyPush),
+                GetSupportWeightValue(election, isAbstain, Supporter.SupportWeights.FullyPush),
                 isAbstain,
                 true,
                 outcomeKey);
@@ -857,7 +855,6 @@ namespace GameInterface.Services.Kingdoms
         private bool ApplyVote(KingdomDecisionVoteState state, string clanId, Clan clan, KingdomDecisionVoteData voteData)
         {
             if (string.IsNullOrWhiteSpace(clanId)) return false;
-            voteData = NormalizeVoteData(voteData);
             if (!TryGetSupportWeight(voteData.SupportWeight, out _))
             {
                 LogFinalVote(state, clanId, voteData, "refused: the support weight is not supported");
@@ -869,10 +866,21 @@ namespace GameInterface.Services.Kingdoms
                 return false;
             }
 
+            RefreshChooser(state);
             if (!ApplyVoteToElection(state.Election, clan, voteData))
             {
                 LogFinalVote(state, clanId, voteData, "refused: the election did not accept it");
                 return false;
+            }
+
+            // A later ballot can make the ruler's choice more expensive than it was when submitted.
+            if (ModInformation.IsServer && state.Election._chooser == clan && state.Decision.IsKingsVoteAllowed)
+            {
+                var election = state.Election;
+                var popular = TaleWorlds.Core.Extensions.MaxBy(election._possibleOutcomes, outcome => outcome.TotalSupportPoints);
+                election.OverrideCostLimit = election._chosenOutcome == null
+                    ? 0
+                    : election.GetInfluenceRequiredToOverrideDecision(popular, election._chosenOutcome);
             }
 
             state.Votes[clanId] = new AppliedKingdomDecisionVote(clanId, voteData);
@@ -908,7 +916,6 @@ namespace GameInterface.Services.Kingdoms
         private void QueuePendingRemoteVote(string clanId, KingdomDecisionVoteData voteData)
         {
             if (string.IsNullOrEmpty(clanId) || voteData == null) return;
-            voteData = NormalizeVoteData(voteData);
             if (string.IsNullOrWhiteSpace(voteData.KingdomId) || voteData.DecisionIndex < 0) return;
 
             PendingRemoteVotes.RemoveAll(vote =>
@@ -1126,11 +1133,14 @@ namespace GameInterface.Services.Kingdoms
 
             state.Election._chooser = currentRuler;
             state.Election._chosenOutcome = null;
+            state.Election.OverrideCostLimit = playerManager.Contains(currentRuler) ? 0 : null;
             if (!state.Decision.IsKingsVoteAllowed) return;
             if (!TryGetClanId(currentRuler, out string rulerClanId)) return;
             if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote) || rulerVote.VoteData.IsAbstain) return;
             if (!outcomeResolver.TryGetOutcome(rulerVote.VoteData, state.Election, objectManager, out DecisionOutcome rulerOutcome)) return;
 
+            // The new ruler voted as a supporter and never agreed to pay for an override.
+            ResetClanSupport(state.Election, currentRuler);
             state.Election._chosenOutcome = rulerOutcome;
         }
 
@@ -1403,9 +1413,24 @@ namespace GameInterface.Services.Kingdoms
                 ResetClanSupport(decisionItem.KingdomDecisionMaker, clan);
             }
 
+            RefreshChooser(state);
+            var election = decisionItem.KingdomDecisionMaker;
+            if (election._chooser != state.Election._chooser)
+            {
+                election._chooser = state.Election._chooser;
+                decisionItem.IsPlayerSupporter = election._chooser != Clan.PlayerClan;
+                decisionItem.CurrentStageIndex = decisionItem.IsPlayerSupporter ? 0 : 1;
+                foreach (var option in decisionItem.DecisionOptionsList)
+                {
+                    option.IsPlayerSupporter = decisionItem.IsPlayerSupporter;
+                }
+            }
+
+            // Vanilla can initialize the panel with an AI choice before any player has voted.
+            election._chosenOutcome = null;
             foreach (var vote in votes)
             {
-                ApplyVoteToElection(decisionItem.KingdomDecisionMaker, vote.Value, vote.Key.VoteData, false);
+                ApplyVoteToElection(election, vote.Value, vote.Key.VoteData, false);
             }
             RefreshDecisionItem(decisionItem);
         }
@@ -1414,8 +1439,6 @@ namespace GameInterface.Services.Kingdoms
         {
             if (!TryGetSupportWeight(voteData.SupportWeight, out Supporter.SupportWeights supportWeight)) return false;
 
-            Supporter supporter = new Supporter(clan);
-            supporter.SupportWeight = supportWeight;
             if (resetExisting)
             {
                 ResetClanSupport(election, clan);
@@ -1440,8 +1463,11 @@ namespace GameInterface.Services.Kingdoms
             {
                 election._chosenOutcome = selectedOutcome;
             }
+            else if (supportWeight != Supporter.SupportWeights.Choose)
+            {
+                selectedOutcome.AddSupport(new Supporter(clan) { SupportWeight = supportWeight });
+            }
 
-            selectedOutcome.AddSupport(supporter);
             election.DetermineOfficialSupport();
             return true;
         }
@@ -1488,7 +1514,16 @@ namespace GameInterface.Services.Kingdoms
                 totalSupportPoints += supportPoints;
             }
 
-            if (totalSupportPoints <= 0) return;
+            if (totalSupportPoints <= 0)
+            {
+                var choice = decisionItem.KingdomDecisionMaker._chosenOutcome;
+                if (choice == null) return;
+                foreach (var option in decisionOptions)
+                {
+                    option.WinPercentage = option.Option == choice ? 100 : 0;
+                }
+                return;
+            }
 
             int assignedPercentage = 0;
             DecisionOptionVM remainderOption = null;
@@ -1518,6 +1553,14 @@ namespace GameInterface.Services.Kingdoms
             decisionOption.SupportersOfThisOption.Clear();
             decisionOption.SponsorWeightImagePath = null;
             if (decisionOption.Option?.SupporterList == null) return;
+
+            // Keep the ruler's portrait on the selected option without adding paid support points.
+            var election = decisionOption._kingdomDecisionMaker;
+            if (election?._chosenOutcome == decisionOption.Option)
+            {
+                var ruler = new Supporter(election._chooser) { SupportWeight = Supporter.SupportWeights.FullyPush };
+                decisionOption.SupportersOfThisOption.Add(CreateDecisionSupporter(ruler));
+            }
 
             foreach (Supporter supporter in decisionOption.Option.SupporterList)
             {
@@ -1599,6 +1642,12 @@ namespace GameInterface.Services.Kingdoms
                 eligibleClanIds,
                 deadlineUtc,
                 roundClans);
+
+            // Match the ballot, which clears automatic support for clans that will vote themselves.
+            foreach (string clanId in eligibleClanIds)
+            {
+                if (TryGetClan(clanId, decision.Kingdom, out Clan clan)) ResetClanSupport(state.Election, clan);
+            }
 
             DescribeDecision(decision, out string decisionType, out string proposerClanId);
             Logger.Information(
@@ -1823,32 +1872,18 @@ namespace GameInterface.Services.Kingdoms
             return Enum.IsDefined(typeof(Supporter.SupportWeights), supportWeight);
         }
 
-        private static int GetSupportWeightValue(bool isAbstain, Supporter.SupportWeights supportWeight)
+        private static int GetSupportWeightValue(KingdomElection election, bool isAbstain, Supporter.SupportWeights supportWeight)
         {
-            if (!isAbstain && supportWeight <= Supporter.SupportWeights.StayNeutral)
+            if (isAbstain) return (int)supportWeight;
+            // Keep a ruler's pick distinct on replay, even if that clan has since lost the throne.
+            if (election._chooser == Clan.PlayerClan && election._decision.IsKingsVoteAllowed)
             {
-                return (int)Supporter.SupportWeights.FullyPush;
+                return (int)Supporter.SupportWeights.Choose;
             }
 
-            return (int)supportWeight;
-        }
-
-        private static KingdomDecisionVoteData NormalizeVoteData(KingdomDecisionVoteData voteData)
-        {
-            if (voteData == null || voteData.IsAbstain) return voteData;
-            if (!TryGetSupportWeight(voteData.SupportWeight, out Supporter.SupportWeights supportWeight)) return voteData;
-
-            int normalizedSupportWeight = GetSupportWeightValue(voteData.IsAbstain, supportWeight);
-            if (normalizedSupportWeight == voteData.SupportWeight) return voteData;
-
-            return new KingdomDecisionVoteData(
-                voteData.KingdomId,
-                voteData.DecisionIndex,
-                voteData.OutcomeIndex,
-                normalizedSupportWeight,
-                voteData.IsAbstain,
-                voteData.IsFinal,
-                voteData.OutcomeKey);
+            return (int)(supportWeight <= Supporter.SupportWeights.StayNeutral
+                ? Supporter.SupportWeights.FullyPush
+                : supportWeight);
         }
 
         internal void ProcessVotingRounds(DateTime utcNow)
@@ -1967,6 +2002,7 @@ namespace GameInterface.Services.Kingdoms
                 if (state.Election._chooser == clan)
                 {
                     state.Election._chosenOutcome = null;
+                    state.Election.OverrideCostLimit = 0;
                 }
             }
             state.Election.DetermineOfficialSupport();
