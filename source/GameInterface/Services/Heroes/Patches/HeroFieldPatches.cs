@@ -55,6 +55,24 @@ namespace GameInterface.Services.Heroes.Patches
         }
     }
 
+    /// <summary>Send the character before vanilla initializes hit points, even when the constructor inlines SetCharacterObject.</summary>
+    [HarmonyPatch(typeof(Hero), nameof(Hero.SetInitialValuesFromCharacter))]
+    internal class HeroCharacterObjectPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Hero __instance, CharacterObject characterObject)
+        {
+            if (CallOriginalPolicy.IsOriginalAllowed()) return;
+            if (ModInformation.IsClient)
+            {
+                LogManager.GetLogger<HeroCharacterObjectPatch>().Error("Client updated managed {var}", nameof(Hero._characterObject));
+                return;
+            }
+
+            MessageBroker.Instance.Publish(__instance, new CharacterObjectChanged(characterObject, __instance));
+        }
+    }
+
     [HarmonyPatch]
     internal class HeroFieldPatches
     {
@@ -112,43 +130,6 @@ namespace GameInterface.Services.Heroes.Patches
             MessageBroker.Instance.Publish(instance, new LastTimeStampChanged(newTimestamp, instance));
 
             instance.LastTimeStampForActivity = newTimestamp;
-        }
-
-        [HarmonyTranspiler]
-        private static IEnumerable<CodeInstruction> CharacterObjectTranspiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var characterObjectField = AccessTools.Field(typeof(Hero), nameof(Hero._characterObject));
-            var fieldIntercept = AccessTools.Method(typeof(HeroFieldPatches), nameof(CharacterObjectIntercept));
-
-            foreach (var instruction in instructions)
-            {
-                if (instruction.StoresField(characterObjectField))
-                {
-                    yield return new CodeInstruction(OpCodes.Call, fieldIntercept);
-                }
-                else
-                {
-                    yield return instruction;
-                }
-            }
-        }
-        public static void CharacterObjectIntercept(Hero instance, CharacterObject newCharacterObject)
-        {
-            if (CallOriginalPolicy.IsOriginalAllowed())
-            {
-                instance._characterObject = newCharacterObject;
-                return;
-            }
-            if (ModInformation.IsClient)
-            {
-                Logger.Error("Client updated managed {var}", nameof(Hero._characterObject));
-                instance._characterObject = newCharacterObject;
-                return;
-            }
-
-            MessageBroker.Instance.Publish(instance, new CharacterObjectChanged(newCharacterObject, instance));
-
-            instance._characterObject = newCharacterObject;
         }
 
         [HarmonyTranspiler]

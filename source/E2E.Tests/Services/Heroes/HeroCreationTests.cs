@@ -356,7 +356,8 @@ public class HeroCreationTests : IDisposable
         Assert.Equal(characterId, binding.CharacterObjectId);
         int firstHealth = Array.FindIndex(sent, message => message is GenericNetworkEvent<Hero, byte[]> update
             && update.InstanceId == handle && message.GetType().Name == "Hero_HitPoints_SetNetworkMessage");
-        Assert.True(Array.IndexOf(sent, binding) < firstHealth);
+        Assert.True(firstHealth >= 0, "The server did not send hit points for the new hero.");
+        Assert.True(Array.IndexOf(sent, binding) < firstHealth, "Hit points were sent before the character.");
 
         foreach (var client in TestEnvironment.Clients)
         {
