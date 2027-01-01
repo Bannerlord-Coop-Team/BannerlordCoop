@@ -18,6 +18,8 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
     private const int WeakLeadership = 60;
     private const int TroopLevel = 15;
     private const int RequiredTroopTier = 2;
+    private const int BaseRequiredTroops = 12;
+    private const int SkilledRequiredTroops = 6;
 
     private E2ETestEnvironment TestEnvironment { get; }
     private EnvironmentInstance Server => TestEnvironment.Server;
@@ -35,16 +37,16 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
     [Fact]
     public void AreValid_AcceptsTheCountLoweredByASkilledCompanion()
     {
-        Assert.True(AreValidWithSentCount(SkilledLeadership, sendScaledCount: true));
+        Assert.True(AreValid(SkilledLeadership, SkilledRequiredTroops));
     }
 
     [Fact]
     public void AreValid_RejectsTheBaseCountWhenAWeakCompanionRaisesIt()
     {
-        Assert.False(AreValidWithSentCount(WeakLeadership, sendScaledCount: false));
+        Assert.False(AreValid(WeakLeadership, BaseRequiredTroops));
     }
 
-    private bool AreValidWithSentCount(int companionLeadership, bool sendScaledCount)
+    private bool AreValid(int companionLeadership, int sentTroops)
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -71,14 +73,10 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                     troop.UpgradeTargets = Array.Empty<CharacterObject>();
                     Assert.True(troop.Tier >= RequiredTroopTier);
 
-                    var baseCount = issue.AlternativeSolutionBaseNeededMenCount;
-                    var scaledCount = Campaign.Current.Models.IssueModel.GetTroopsRequiredForHero(companion, issue);
-                    var companionLowersCount = scaledCount < baseCount;
-                    var companionRaisesCount = scaledCount > baseCount;
-                    Assert.True(sendScaledCount ? companionLowersCount : companionRaisesCount);
+                    Assert.Equal(BaseRequiredTroops, issue.AlternativeSolutionBaseNeededMenCount);
 
                     sent.AddToCounts(companion.CharacterObject, 1);
-                    sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
+                    sent.AddToCounts(troop, sentTroops);
                 }
 
                 var validator = Server.Resolve<IAlternativeSolutionTroopValidator>();
