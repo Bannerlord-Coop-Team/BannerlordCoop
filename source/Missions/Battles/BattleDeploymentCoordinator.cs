@@ -2,7 +2,6 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
-using Missions.Agents.Extensions;
 using Missions.Messages;
 using Serilog;
 using System;
@@ -46,7 +45,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// </summary>
     bool OnLocalDeploymentFinished(Action replicateCommittedTroops = null);
 
-    /// <summary>After native completion: hold AI while another army still deploys, and pause our hero's horse for a moment.</summary>
+    /// <summary>After native completion: hold AI while another army still deploys, and hold our hero's horse until the player moves.</summary>
     void OnAfterDeploymentFinished();
 
     /// <summary>This client was just promoted to host (migration): release the adopted NPCs if the battle is live.</summary>
@@ -112,12 +111,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     private readonly IArmyDeployment armyDeployment;
     private readonly IBattlePlayerPartyResolver playerParties;
-
-    // Idle ridden horses were seen setting off at Start Battle after a leader returned before Ready, for a reason
-    // not yet known. Remove this pause once that cause is fixed.
-    private const float HaltedMountSeconds = 0.75f;
-    private Agent haltedMount;
-    private float haltedMountUntil;
+    private readonly ILocalMountHold localMountHold;
 
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
@@ -127,8 +121,10 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         IBattlePlayerPartyResolver playerParties,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
-        Action<Action> enqueueDeferred = null)
+        Action<Action> enqueueDeferred = null,
+        ILocalMountHold localMountHold = null)
     {
+        this.localMountHold = localMountHold;
         this.armyDeployment = armyDeployment;
         this.playerParties = playerParties;
         this.network = network;
@@ -148,7 +144,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void Dispose()
     {
-        ReleaseHaltedMount();
+        localMountHold?.End();
         autoFinishPending = false;
         messageBroker.Unsubscribe<NetworkBattleDeploymentFinished>(Handle_NetworkBattleDeploymentFinished);
         messageBroker.Unsubscribe<NetworkBattleActivated>(Handle_NetworkBattleActivated);
@@ -224,45 +220,13 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         return firstCommit;
     }
 
-    // Pauses our hero's horse for a moment at Start Battle, as a live pause stopped the observed drift.
-    private void HaltLocalMount()
-    {
-        ReleaseHaltedMount();
-        var mission = Mission.Current;
-        var mount = mission?.MainAgent?.MountAgent;
-        if (!mount.IsLive()) return;
-        mount.SetIsAIPaused(true);
-        haltedMount = mount;
-        haltedMountUntil = mission.CurrentTime + HaltedMountSeconds;
-    }
-
-    // The pause ends when its time is up, the player gives movement input or our hero leaves that horse.
-    private void TickHaltedMount()
-    {
-        if (haltedMount == null) return;
-        var mission = Mission.Current;
-        var rider = mission?.MainAgent;
-        bool expired = mission == null || mission.CurrentTime >= haltedMountUntil;
-        bool leftHorse = !ReferenceEquals(rider?.MountAgent, haltedMount);
-        bool playerMoves = rider != null && rider.MovementInputVector.LengthSquared > 0.0001f;
-        if (expired || leftHorse || playerMoves) ReleaseHaltedMount();
-    }
-
-    // Never leaves a horse paused, whatever ended the halt.
-    private void ReleaseHaltedMount()
-    {
-        var mount = haltedMount;
-        haltedMount = null;
-        if (mount.IsLive()) mount.SetIsAIPaused(false);
-    }
-
     public void OnAfterDeploymentFinished()
     {
         // Native completion can release AI while a different army is still placing troops.
         if (session.IsLocalHost && armyDeployment.WaitingForArmies)
             Mission.Current.AllowAiTicking = false;
-        // After vanilla's unpause and Player handback, so neither undoes the pause.
-        HaltLocalMount();
+        // After vanilla's unpause and Player handback, so neither undoes the hold.
+        localMountHold?.Begin();
     }
 
     public void OnPromotedToHost()
@@ -292,7 +256,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
-        TickHaltedMount();
+        localMountHold?.Tick();
         // A host that already deployed gets no remote finish from an entirely absent army.
         if (committed && !activator.IsActivated && session.IsLocalHost && !armyDeployment.WaitingForArmies)
             ActivateAfterDeployment();
