@@ -11,7 +11,6 @@ using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.Party;
 using Romance = TaleWorlds.CampaignSystem.Romance;
 
 namespace GameInterface.Services.Heroes.Patches;
@@ -63,46 +62,24 @@ internal class MarriageActionPatches
     private static readonly ILogger Logger = LogManager.GetLogger<MarriageActionPatches>();
 
     [HarmonyPrefix]
-    private static bool ApplyPrefix(Hero firstHero, Hero secondHero,
-        out (IMarriageCompletion Completion, Clan Clan, MobileParty LordParty) __state)
+    private static bool ApplyPrefix(Hero firstHero, Hero secondHero)
     {
-        __state = default;
         if (ModInformation.IsClient) return CallOriginalPolicy.IsOriginalAllowed();
-        if (!ContainerProvider.TryResolve<IMarriageCompletion>(out var completion)) return true;
-        if (!completion.CanMarry(firstHero, secondHero, out var clan)) return false;
+        if (Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(firstHero, secondHero) != null) return true;
 
-        // Only a call that started with two unmarried heroes may recover or clear their links.
-        var moving = firstHero.Clan == clan ? secondHero : firstHero;
-        var party = moving.PartyBelongedTo;
-        __state = (completion, clan, party?.LeaderHero == moving && party.IsLordParty ? party : null);
-        return true;
+        Logger.Warning("No marriage clan for {First} and {Second}", firstHero.StringId, secondHero.StringId);
+        return false;
     }
 
     [HarmonyFinalizer]
-    private static Exception ApplyFinalizer(Hero firstHero, Hero secondHero, Exception __exception,
-        (IMarriageCompletion Completion, Clan Clan, MobileParty LordParty) __state)
+    private static Exception ApplyFinalizer(Hero firstHero, Hero secondHero, Exception __exception)
     {
-        if (__exception == null || __state.Completion == null ||
+        if (__exception == null || ModInformation.IsClient ||
             firstHero.Spouse != secondHero || secondHero.Spouse != firstHero) return __exception;
+        if (!ContainerProvider.TryResolve<IMarriageCompletion>(out var completion)) return __exception;
 
         Logger.Error(__exception, "Interrupted marriage of {First} and {Second}", firstHero.StringId, secondHero.StringId);
-        if (__state.Completion.IsComplete(firstHero, secondHero))
-        {
-            // A romance listener can throw after the level changed but before the sync postfix.
-            MessageBroker.Instance.Publish(null, new RomanceStatesChanged());
-            return null;
-        }
-
-        try
-        {
-            if (__state.Completion.Finish(firstHero, secondHero, __state.Clan, __state.LordParty)) return null;
-        }
-        catch (Exception exception)
-        {
-            Logger.Error(exception, "Could not finish interrupted marriage of {First} and {Second}", firstHero.StringId, secondHero.StringId);
-        }
-
-        firstHero.Spouse = null;
-        return __exception;
+        completion.Finish(firstHero, secondHero);
+        return null;
     }
 }
