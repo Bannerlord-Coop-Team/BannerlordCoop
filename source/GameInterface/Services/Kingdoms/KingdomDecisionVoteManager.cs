@@ -855,7 +855,7 @@ namespace GameInterface.Services.Kingdoms
         private bool ApplyVote(KingdomDecisionVoteState state, string clanId, Clan clan, KingdomDecisionVoteData voteData)
         {
             if (string.IsNullOrWhiteSpace(clanId)) return false;
-            if (!TryGetSupportWeight(voteData.SupportWeight, out _))
+            if (!TryGetSupportWeight(voteData.SupportWeight, out var supportWeight))
             {
                 LogFinalVote(state, clanId, voteData, "refused: the support weight is not supported");
                 return false;
@@ -878,7 +878,8 @@ namespace GameInterface.Services.Kingdoms
             {
                 var election = state.Election;
                 var popular = TaleWorlds.Core.Extensions.MaxBy(election._possibleOutcomes, outcome => outcome.TotalSupportPoints);
-                election.OverrideCostLimit = election._chosenOutcome == null
+                // A support ballot sent before succession can arrive after the clan becomes ruler.
+                election.OverrideCostLimit = supportWeight != Supporter.SupportWeights.Choose || election._chosenOutcome == null
                     ? 0
                     : election.GetInfluenceRequiredToOverrideDecision(popular, election._chosenOutcome);
             }
@@ -1166,6 +1167,12 @@ namespace GameInterface.Services.Kingdoms
             state.IsResolved = true;
             RefreshChooser(state);
             DecisionOutcome chosenOutcome = ChooseRoundOutcome(state);
+            // Both the notification and vanilla's ApplyChosenOutcome classify the result by WinChance.
+            if (state.Election._possibleOutcomes.All(outcome => outcome.TotalSupportPoints == 0f))
+            {
+                chosenOutcome.WinChance = 1f;
+            }
+
             int outcomeIndex = GetOutcomeIndex(chosenOutcome, state.Election);
             outcomeResolver.TryGetOutcomeKey(chosenOutcome, objectManager, out string outcomeKey);
             KingdomDecision.SupportStatus supportStatus = GetSupportStatusOfDecisionOutcome(chosenOutcome);
@@ -1642,6 +1649,9 @@ namespace GameInterface.Services.Kingdoms
                 eligibleClanIds,
                 deadlineUtc,
                 roundClans);
+
+            // An offline ruler never submits a ballot authorizing an override.
+            if (playerManager.Contains(state.Election._chooser)) state.Election.OverrideCostLimit = 0;
 
             // Match the ballot, which clears automatic support for clans that will vote themselves.
             foreach (string clanId in eligibleClanIds)

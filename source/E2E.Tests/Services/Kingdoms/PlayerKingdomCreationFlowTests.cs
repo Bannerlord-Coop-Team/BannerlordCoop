@@ -1901,9 +1901,10 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
         });
 
-        Assert.Single(
+        var resolution = Assert.Single(
             Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
             message => message.KingdomId == kingdomId);
+        Assert.Equal(KingdomDecision.SupportStatus.Majority, resolution.SupportStatus);
     }
 
     [Theory]
@@ -4671,10 +4672,66 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     }
 
     [Fact]
-    public void PolicyVote_VassalBecomesRulerAfterVoting_PaysNeitherSupportNorOverride()
+    public void PolicyVote_OfflineRulerDoesNotPayToKeepTheStatusQuoWhenTheVassalAbstains()
+    {
+        var (ruler, vassal, player1, player2, kingdomId) = SetUpTwoPlayerKingdom();
+        LeadPlayerPartiesEverywhere(player1, player2);
+        TestEnvironment.RegisterLoadedObjects<PolicyObjectRegistry, PolicyObject>();
+        var proposerId = CreateSyncedNpcClan();
+        ConfigureClanInKingdom(proposerId, kingdomId);
+        SetClanTierEverywhere(proposerId, 6);
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().ClearPeer(ruler.NetPeer);
+            var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+            var proposer = Server.GetRegisteredObject<Clan>(proposerId);
+            using (new AllowedThread())
+            {
+                kingdom.RulingClan._influence = 5f;
+                proposer._influence = 500f;
+            }
+            // A high tier clan backs Senate, so keeping the status quo goes against the council.
+            kingdom.AddDecision(new KingdomPolicyDecision(proposer, DefaultPolicies.Senate));
+        });
+
+        var abstain = new KingdomDecisionVoteData(kingdomId, 0, -1, (int)Supporter.SupportWeights.StayNeutral,
+            isAbstain: true, isFinal: true);
+        vassal.SimulateMessage(this, new KingdomDecisionVoteRequested(abstain));
+
+        var resolution = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>());
+        Assert.Equal(KingdomDecision.SupportStatus.Minority, resolution.SupportStatus);
+        Server.Call(() =>
+        {
+            var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+            Assert.Empty(kingdom.ActivePolicies);
+            Assert.True(Server.GetRegisteredObject<Clan>(proposerId).Influence < 400f);
+            Assert.Equal(5f, kingdom.RulingClan.Influence);
+        });
+    }
+
+    [Theory]
+    [InlineData(true, false, 500f)]
+    [InlineData(false, false, 500f)]
+    [InlineData(false, true, 480f)]
+    public void PolicyVote_NewRulerOnlyPaysForAnOverrideSubmittedAsRuler(
+        bool arrivesBeforeSuccession, bool submittedAsRuler, float expectedInfluence)
     {
         var (ruler, vassal, kingdomId) = ProposePolicyWithTwoPlayerClans();
-        VoteOnPolicy(vassal, true);
+        KingdomDecisionVoteData pendingVote = null;
+        if (arrivesBeforeSuccession)
+        {
+            VoteOnPolicy(vassal, true);
+        }
+        else if (!submittedAsRuler)
+        {
+            vassal.Call(() =>
+            {
+                var item = SelectPolicyVote(true);
+                Assert.True(GetVoteManager(vassal).TryCreateVoteData(item, out pendingVote, isFinal: true));
+                Assert.Equal((int)Supporter.SupportWeights.SlightlyFavor, pendingVote.SupportWeight);
+            });
+        }
 
         foreach (var instance in Clients.Prepend(Server))
         {
@@ -4688,13 +4745,15 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             });
         }
         VoteOnPolicy(ruler, false);
+        if (pendingVote != null) vassal.SimulateMessage(this, new KingdomDecisionVoteRequested(pendingVote));
+        if (submittedAsRuler) Assert.Equal(20f, VoteOnPolicy(vassal, true));
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>());
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
             Assert.Single(kingdom.ActivePolicies);
-            Assert.Equal(500f, kingdom.RulingClan.Influence);
+            Assert.Equal(expectedInfluence, kingdom.RulingClan.Influence);
             Assert.Equal(390f, kingdom.Clans.Single(clan => clan != kingdom.RulingClan).Influence);
         });
     }
@@ -4740,18 +4799,24 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         float displayedCost = 0;
         client.Call(() =>
         {
-            var decisions = new KingdomDecisionsVM(() => { });
-            decisions.RefreshWith(Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions));
-            var item = decisions.CurrentDecision;
-            var option = item.DecisionOptionsList.Single(candidate =>
-                candidate.Option is KingdomPolicyDecision.PolicyDecisionOutcome outcome &&
-                outcome.ShouldDecisionBeEnforced == support);
-            option.ExecuteSelection();
-            if (item.IsPlayerSupporter) option.OnSupportStrengthChange(0);
+            var item = SelectPolicyVote(support);
             displayedCost = item._currentInfluenceCost;
             item.ExecuteFinalSelection();
         });
         return displayedCost;
+    }
+
+    private static DecisionItemBaseVM SelectPolicyVote(bool support)
+    {
+        var decisions = new KingdomDecisionsVM(() => { });
+        decisions.RefreshWith(Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions));
+        var item = decisions.CurrentDecision;
+        var option = item.DecisionOptionsList.Single(candidate =>
+            candidate.Option is KingdomPolicyDecision.PolicyDecisionOutcome outcome &&
+            outcome.ShouldDecisionBeEnforced == support);
+        option.ExecuteSelection();
+        if (item.IsPlayerSupporter) option.OnSupportStrengthChange(0);
+        return item;
     }
 
     [Fact]
