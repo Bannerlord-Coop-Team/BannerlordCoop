@@ -4712,6 +4712,10 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 using (new AllowedThread())
                 {
                     foreach (var clan in kingdom.Clans) clan._influence = 500f;
+
+                    // Changing support strength builds an encyclopedia link for the sponsor's leader.
+                    Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
+                    Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
                 }
             });
         }
