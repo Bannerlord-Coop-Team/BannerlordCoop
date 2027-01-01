@@ -4,6 +4,7 @@ using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.CapturedByBountyHuntersIssueBehavior.CapturedByBountyHuntersIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.CapturedByBountyHunters.Patches;

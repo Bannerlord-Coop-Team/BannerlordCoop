@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Util;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -207,6 +208,7 @@ public class NearbyBanditBaseTests : IDisposable
         AcceptOnClientA();
 
         var powerBefore = PowerOfHeadman(Server);
+        QuestScenario.ExpireQuest(Server, ClientA, headmanId);
 
         ClientA.Call(() =>
         {
