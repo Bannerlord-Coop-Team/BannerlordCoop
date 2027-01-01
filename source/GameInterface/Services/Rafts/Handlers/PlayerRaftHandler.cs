@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.PlayerCaptivityService.Messages;

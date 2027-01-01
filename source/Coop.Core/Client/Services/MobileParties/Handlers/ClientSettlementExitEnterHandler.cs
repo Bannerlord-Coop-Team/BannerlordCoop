@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
@@ -11,6 +11,8 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
+using System;
+using System.Diagnostics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -41,6 +43,12 @@ public class ClientSettlementExitEnterHandler : IHandler
     private uint pendingLeavePartyId;
     private SettlementLeaveType pendingLeaveType;
     private (MobileParty Party, Settlement Settlement, MapEvent Battle) lastAutomaticRecovery;
+    private (uint PartyId, uint SettlementId, long RejectedAt) lastRejectedStart;
+
+    // The server's copy of a moving party can trail the client's, so the map tick would retry a rejected arrival every round trip.
+    internal static readonly long RejectedEntryRetryTicks = Stopwatch.Frequency;
+
+    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
     public ClientSettlementExitEnterHandler(
         IMessageBroker messageBroker,
@@ -99,10 +107,15 @@ public class ClientSettlementExitEnterHandler : IHandler
                 return;
             lastAutomaticRecovery = recovery;
         }
+        else if (lastRejectedStart.PartyId == partyId &&
+            lastRejectedStart.SettlementId == settlementId &&
+            Timestamp() - lastRejectedStart.RejectedAt < RejectedEntryRetryTicks)
+            return;
 
         var request = new NetworkRequestStartSettlementEncounter(partyId, settlementId);
         pendingStart = new PendingStart(
             request,
+            payload.IsAutomaticRecovery,
             pendingLeavePartyId == 0 ? PendingStartState.Sent : PendingStartState.Queued);
 
 #if DEBUG
@@ -185,6 +198,9 @@ public class ClientSettlementExitEnterHandler : IHandler
             if (!IsPendingStart(payload.PartyId, payload.SettlementId, PendingStartState.Sent))
                 return;
 
+            // A rejected automatic recovery must not hold back the explicit entry that may follow it.
+            if (!pendingStart.IsAutomaticRecovery)
+                lastRejectedStart = (payload.PartyId, payload.SettlementId, Timestamp());
             pendingStart = null;
         });
     }
@@ -388,11 +404,13 @@ public class ClientSettlementExitEnterHandler : IHandler
     private sealed class PendingStart
     {
         public readonly NetworkRequestStartSettlementEncounter Request;
+        public readonly bool IsAutomaticRecovery;
         public PendingStartState State;
 
-        public PendingStart(NetworkRequestStartSettlementEncounter request, PendingStartState state)
+        public PendingStart(NetworkRequestStartSettlementEncounter request, bool isAutomaticRecovery, PendingStartState state)
         {
             Request = request;
+            IsAutomaticRecovery = isAutomaticRecovery;
             State = state;
         }
     }

@@ -21,7 +21,12 @@ internal class TutorWorldEventPatches
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroPrisonerTaken))]
     [HarmonyPostfix]
     private static void OnHeroPrisonerTakenPostfix(PartyBase capturer, Hero prisoner) =>
-        Run(quest => quest.OnPrisonerTaken(capturer, prisoner));
+        Run(quest =>
+        {
+            // A captive owner may have no party, and vanilla reads MobileParty.MainParty.MapEventSide.
+            if (MobileParty.MainParty == null) return;
+            quest.OnPrisonerTaken(capturer, prisoner);
+        });
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroGainedSkill))]
     [HarmonyPostfix]

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Session;
 using Common.Network.Session.Messages;
 using Coop.Steam;
@@ -154,7 +154,7 @@ namespace Coop.Tests.Steam
 
             Assert.False(listener.IsInLobby);
             Assert.Contains(42UL, api.LeftLobbies);
-            Assert.Single(failed);
+            Assert.Equal(SessionJoinFailureReason.LobbyReadFailed, Assert.Single(failed).Reason);
         }
 
         [Fact]
@@ -206,7 +206,7 @@ namespace Coop.Tests.Steam
             api.RaiseLobbyJoinRequested(42);
 
             Assert.Empty(resolved);
-            Assert.Single(failed);
+            Assert.Equal(SessionJoinFailureReason.LobbyJoinFailed, Assert.Single(failed).Reason);
         }
 
         [Fact]
@@ -215,7 +215,7 @@ namespace Coop.Tests.Steam
             api.RaiseLobbyJoinRequested(42);
 
             Assert.Empty(resolved);
-            Assert.Single(failed);
+            Assert.Equal(SessionJoinFailureReason.NotCoopLobby, Assert.Single(failed).Reason);
             Assert.Contains(42UL, api.LeftLobbies);
         }
 
@@ -228,7 +228,9 @@ namespace Coop.Tests.Steam
             api.RaiseLobbyJoinRequested(42);
 
             Assert.Empty(resolved);
-            Assert.Contains("mod", Assert.Single(failed).Reason);
+            var failure = Assert.Single(failed);
+            Assert.Equal(SessionJoinFailureReason.ModVersionMismatch, failure.Reason);
+            Assert.Equal("different-build", failure.HostModVersion);
             Assert.Contains(42UL, api.LeftLobbies);
         }
 
@@ -240,7 +242,7 @@ namespace Coop.Tests.Steam
             api.RaiseLobbyJoinRequested(42);
 
             Assert.Empty(resolved);
-            Assert.Contains("public address", Assert.Single(failed).Reason);
+            Assert.Equal(SessionJoinFailureReason.NoJoinableAddress, Assert.Single(failed).Reason);
             Assert.Contains(42UL, api.LeftLobbies);
         }
 

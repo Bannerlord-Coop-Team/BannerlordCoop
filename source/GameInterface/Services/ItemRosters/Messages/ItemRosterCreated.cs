@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.ItemRosters.Messages

@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.GameDebug.Messages;

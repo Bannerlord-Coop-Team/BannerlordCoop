@@ -31,64 +31,42 @@ public class ClanPrefabEditor : IClanPrefabEditor
 
     public void AddFinanceControls(XmlNode root)
     {
-        XmlNode anchor;
-        string id, attributes, visible, text, command;
-        string amountText = string.Empty;
-        bool screen = root.Attributes?["Id"]?.Value == "ClanScreenWidget";
-        if (screen)
-        {
-            anchor = root.SelectSingleNode("./Children/ClanCardSelectionPopup");
-            id = "SendTributeButton";
-            attributes = "VisualDefinition='RightPanel' PositionXOffset='300'";
-            visible = "CanSendTribute";
-            text = "SendTributeText";
-            command = "ExecuteSendTribute";
-        }
-        else
-        {
-            anchor = root.SelectSingleNode(".//*[@IsHidden='@ShouldPartyHaveExpense']");
-            id = "PlayerPaymentButton";
-            attributes = "DataSource='{..\\..}'";
-            visible = "CanSetPlayerPayment";
-            text = "SetPlayerPaymentText";
-            command = "ExecuteSetPlayerPayment";
-            amountText = @"
-                <ListPanel DataSource='{..\..}' WidthSizePolicy='CoverChildren' HeightSizePolicy='CoverChildren'
-                    HorizontalAlignment='Center' MarginBottom='10' IsVisible='@IsPlayerPaymentVisible'>
-                    <Children>
-                        <TextWidget Id='PlayerPaymentAmountText' WidthSizePolicy='CoverChildren' HeightSizePolicy='CoverChildren'
-                            Brush='Clan.PartySize.Text' Brush.TextHorizontalAlignment='Center' Text='@PlayerPaymentText' ClipContents='false' />
-                        <Widget WidthSizePolicy='Fixed' HeightSizePolicy='Fixed' SuggestedWidth='26' SuggestedHeight='26'
-                            Sprite='SPGeneral\InventoryPartyExtension\Extension\gold_icon' />
-                    </Children>
-                </ListPanel>";
-        }
-        if (anchor == null || root.SelectSingleNode($".//*[@Id='{id}']") != null) return;
+        var anchor = root.SelectSingleNode(".//*[@IsHidden='@ShouldPartyHaveExpense']");
+        if (anchor == null || root.SelectSingleNode(".//*[@Id='PlayerPaymentButton']") != null) return;
 
         var fragment = root.OwnerDocument.CreateDocumentFragment();
         fragment.InnerXml = $@"
-            {amountText}
-            <Widget {attributes} WidthSizePolicy='Fixed' HeightSizePolicy='Fixed' SuggestedWidth='265' SuggestedHeight='60'
-                HorizontalAlignment='{(screen ? "Right" : "Center")}' VerticalAlignment='{(screen ? "Center" : "Top")}'
-                MarginRight='{(screen ? 10 : 0)}' PositionYOffset='{(screen ? 235 : 0)}' IsVisible='@{visible}'>
+            <ListPanel DataSource='{{..\..}}' WidthSizePolicy='CoverChildren' HeightSizePolicy='CoverChildren'
+                HorizontalAlignment='Center' MarginBottom='10' IsVisible='@IsPlayerPaymentVisible'>
                 <Children>
-                    <NavigationScopeTargeter ScopeID='{id}Scope' ScopeParent='..\{id}' ScopeMovements='Horizontal' />
-                    <ButtonWidget Id='{id}' WidthSizePolicy='Fixed' HeightSizePolicy='StretchToParent' SuggestedWidth='250'
-                        HorizontalAlignment='Center' Brush='Popup.Cancel.Button' Command.Click='{command}'
-                        DoNotPassEventsToChildren='true' GamepadNavigationIndex='0'>
-                        <Children>
-                            <TextWidget WidthSizePolicy='StretchToParent' HeightSizePolicy='StretchToParent'
-                                Brush='Popup.Button.Text' Text='@{text}' />
-                        </Children>
-                    </ButtonWidget>
+                    <TextWidget Id='PlayerPaymentAmountText' WidthSizePolicy='CoverChildren' HeightSizePolicy='CoverChildren'
+                        Brush='Clan.PartySize.Text' Brush.TextHorizontalAlignment='Center' Text='@PlayerPaymentText' ClipContents='false' />
+                    <Widget WidthSizePolicy='Fixed' HeightSizePolicy='Fixed' SuggestedWidth='26' SuggestedHeight='26'
+                        Sprite='SPGeneral\InventoryPartyExtension\Extension\gold_icon' />
                 </Children>
-            </Widget>";
+            </ListPanel>
+            {FinanceButton("PlayerPaymentButton", "CanSetPlayerPayment", "SetPlayerPaymentText", "ExecuteSetPlayerPayment")}
+            {FinanceButton("SendTributeButton", "CanSendTribute", "SendTributeText", "ExecuteSendTribute")}";
         foreach (XmlNode whitespace in fragment.SelectNodes(".//text()[normalize-space(.)='']"))
             whitespace.ParentNode.RemoveChild(whitespace);
-        // Keep tribute inside the screen's hit area and above tab content, but below popups.
-        if (screen) anchor.ParentNode.InsertBefore(fragment, anchor);
-        else anchor.ParentNode.InsertAfter(fragment, anchor);
+        anchor.ParentNode.InsertAfter(fragment, anchor);
     }
+
+    private static string FinanceButton(string id, string visible, string text, string command) => $@"
+        <Widget DataSource='{{..\..}}' WidthSizePolicy='Fixed' HeightSizePolicy='Fixed' SuggestedWidth='265' SuggestedHeight='60'
+            HorizontalAlignment='Center' VerticalAlignment='Top' IsVisible='@{visible}'>
+            <Children>
+                <NavigationScopeTargeter ScopeID='{id}Scope' ScopeParent='..\{id}' ScopeMovements='Horizontal' />
+                <ButtonWidget Id='{id}' WidthSizePolicy='Fixed' HeightSizePolicy='StretchToParent' SuggestedWidth='250'
+                    HorizontalAlignment='Center' Brush='Popup.Cancel.Button' Command.Click='{command}'
+                    DoNotPassEventsToChildren='true' GamepadNavigationIndex='0'>
+                    <Children>
+                        <TextWidget WidthSizePolicy='StretchToParent' HeightSizePolicy='StretchToParent'
+                            Brush='Popup.Button.Text' Text='@{text}' />
+                    </Children>
+                </ButtonWidget>
+            </Children>
+        </Widget>";
 
     public void AddMembershipActions(XmlNode root)
     {

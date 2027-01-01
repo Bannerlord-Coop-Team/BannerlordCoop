@@ -685,7 +685,7 @@
     coop_location="lordshall"
     coop_spawn_tag="npc_common"
     coop_dialogue="God has given to man no sharper spur to victory than contempt of death, so you should think to yourself that every day is your last. That way, you&apos;re always motivated."
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townsman_aserai" />
     </face>
@@ -1715,6 +1715,210 @@
         <equipment slot="Body" id="Item.aserai_scale_armor_on_chain" />
         <equipment slot="Gloves" id="Item.buttoned_leather_bracers" />
         <equipment slot="Leg" id="Item.reinforced_suede_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_0f5ad727"
+    name="{=!}ewanart"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.battania"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_B4"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Eat and drink poor fool !"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_61786ee5"
+    name="{=!}Patrick La Truite"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.empire"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_ES5"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Coucou mon loulou"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_empire" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.empire_battle_crown_west" />
+        <equipment slot="Cape" id="Item.imperial_lamellar_shoulders" />
+        <equipment slot="Body" id="Item.empire_legion_b" />
+        <equipment slot="Gloves" id="Item.reinforced_padded_mitten" />
+        <equipment slot="Leg" id="Item.plated_strip_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_94f9676e"
+    name="{=!}Backdoor Tickler"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.empire"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_EN4"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Wagwan, my bredda you a batty boy? Turn around so me can give you a look see from da back. dun worry my bredda im only making sure you healthy. bad mon tings ya hear?"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_aserai" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Cape" id="Item.leopard_pelt" />
+        <equipment slot="Body" id="Item.baggy_trunks" />
+        <equipment slot="Gloves" id="Item.highland_gloves" />
+        <equipment slot="Leg" id="Item.sturgia_boots_b" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_903d7c33"
+    name="{=!}Rddhke"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.khuzait"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_K5"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Hello, my lord. What can I do for you?"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_khuzait" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.empire_jewelled_helmet" />
+        <equipment slot="Cape" id="Item.noble_pauldron_with_scarf" />
+        <equipment slot="Body" id="Item.aserai_full_scale_armor_on_chain" />
+        <equipment slot="Gloves" id="Item.strapped_leather_bracers" />
+        <equipment slot="Leg" id="Item.strapped_mail_chausses" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_1a2d78f8"
+    name="{=!}Ferj Fenimore"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.sturgia"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_V1"
+    coop_location="lordshall"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="If anyone asks, you never met a Ferj. Northern fellow, smells of smoke, doesn&apos;t say much? You&apos;ve never seen him. If they ask nicely, you still haven&apos;t. Asking nicely is how they got me last time."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.head_wrapping" />
+        <equipment slot="Cape" id="Item.padded_leather_shoulders" />
+        <equipment slot="Body" id="Item.vlandia_chainmail" />
+        <equipment slot="Gloves" id="Item.mail_mitten" />
+        <equipment slot="Leg" id="Item.mail_cavalier_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_a19dff66"
+    name="{=!}Mors Messor"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.empire"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_EW6"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="How curious... you can see me. That rarely happens. Pay me no mind, traveller. Build your kingdoms, make your memories. Every road has an end, every soul... an inevitable reunion. Until then, I shall be waiting."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_empire" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.assassin_hood" />
+        <equipment slot="Cape" id="Item.brass_scale_shoulders" />
+        <equipment slot="Body" id="Item.assassin_armor" />
+        <equipment slot="Gloves" id="Item.guarded_padded_vambrace" />
+        <equipment slot="Leg" id="Item.assassin_boot" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_1314bacc"
+    name="{=!}Lance"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.sturgia"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_S4"
+    coop_location="arena"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Trust no one in Calradia, friend. Especially the ones who say &apos;I&apos;ll be right behind you.&apos; I heard that before my last battle. Forty looters ahead of me, and when I looked back, he was selling my horse."
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.sturgian_helmet_closed" />
+        <equipment slot="Cape" id="Item.brass_lamellar_shoulder" />
+        <equipment slot="Body" id="Item.sturgia_cavalry_armor" />
+        <equipment slot="Gloves" id="Item.lordly_mail_mitten" />
+        <equipment slot="Leg" id="Item.strapped_mail_chausses" />
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.Siege;
 
 namespace GameInterface.Services.SiegeEvents.Messages;

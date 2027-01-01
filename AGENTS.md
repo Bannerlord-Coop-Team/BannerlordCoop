@@ -131,6 +131,17 @@ The game DLLs are the source of truth. **Decompile the real type before assertin
 
 Read @doc/CodeStyle.md before writing or reviewing code.
 
+### Localization (New Player-Facing Strings)
+
+Every new player-facing string is translated for every supported language in the same change. Don't leave a new string in English only.
+
+1. In C#, write the string inline as `new TextObject("{=str_coop_<area>_<name>}English text")` in a plain string literal (not `$"..."` or `@"..."`), then `SetTextVariable` for any `{TOKENS}`. Put text that XML or an id lookup needs in `deploy/ModuleData/global_strings.xml` as `<string id="str_coop_<area>_<name>" text="{=str_coop_<area>_<name>}English text" />` instead. The id must start with `str_coop_` or `coop_` (the sync script only picks up the mod's prefixes), and must not reuse an existing id for different text. Reuse a vanilla id or an existing mod id when the word and context are the same, and point repeat uses of one string at a single definition.
+2. Run `tools/localization/Sync-Translations.ps1`. It adds the new id to `deploy/ModuleData/Languages/std_coop_strings.xml` and, with English as a fallback, to each `Languages/<Lang>/std_coop_strings_<Lang>.xml`. `-Check` only reports whether the files are up to date, writing nothing (exit 1 if not).
+3. Replace the English `text` in every language file (the `$languages` map in the script lists them) with a real translation. Keep every `{TOKEN}` and `{?...}` conditional exactly as in the English, and leave the trailing `<!-- English -->` comment alone, because the script uses it to tell whether the translation is current.
+4. Text the server shows a client crosses the wire as an enum or id plus arguments and is rendered on the client, as `VillageHostileActionDeniedReason` is in `ClientVillageHostileActionHandler`. Don't send a composed string, which stays in the server's language.
+5. When you reword an existing string, retranslate it in every language file too; the script resets a translation to English when its English changes.
+6. Finish with the `CoopStringsTranslationTests` in `GameInterface.Tests`, which check every language file has the reference's ids and placeholders. They also fail when `std_coop_strings.xml` is out of date with the source (run the script) and when a translation was made from outdated English (retranslate it).
+
 ## Testing
 
 Tests use xUnit. Add unit tests for logic that does not require Bannerlord to run, especially serialization, state transitions, and service behavior. Name test classes after the subject under test and keep test method names behavior-focused.
@@ -154,6 +165,8 @@ Write manual-test steps with **real, concrete in-game names and ids — never `<
 
 The main working directory is a rotating test bench (see Worktree & Working-Directory Workflow): it normally holds unrelated uncommitted changes, and the shell cwd resets to it between bash calls. So `/code-review` and `/codex-review`, which default to "the current diff," will quietly review the wrong thing unless you scope them — `cd` into the worktree first, or point the review at the PR. When the task is a PR review, follow the review skill (`.agents/skills/review/SKILL.md`), review the PR head, and cite each finding as a real `source/.../File.cs:NNN` resolved on that branch (not a diff-offset estimate), so it can be acted on without an "ok but what file and line?" round-trip. Co-op assumes cooperative, trusted clients, so don't raise or rank findings as anti-cheat, malicious-client, or forged-packet exploits; frame the same code on its honest failure path (double-click, race, stale local state) instead. When a reported bug can't be made to fail in a test, reply with the evidence and add the test as a regression check instead of changing code.
 
+Before approving, check that the PR's `## Bot Changelog Entry` section holds only tester-facing bullets, or is blank when testers wouldn't notice the change.
+
 ### Commits & Pull Requests
 
 Recent history uses short imperative summaries, for example `fixed deployment` and `Register client player hero and party as controlled on join`. Keep commits focused and reference issues when relevant. Never commit secrets, local tokens, generated build outputs, or local machine paths beyond documented setup notes. PRs should target `development`, and their description follows the PR template (see GitHub Etiquette). After merging `development` into a PR, re-read the shared files the PR touched, because a conflict resolution can quietly bring back the old version of a method.
@@ -162,7 +175,7 @@ Before any `gh pr edit`, re-fetch the live PR (`gh pr view --json title,body`) a
 
 Don't update any repo documentation, including `AGENTS.md` files, `doc/` and READMEs, without explicit authorization from the user.
 
-Every PR must retain an exact `## Bot Changelog Entry` heading.
+Every PR must retain an exact `## Bot Changelog Entry` heading. Fill it in as the template comment under it says, and leave it blank instead of writing filler, because the bot publishes it verbatim.
 
 ### GitHub Etiquette
 

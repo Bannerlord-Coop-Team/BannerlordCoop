@@ -1,12 +1,15 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
+using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Serilog;
 using System;
 using Coop.Core.Common.Network;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Connection.Handlers;
 
@@ -33,7 +36,8 @@ internal class DisconnectHandler : IHandler
 
     private void Handle(MessagePayload<NetworkDisconnected> obj)
     {
-        string message = GetDisconnectMessage(obj.What.DisconnectInfo.Reason, obj.What.ServerReason);
+        // Not rendered here: this runs on the poller, and the popup renders it on the game thread.
+        TextObject message = GetDisconnectText(obj.What.DisconnectInfo.Reason, obj.What.ServerReason);
 
         // The state's MainMenuEntered handler can finalize first (in character creation, on the next tick),
         // so every finalize in this session shows this message.
@@ -53,31 +57,35 @@ internal class DisconnectHandler : IHandler
         }
     }
 
-    private static string GetDisconnectMessage(DisconnectReason reason, string serverReason)
+    private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
+        if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
+
         switch (serverReason)
         {
             case DisconnectReasons.JoinReplayAppliedTimeout:
-                return "Joining the campaign timed out while synchronizing.\n" +
-                       "The server stopped this join to keep the campaign responsive. Please try again.";
+                return new TextObject("{=str_coop_connection_join_replay_timeout}" +
+                    "Joining the campaign timed out while synchronizing.\nThe server stopped this join to keep the campaign responsive. Please try again.");
             case DisconnectReasons.JoinBaselineLimit:
-                return "Joining the campaign failed because it could not be synchronized after repeated attempts.\n" +
-                       "Make sure your mods and save match the server's, then try again.";
+                return new TextObject("{=str_coop_connection_join_baseline_limit}" +
+                    "Joining the campaign failed because it could not be synchronized after repeated attempts.\nMake sure your mods and save match the server's, then try again.");
             case DisconnectReasons.JoinReplayQueueLimit:
-                return "Joining the campaign stopped because its synchronization queue exceeded the safety limit.\n" +
-                       "Please try again.";
+                return new TextObject("{=str_coop_connection_join_queue_limit}" +
+                    "Joining the campaign stopped because its synchronization queue exceeded the safety limit.\nPlease try again.");
             case DisconnectReasons.JoinCampaignEntryTimeout:
-                return "Joining the campaign timed out while loading the transferred save.\n" +
-                       "The server stopped this join to keep the campaign responsive. Please try again.";
+                return new TextObject("{=str_coop_connection_join_entry_timeout}" +
+                    "Joining the campaign timed out while loading the transferred save.\nThe server stopped this join to keep the campaign responsive. Please try again.");
             case DisconnectReasons.ServerRestarting:
-                return "The server is restarting. Try again in a few minutes.";
+                return ConnectionTexts.ServerRestarting;
             case DisconnectReasons.BattleHostUnresponsive:
-                return "The server lost contact with you while you were hosting a battle, so another player took it over.\n" +
-                       "Rejoin the campaign to continue.";
+                return new TextObject("{=str_coop_connection_battle_host_unresponsive}" +
+                    "The server lost contact with you while you were hosting a battle, so another player took it over.\nRejoin the campaign to continue.");
         }
 
-        return reason == DisconnectReason.Timeout
-            ? "Connection to the co-op server timed out.\nCheck your internet connection and try joining again."
-            : "You have been Disconnected";
+        if (reason == DisconnectReason.Timeout)
+            return new TextObject("{=str_coop_connection_timed_out}" +
+                "Connection to the co-op server timed out.\nCheck your internet connection and try joining again.");
+
+        return new TextObject("{=str_coop_connection_disconnected}You have been Disconnected");
     }
 }

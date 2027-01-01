@@ -110,6 +110,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             //Assert.True(mobilePartyObject.Name.Equals(newMobilePartyObject.Name));
             Assert.Equal(mobilePartyObject.Aggressiveness, newMobilePartyObject.Aggressiveness);
             Assert.Equal(mobilePartyObject.IsActive, newMobilePartyObject.IsActive);
+            Assert.Empty(newMobilePartyObject.Ships);
             Assert.Same(mobilePartyObject.EffectiveSurgeon, newMobilePartyObject.EffectiveSurgeon);
         }
     }

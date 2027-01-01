@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;

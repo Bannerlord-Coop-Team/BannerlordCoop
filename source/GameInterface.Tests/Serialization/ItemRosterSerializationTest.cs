@@ -2,11 +2,13 @@
 using Common.Serialization;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
-using TaleWorlds.ObjectSystem;
 using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
@@ -24,7 +26,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         [Fact]
         public void ItemRoster_Full_Serialization()
         {
-            ItemObject itemobj = MBObjectManager.Instance.CreateObject<ItemObject>();
+            ItemObject itemobj = new ItemObject("roster_item_2131");
             ItemRoster itemRoster = new ItemRoster
             {
                 new ItemRosterElement(new EquipmentElement(itemobj), 1)
@@ -54,7 +56,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         [Fact]
         public void ItemRoster_Unpack_RebuildsCachedFood()
         {
-            ItemObject grain = MBObjectManager.Instance.CreateObject<ItemObject>();
+            ItemObject grain = new ItemObject("roster_food_2131");
             grain.IsFood = true;
             grain.Value = 10;
             ItemRoster itemRoster = new ItemRoster
@@ -72,6 +74,37 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             Assert.Equal(3, newRoster.TotalFood);
             Assert.Equal(1, newRoster.FoodVariety);
             Assert.Equal(30, newRoster.TotalValue);
+        }
+
+        [Fact]
+        public void ItemRoster_Unpack_DropsMissingItem_KeepsOthersInOrder()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            ItemObject grain = new ItemObject("roster_grain_2131") { Value = 10 };
+            ItemObject missing = new ItemObject("roster_missing_2131") { Value = 1000 };
+            ItemObject fish = new ItemObject("roster_fish_2131") { Value = 4 };
+            ItemObject salt = new ItemObject("roster_salt_2131") { Value = 1 };
+
+            container.Resolve<FakeGameItemList>().Add(missing);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
+            ItemRoster itemRoster = new ItemRoster
+            {
+                new ItemRosterElement(new EquipmentElement(grain), 3),
+                new ItemRosterElement(new EquipmentElement(missing), 2),
+                new ItemRosterElement(new EquipmentElement(fish), 5),
+                new ItemRosterElement(new EquipmentElement(salt), 7),
+            };
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
+            // A game-list item packs as its id alone, so removing it here leaves the receiver without it
+            Assert.True(objectManager.Remove(missing));
+
+            var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
+            ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
+
+            var kept = newRoster.Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
+            Assert.Equal(new (string?, int)[] { (grain.StringId, 3), (fish.StringId, 5), (salt.StringId, 7) }, kept);
+            Assert.Equal((3 * 10) + (5 * 4) + (7 * 1), newRoster.TotalValue);
         }
     }
 }

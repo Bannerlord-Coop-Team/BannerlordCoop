@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -34,8 +34,10 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using Issue = TaleWorlds.CampaignSystem.Issues.MerchantArmyOfPoachersIssueBehavior.MerchantArmyOfPoachersIssue;
 using Quest = TaleWorlds.CampaignSystem.Issues.MerchantArmyOfPoachersIssueBehavior.MerchantArmyOfPoachersIssueQuest;
@@ -123,6 +125,77 @@ public class ArmyOfPoachersTests : IDisposable
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
     }
 
+    [Fact]
+    public void CreatePoachersParty_ObserverSeesDisabledAiOnTheNewParty()
+    {
+        Accept();
+        var banditClanId = environment.CreateRegisteredObject<Clan>();
+        var troopId = environment.CreateRegisteredObject<CharacterObject>();
+        string? partyId = null;
+        string? aiId = null;
+        Server.Call(() =>
+        {
+            SetUpPoacherHideout(banditClanId, troopId);
+
+            // The test campaign has no navigation mesh. Leave the quest's party creation and AI calls intact.
+            var harmony = new Harmony($"poachers-hideout-{Guid.NewGuid()}");
+            harmony.Patch(AccessTools.Method(typeof(SettlementHelper), nameof(SettlementHelper.FindNearestHideoutToMobileParty)),
+                prefix: new HarmonyMethod(typeof(ArmyOfPoachersTests), nameof(FindPoacherHideout)));
+            try
+            {
+                using var owner = new MainHeroSubstitutionScope(Get<Hero>(Server, playerA.HeroId),
+                    Get<MobileParty>(Server, playerA.MobilePartyId));
+                var quest = QuestOf(Server);
+                Assert.Null(quest._poachersParty);
+                quest.CreatePoachersParty();
+
+                var party = quest._poachersParty;
+                Assert.True(party.Ai.IsDisabled);
+                Assert.True(Server.ObjectManager.TryGetId(party, out partyId));
+                Assert.True(Server.ObjectManager.TryGetId(party.Ai, out aiId));
+            }
+            finally
+            {
+                harmony.UnpatchAll(harmony.Id);
+            }
+        });
+
+        environment.PumpAndFlush();
+        Other.Call(() =>
+        {
+            var party = Get<MobileParty>(Other, partyId!);
+            Assert.Same(Get<MobilePartyAi>(Other, aiId!), party.Ai);
+            Assert.True(party.Ai.IsDisabled);
+        });
+    }
+
+    private void SetUpPoacherHideout(string banditClanId, string troopId)
+    {
+        using (new AllowedThread())
+        {
+            var troop = Get<CharacterObject>(Server, troopId);
+            troop.StringId = "poacher";
+            Campaign.Current._characters = new MBList<CharacterObject> { troop };
+            MBObjectManager.Instance.RegisterPresumedObject(new ItemObject("leather"));
+
+            var bandits = Get<Clan>(Server, banditClanId);
+            bandits.IsBanditFaction = true;
+            bandits.Culture = troop.Culture;
+            Campaign.Current.CampaignObjectManager.AddClan(bandits);
+            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
+            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+            settlement.Culture = bandits.Culture;
+            settlement.SetSettlementComponent(hideout);
+            Campaign.Current._hideouts = new MBList<Hideout> { hideout };
+        }
+    }
+
+    private static bool FindPoacherHideout(ref Hideout __result)
+    {
+        __result = Hideout.All.Single();
+        return false;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -177,6 +250,8 @@ public class ArmyOfPoachersTests : IDisposable
         });
 
         AssertOutcome(rewarded, securityChange, prosperityChange);
+        environment.PumpAndFlush();
+        Other.Call(() => Assert.Equal(1000 + prosperityChange, Get<Town>(Other, townComponentId).Prosperity));
         Owner.Call(() => Owner.Resolve<INetwork>().SendAll(new RequestQuestBranch(scenario.NotableId, QuestScenario.IssueId, branch)));
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Owner.Call(() => Assert.Equal(2, quest.JournalEntries.Count));
@@ -247,6 +322,7 @@ public class ArmyOfPoachersTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
+        scenario.ExpireQuest(Owner);
         Owner.Call(() => quest.CompleteQuestWithTimeOut());
 
         AssertOutcome(false, -5f, -30f);
@@ -271,6 +347,7 @@ public class ArmyOfPoachersTests : IDisposable
             MakePrisoner(owner, Get<MobileParty>(Server, captorId).Party);
         });
 
+        scenario.ExpireQuest(Owner);
         WithRecordedReleases(() =>
         {
             Owner.Call(() => QuestOf(Owner).CompleteQuestWithTimeOut());
@@ -424,6 +501,35 @@ public class ArmyOfPoachersTests : IDisposable
             Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         else
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
+    public void AnotherPartyDefeatingThePoachersCancelsTheQuestWhenTheCaptiveOwnersPartyIsMissing()
+    {
+        Accept();
+        AttachParty();
+        Hero owner = null!;
+        Server.Call(() =>
+        {
+            owner = Get<Hero>(Server, playerA.HeroId);
+            var other = Get<MobileParty>(Server, playerB.MobilePartyId);
+            var poachers = Get<MobileParty>(Server, poachersId);
+            var battle = MapEventBattleFactory.CreateMapEvent(other.Party, poachers.Party, default);
+            Assert.NotNull(battle);
+            battle.BattleState = BattleState.AttackerVictory;
+
+            QuestScenario.CaptureOwner(Server, owner, other, partyRegistered: false);
+            using (new MainHeroSubstitutionScope(Get<Hero>(Server, playerB.HeroId), other))
+                battle.FinalizeEvent();
+        }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+
+        WithRecordedReleases(() =>
+        {
+            Server.PumpGameThread();
+            var release = Assert.Single(releases);
+            Assert.Same(owner, release.Prisoner);
+        });
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     // v1.5.7 StartQuestBattle opens the village center with the "land_raid" scene level (v1.4.8 passed none).

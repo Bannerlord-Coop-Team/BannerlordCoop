@@ -1,10 +1,13 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Logging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using System.Collections.Generic;
+using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.ItemRosters.Messages;
 using Coop.Core.Server.Services.Stances.Messages;
 using Coop.Core.Server.Services.Settlements.Messages;
@@ -1902,6 +1905,8 @@ public class VillageHostileActionTests : MapEventTestBase
         // Vanilla Help Attackers opens siege strategies for an undefended non-raid join.
         Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
         menus.Clear();
+        // The recorder skipped that switch, so leave the joiner in the menu vanilla opened, not join_encounter.
+        StageMenuContext(joiner, "menu_siege_strategies");
         RegisterRealVillageHostileActionMenus(leader);
         StageMenuContext(leader, ForceSuppliesMenuId);
         leader.NetworkSentMessages.Clear();
@@ -3109,28 +3114,14 @@ public class VillageHostileActionTests : MapEventTestBase
     public void PlayerEnteringCampaign_ReceivesRaidAiInterventionConfigSnapshot()
     {
         var client = Clients.First();
-        var previous = MapEventConfig.AllowRaidAiIntervention;
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
+        client.InternalMessages.Clear();
+        // Every machine in the test shares the raid AI setting, so hold the server's update until this client is checked.
+        Server.Resolve<TestNetworkRouter>().PauseLink(Server.NetPeer, client.NetPeer);
 
-        try
-        {
-            Server.Call(() => MapEventConfig.AllowRaidAiIntervention = false);
+        Server.SimulateMessage(this, new PlayerCampaignEntered(client.NetPeer));
 
-            Server.NetworkSentMessages.Clear();
-
-            Server.SimulateMessage(this, new PlayerCampaignEntered(client.NetPeer));
-
-            var update = Server.NetworkSentMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
-            Assert.False(update.Allow);
-            client.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
-        }
-        finally
-        {
-            Server.Call(() => MapEventConfig.AllowRaidAiIntervention = previous);
-            foreach (var syncedClient in Clients)
-            {
-                syncedClient.Call(() => MapEventConfig.AllowRaidAiIntervention = previous);
-            }
-        }
+        ResumeLinkAndAssertRaidAiInterventionOff(client);
     }
 
     [Fact]
@@ -3202,6 +3193,36 @@ public class VillageHostileActionTests : MapEventTestBase
         ServerBattleModeArbiter.Release(mapEventId!);
     }
 
+    // A raid's update goes past the early return that keeps other player battles from the empty side repair (#5306).
+    [Fact]
+    public void RaidWithNoRaidersLeft_WhileItsDefenderIsInTheMission_ServerUpdateKeepsIt()
+    {
+        var (_, defenderMobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var raiderMobilePartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var target = CreateVillageTarget();
+        var peer = Clients.First().NetPeer;
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", peer);
+            var raiderParty = Server.GetRegisteredObject<MobileParty>(raiderMobilePartyId);
+            var settlement = Server.GetRegisteredObject<Settlement>(target.SettlementId);
+            var raid = CreateHostileActionMapEvent(raiderParty.Party, settlement.Party, VillageHostileAction.Raid);
+            AddSyntheticMapEventParty(raid.DefenderSide, Server.GetRegisteredObject<MobileParty>(defenderMobilePartyId).Party);
+            Assert.True(Server.ObjectManager.TryGetId(raid, out var raidId));
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(raidId));
+            Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(peer, "PlayerOne", raidId, out _));
+
+            raiderParty.Party.MapEventSide = null;
+            Assert.Empty(raid.AttackerSide.Parties);
+            Assert.False(raid.IsFinalized);
+            raid.Update();
+
+            Assert.False(raid.IsFinalized);
+            ServerBattleModeArbiter.Release(raidId);
+        }, MapEventDisabledMethods);
+    }
+
     [Fact]
     public void SlowRaidMapEvent_WithDefenderTroopsAfterLootingPhase_ServerUpdateIsBlocked()
     {
@@ -3232,116 +3253,99 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithDefenderTroopsAndAiInterventionDisabled_ServerUpdateIsAllowed()
     {
-        var previous = MapEventConfig.AllowRaidAiIntervention;
-        MapEventConfig.AllowRaidAiIntervention = false;
-        try
-        {
-            var (heroId, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
-            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-            var raidItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-            var villageTypeId = TestEnvironment.CreateRegisteredObject<VillageType>();
-            var target = CreateVillageTarget();
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
+        var (heroId, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var raidItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        var villageTypeId = TestEnvironment.CreateRegisteredObject<VillageType>();
+        var target = CreateVillageTarget();
 
-            Server.Call(() =>
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+            Assert.True(Server.ObjectManager.TryGetObject<ItemObject>(raidItemId, out var raidItem));
+            Assert.True(Server.ObjectManager.TryGetObject<VillageType>(villageTypeId, out var villageType));
+
+            using (new AllowedThread())
             {
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
-                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
-                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
-                Assert.True(Server.ObjectManager.TryGetObject<ItemObject>(raidItemId, out var raidItem));
-                Assert.True(Server.ObjectManager.TryGetObject<VillageType>(villageTypeId, out var villageType));
-
-                using (new AllowedThread())
+                mobileParty.MemberRoster.AddToCounts(hero.CharacterObject, 100);
+                hero.PartyBelongedTo = mobileParty;
+                settlement.ItemRoster.AddToCounts(new EquipmentElement(raidItem), 3);
+                villageType._productions = new MBList<(ItemObject, float)>
                 {
-                    mobileParty.MemberRoster.AddToCounts(hero.CharacterObject, 100);
-                    hero.PartyBelongedTo = mobileParty;
-                    settlement.ItemRoster.AddToCounts(new EquipmentElement(raidItem), 3);
-                    villageType._productions = new MBList<(ItemObject, float)>
-                    {
-                        (raidItem, 120f),
-                    };
-                    settlement.Village.VillageType = villageType;
-                    settlement.SettlementHitPoints = 1f;
-                    settlement.Village.Hearth = 100f;
-                    Campaign.Current.MapTimeTracker._deltaTimeInTicks = CampaignTime.Hours(10f).NumTicks;
-                }
+                    (raidItem, 120f),
+                };
+                settlement.Village.VillageType = villageType;
+                settlement.SettlementHitPoints = 1f;
+                settlement.Village.Hearth = 100f;
+                Campaign.Current.MapTimeTracker._deltaTimeInTicks = CampaignTime.Hours(10f).NumTicks;
+            }
 
-                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
-                var component = Assert.IsType<RaidEventComponent>(mapEvent.Component);
+            var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+            var component = Assert.IsType<RaidEventComponent>(mapEvent.Component);
 
-                var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
-                AddSyntheticMapEventParty(mapEvent.DefenderSide, defenderParty.Party);
-                mapEvent.DefenderSide.LeaderParty = defenderParty.Party;
+            var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
+            AddSyntheticMapEventParty(mapEvent.DefenderSide, defenderParty.Party);
+            mapEvent.DefenderSide.LeaderParty = defenderParty.Party;
 
-                Assert.True(mapEvent.IsActiveSlowVillageRaid());
-                Assert.True(mapEvent.DefenderSide.TroopCount > 0);
-                Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
+            Assert.True(mapEvent.IsActiveSlowVillageRaid());
+            Assert.True(mapEvent.DefenderSide.TroopCount > 0);
+            Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
 
-                Assert.Null(defenderParty.Party.MapEventSide);
-                Assert.DoesNotContain(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
-                Assert.Same(settlement.Party, mapEvent.DefenderSide.LeaderParty);
-                Assert.Equal(0, mapEvent.DefenderSide.TroopCount);
+            Assert.Null(defenderParty.Party.MapEventSide);
+            Assert.DoesNotContain(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
+            Assert.Same(settlement.Party, mapEvent.DefenderSide.LeaderParty);
+            Assert.Equal(0, mapEvent.DefenderSide.TroopCount);
 
-                var wasFinished = false;
-                for (int i = 0; i < 25 && component.RaidDamage <= 0; i++)
-                {
-                    component.Update(ref wasFinished);
-                }
+            var wasFinished = false;
+            for (int i = 0; i < 25 && component.RaidDamage <= 0; i++)
+            {
+                component.Update(ref wasFinished);
+            }
 
-                Assert.True(component.RaidDamage > 0);
-            }, MapEventDisabledMethods);
-        }
-        finally
-        {
-            MapEventConfig.AllowRaidAiIntervention = previous;
-        }
+            Assert.True(component.RaidDamage > 0);
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionEnabled_AllowsAiDefenderJoin()
     {
-        var previous = MapEventConfig.AllowRaidAiIntervention;
-        MapEventConfig.AllowRaidAiIntervention = true;
-        try
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
+        var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var target = CreateVillageTarget();
+
+        Server.Call(() =>
         {
-            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
-            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-            var target = CreateVillageTarget();
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
 
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
-                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
-                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+            var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
 
-                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+            var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
 
-                var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
+            Assert.True(mapEvent.IsActiveSlowVillageRaid());
+            Assert.True(InvokeCanPartyJoinBattlePostfix(mapEvent, defenderParty.Party, initialResult: true));
 
-                Assert.True(mapEvent.IsActiveSlowVillageRaid());
-                Assert.True(InvokeCanPartyJoinBattlePostfix(mapEvent, defenderParty.Party, initialResult: true));
+            defenderParty.Party.MapEventSide = mapEvent.DefenderSide;
 
-                defenderParty.Party.MapEventSide = mapEvent.DefenderSide;
-
-                Assert.Same(mapEvent.DefenderSide, defenderParty.Party.MapEventSide);
-                Assert.Contains(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
-                Assert.False(mapEvent.IsActiveSlowVillageRaid());
-            }, MapEventDisabledMethods);
-        }
-        finally
-        {
-            MapEventConfig.AllowRaidAiIntervention = previous;
-        }
+            Assert.Same(mapEvent.DefenderSide, defenderParty.Party.MapEventSide);
+            Assert.Contains(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
+            Assert.False(mapEvent.IsActiveSlowVillageRaid());
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
     public void AiDefenderJoiningRaidLootingPhaseAfterWindow_IsSentToClients()
     {
-        var previousIntervention = MapEventConfig.AllowRaidAiIntervention;
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         var previousOptions = ModConfigProvider.ModOptions;
-        MapEventConfig.AllowRaidAiIntervention = true;
         ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
         try
         {
@@ -3389,7 +3393,6 @@ public class VillageHostileActionTests : MapEventTestBase
         }
         finally
         {
-            MapEventConfig.AllowRaidAiIntervention = previousIntervention;
             ModConfigProvider.ModOptions = previousOptions;
         }
     }
@@ -3397,9 +3400,8 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void AiDefenderJoiningOpposedRaidAfterWindow_IsBlocked()
     {
-        var previousIntervention = MapEventConfig.AllowRaidAiIntervention;
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         var previousOptions = ModConfigProvider.ModOptions;
-        MapEventConfig.AllowRaidAiIntervention = true;
         ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
         try
         {
@@ -3433,7 +3435,6 @@ public class VillageHostileActionTests : MapEventTestBase
         }
         finally
         {
-            MapEventConfig.AllowRaidAiIntervention = previousIntervention;
             ModConfigProvider.ModOptions = previousOptions;
         }
     }
@@ -3441,112 +3442,141 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiDefenderJoin()
     {
-        var previous = MapEventConfig.AllowRaidAiIntervention;
-        MapEventConfig.AllowRaidAiIntervention = false;
-        try
-        {
-            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
-            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-            var target = CreateVillageTarget();
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
+        var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var target = CreateVillageTarget();
 
-            Server.Call(() =>
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+
+            var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+
+            var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
+            defenderParty.Party.MapEventSide = mapEvent.DefenderSide;
+
+            Assert.Null(defenderParty.Party.MapEventSide);
+            Assert.DoesNotContain(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
+            Assert.True(mapEvent.IsActiveSlowVillageRaid());
+            Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>
+    /// With AI intervention off, a player who joins an AI lord's raid closes it to other AI parties. The raiding lord stays.
+    /// </summary>
+    [Fact]
+    public void PlayerInAiRaid_WithAiInterventionDisabled_AcceptsTheCurrentRaiderAndRefusesAnotherAiParty()
+    {
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
+        var (_, playerPartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var target = CreateVillageTarget();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+            // The menu lets a player help the raiders only while the village has defenders, so give it one.
+            using (new AllowedThread())
             {
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
-                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
-                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+                settlement.Party.MemberRoster.AddToCounts(defenderTroop, 1);
+            }
 
-                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+            var raider = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var outsider = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var mapEvent = CreateHostileActionMapEvent(raider.Party, settlement.Party, VillageHostileAction.Raid);
+            var raiderKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(raider, outsider, playerParty);
+            FactionManager.DeclareWar(raiderKingdom, settlement.MapFaction);
+            Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
+            Assert.True(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
 
-                var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
-                defenderParty.Party.MapEventSide = mapEvent.DefenderSide;
+            Assert.True(mapEvent.HasDefenderTroops());
+            playerParty.Party.MapEventSide = mapEvent.AttackerSide;
 
-                Assert.Null(defenderParty.Party.MapEventSide);
-                Assert.DoesNotContain(mapEvent.DefenderSide.Parties, party => party.Party == defenderParty.Party);
-                Assert.True(mapEvent.IsActiveSlowVillageRaid());
-                Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
-            }, MapEventDisabledMethods);
-        }
-        finally
-        {
-            MapEventConfig.AllowRaidAiIntervention = previous;
-        }
+            // The join opened the AI join window, so only the raid rule can refuse the outsider.
+            Assert.False(InteractionPatches.IsClosedToAiJoins(mapEvent));
+            Assert.True(mapEvent.IsRaidAiInterventionSuppressed());
+            Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
+            Assert.False(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiEncounterStarts()
     {
-        var previous = MapEventConfig.AllowRaidAiIntervention;
-        MapEventConfig.AllowRaidAiIntervention = false;
-        try
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
+        var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var target = CreateVillageTarget();
+
+        Server.Call(() =>
         {
-            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
-            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-            var target = CreateVillageTarget();
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
 
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
-                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
-                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+            var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+            AddSyntheticMapEventParty(mapEvent.DefenderSide, settlement.Party);
 
-                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
-                AddSyntheticMapEventParty(mapEvent.DefenderSide, settlement.Party);
+            var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
 
-                var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
-
-                Assert.True(mapEvent.IsActiveSlowVillageRaid());
-                Assert.True(settlement.Party.MapEvent.IsRaidAiInterventionSuppressed());
-                Assert.False(InvokeStartSettlementEncounterPrefix(defenderParty, settlement));
-                Assert.False(InvokeStartPartyEncounterPrefix(defenderParty.Party, mobileParty.Party));
-                Assert.False(InvokeRestartPlayerEncounterPrefix(defenderParty.Party, mobileParty.Party));
-                Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
-                Assert.Null(defenderParty.Party.MapEventSide);
-                Assert.Null(defenderParty.Party.MapEvent);
-            }, MapEventDisabledMethods);
-        }
-        finally
-        {
-            MapEventConfig.AllowRaidAiIntervention = previous;
-        }
+            Assert.True(mapEvent.IsActiveSlowVillageRaid());
+            Assert.True(settlement.Party.MapEvent.IsRaidAiInterventionSuppressed());
+            Assert.False(InvokeStartSettlementEncounterPrefix(defenderParty, settlement));
+            Assert.False(InvokeStartPartyEncounterPrefix(defenderParty.Party, mobileParty.Party));
+            Assert.False(InvokeRestartPlayerEncounterPrefix(defenderParty.Party, mobileParty.Party));
+            Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
+            Assert.Null(defenderParty.Party.MapEventSide);
+            Assert.Null(defenderParty.Party.MapEvent);
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
     public void RaidAiInterventionDebugCommand_ClientRequestUpdatesServerAndClients()
     {
         var client = Clients.First();
-        var previous = MapEventConfig.AllowRaidAiIntervention;
-        MapEventConfig.AllowRaidAiIntervention = true;
-        try
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
+        var router = Server.Resolve<TestNetworkRouter>();
+        // Every machine in the test shares the raid AI setting. Hold the request and the updates, so the server and each
+        // client can be checked one at a time.
+        router.PauseLink(client.NetPeer, Server.NetPeer);
+        foreach (var syncedClient in Clients)
         {
-            Server.NetworkSentMessages.Clear();
-            client.NetworkSentMessages.Clear();
-
-            client.Call(() =>
-            {
-                var command = new RaidDebugCommands.AllowRaidAiInterventionCoopCommand();
-                CoopCommandResult result = command.ProcessCommand(
-                    new CoopCommandArgsFactory().FromValues(new[] { "off" }));
-                Assert.True(result.Succeeded);
-                Assert.Contains("server update requested", result.Output);
-            });
-
-            var request = client.NetworkSentMessages.GetMessages<NetworkRequestRaidAiInterventionConfigChange>().Single();
-            Assert.False(request.Allow);
-
-            var update = Server.NetworkSentMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
-            Assert.False(update.Allow);
-
-            Server.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
-            foreach (var syncedClient in Clients)
-            {
-                syncedClient.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
-            }
+            router.PauseLink(Server.NetPeer, syncedClient.NetPeer);
         }
-        finally
+        Server.NetworkSentMessages.Clear();
+        client.NetworkSentMessages.Clear();
+
+        client.Call(() =>
         {
-            MapEventConfig.AllowRaidAiIntervention = previous;
+            var command = new RaidDebugCommands.AllowRaidAiInterventionCoopCommand();
+            CoopCommandResult result = command.ProcessCommand(
+                new CoopCommandArgsFactory().FromValues(new[] { "off" }));
+            Assert.True(result.Succeeded);
+            Assert.Contains("server update requested", result.Output);
+        });
+
+        var request = client.NetworkSentMessages.GetMessages<NetworkRequestRaidAiInterventionConfigChange>().Single();
+        Assert.False(request.Allow);
+
+        // The command already turned the setting off on the client, so set it back: only the server can turn it off now.
+        MapEventConfig.AllowRaidAiIntervention = true;
+        router.ResumeLink(client.NetPeer, Server.NetPeer);
+        router.DrainReady();
+        var update = Server.NetworkSentMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
+        Assert.False(update.Allow);
+        Server.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
+
+        foreach (var syncedClient in Clients)
+        {
+            ResumeLinkAndAssertRaidAiInterventionOff(syncedClient);
         }
     }
 
@@ -3924,9 +3954,8 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Same(mapEvent, PlayerEncounter.EncounteredBattle);
             Assert.True(mapEvent.IsRaidHostileAction());
 
-            var runOriginal = InvokeRaidJoinEncounterConsequencePrefix("game_menu_join_encounter_help_attackers_on_consequence");
+            ClickHelpWithoutMenu(BattleSideEnum.Attacker);
 
-            Assert.False(runOriginal);
             Assert.NotNull(PlayerEncounter.Current);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(MobileParty.MainParty.MapEvent);
@@ -3978,8 +4007,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(joinerParty.MapEvent);
             Assert.Null(joinerParty.Party.MapEventSide);
 
-            var runOriginal = InvokeRaidJoinEncounterConsequencePrefix("game_menu_join_encounter_help_attackers_on_consequence");
-            Assert.False(runOriginal);
+            ClickHelpWithoutMenu(BattleSideEnum.Attacker);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(joinerParty.MapEvent);
@@ -4257,8 +4285,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.False(attackerShown);
             Assert.False(attackerArgs.IsEnabled);
 
-            Assert.False(InvokeRaidJoinEncounterConsequencePrefix(
-                "game_menu_join_encounter_help_defenders_on_consequence"));
+            ClickHelpWithoutMenu(BattleSideEnum.Defender);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(joinerParty.MapEvent);
@@ -4362,6 +4389,369 @@ public class VillageHostileActionTests : MapEventTestBase
             Server.Call(() => ServerBattleModeArbiter.Release(raidMapEventId!));
             client.Call(BattleModeRegistry.End);
         }
+    }
+
+    // Encounter menu init reads the joiner's side, which stays None until the server adds the joiner.
+    // The raid row needs no defenders, otherwise the existing raid check skips vanilla before it reads the side.
+    // With defenders, vanilla would open the encounter menu at once for an attacker.
+    [Theory]
+    [InlineData(VillageHostileAction.Raid, false, BattleSideEnum.Defender)]
+    [InlineData(VillageHostileAction.ForceSupplies, false, BattleSideEnum.Defender)]
+    [InlineData(VillageHostileAction.ForceSupplies, true, BattleSideEnum.Attacker)]
+    public void VillageEncounterMenu_PendingJoin_OpensEncounterAfterServerAddAndAllowsLeaving(
+        VillageHostileAction action,
+        bool defended,
+        BattleSideEnum side)
+    {
+        var join = OpenVillageJoinEncounter(action, defended);
+        var client = join.Client;
+        var disabledMethods = WithoutNetworkDelivery();
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpId = side == BattleSideEnum.Defender ? "join_encounter_help_defenders" : "join_encounter_help_attackers";
+            var help = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == helpId);
+            Assert.True(help.IsEnabled);
+            ClickHelp(join.Behavior, side, new MenuCallbackArgs(menuContext, help.Text));
+            AssertJoinerWaitsInJoinEncounter(join);
+        }, disabledMethods);
+
+        var request = client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>().Single();
+        Assert.Equal(join.MapEventId, request.MapEventId);
+        Assert.Equal(side, request.Side);
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), disabledMethods);
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.True(reply.Accepted);
+
+        // Deliver the server's changes in wire order, stopping before the join reply.
+        var beforeReply = Server.NetworkSentMessages.Messages.TakeWhile(message => message is not NetworkJoinBattleReply).ToArray();
+        Assert.Single(beforeReply.OfType<NetworkAddBattleParty>());
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            foreach (var message in beforeReply)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
+            client.PumpGameThread();
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId);
+            Assert.Same(mapEvent.GetMapEventSide(side), joinerParty.Party.MapEventSide);
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            var requests = client.Resolve<IBattleJoinRequestTracker>();
+            Assert.True(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(1, join.EncounterInits);
+
+            client.SimulateMessage(Server.NetPeer, Server.SerializeForWire<IMessage>(reply));
+            client.PumpGameThread();
+
+            Assert.False(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Assert.Equal("encounter", menuContext.GameMenu.StringId);
+            Assert.Equal(1, join.EncounterInits);
+            var leaveOption = menuContext.GameMenu.MenuOptions.Single();
+            Assert.True(leaveOption.IsEnabled);
+            Assert.True(Campaign.Current.GameMenuManager.GetVirtualMenuOptionConditionsHold(menuContext, 0));
+            leaveOption.OnConsequence(new MenuCallbackArgs(menuContext, leaveOption.Text));
+        }, disabledMethods);
+
+        var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+        Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
+    }
+
+    // Another player's add reaches every client, so a player still deciding in join_encounter must stay there.
+    [Fact]
+    public void VillageJoinEncounter_AnotherPartyJoins_KeepsTheUndecidedPlayerInJoinEncounter()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var (_, otherMobilePartyId) = CreatePlayerHeroParty("PlayerThree");
+        var disabledMethods = WithoutNetworkDelivery();
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = Server.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            otherParty.Party.MapEventSide = mapEvent.DefenderSide;
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+        }, disabledMethods);
+
+        var serverChanges = Server.NetworkSentMessages.Messages.ToArray();
+        Assert.Single(serverChanges.OfType<NetworkAddBattleParty>());
+        client.Call(() =>
+        {
+            foreach (var message in serverChanges)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
+            client.PumpGameThread();
+
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = client.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+            Assert.Null(MobileParty.MainParty.Party.MapEventSide);
+        }, disabledMethods);
+    }
+
+    public enum ArmyRole
+    {
+        None,
+        Member,
+        Leader,
+    }
+
+    // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
+    // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
+    [Theory]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.None, "menu_siege_strategies")]
+    [InlineData(VillageHostileAction.ForceVolunteers, ArmyRole.Member, "army_wait")]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.Leader, "join_encounter")]
+    public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
+        VillageHostileAction action,
+        ArmyRole armyRole,
+        string expectedMenu)
+    {
+        var join = OpenVillageJoinEncounter(action, defended: false);
+        var client = join.Client;
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        // The army_wait background reads the hero's culture, which the harness hero lacks.
+        var disabledMethods = WithoutNetworkDelivery()
+            .Append(AccessTools.Method(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.game_menu_army_wait_on_init)))
+            .ToList();
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var army = client.GetRegisteredObject<Army>(armyId);
+            using (new AllowedThread())
+            {
+                if (armyRole != ArmyRole.None) MobileParty.MainParty.Army = army;
+                if (armyRole == ArmyRole.Leader) army.LeaderParty = MobileParty.MainParty;
+            }
+
+            ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
+            Assert.Equal(expectedMenu, Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+        }, disabledMethods);
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(BattleSideEnum.Attacker, request.Side);
+    }
+
+    // The active slow raid already refuses Help attackers with no tooltip, so only force supplies shows the pending one.
+    [Theory]
+    [InlineData(VillageHostileAction.Raid, false)]
+    [InlineData(VillageHostileAction.ForceSupplies, true)]
+    public void VillageJoinEncounter_WhileJoinPending_DisablesHelpAndHidesLeaveUntilRejection(
+        VillageHostileAction action,
+        bool helpAttackersEnabledNormally)
+    {
+        var pendingHelpAttackersTooltip = helpAttackersEnabledNormally ? JoinEncounterConditionPatch.PendingJoinTooltip.ToString() : "";
+        var join = OpenVillageJoinEncounter(action, defended: false);
+        var client = join.Client;
+        var handlerMock = new Mock<IMenuContextHandler>();
+        handlerMock.Setup(handler => handler.OnMenuRefresh()).Callback(() =>
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext));
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            menuContext.Handler = handlerMock.Object;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+            Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));
+
+            // Help waits in the same menu with its exit hidden until the server replies.
+            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
+            AssertJoinerWaitsInJoinEncounter(join);
+            Assert.False(helpAttackers.IsEnabled);
+            Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip.ToString());
+            Assert.False(helpDefenders.IsEnabled);
+            Assert.Equal(JoinEncounterConditionPatch.PendingJoinTooltip.ToString(), helpDefenders.Tooltip.ToString());
+            Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
+        }, WithoutNetworkDelivery());
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(BattleSideEnum.Defender, request.Side);
+
+        client.NetworkSentMessages.Clear();
+        client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
+            request.RequestId, request.MapEventId, request.PartyId, accepted: false));
+
+        client.Call(() =>
+        {
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+            Assert.False(client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+            Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));
+
+            // Now Leave exits cleanly without finalizing the raid.
+            ClickDontGetInvolved();
+            Assert.Null(PlayerEncounter.Current);
+            Assert.Null(Campaign.Current.CurrentMenuContext);
+        }, WithoutNetworkDelivery());
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
+    }
+
+    // Clicks vanilla's "Don't get involved" in join_encounter.
+    private static void ClickDontGetInvolved()
+    {
+        var menuContext = Campaign.Current.CurrentMenuContext;
+        // Finish exits the menu, which unregisters its context by id.
+        menuContext.StringId = "village_join_menu_context";
+        var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+        leaveOption.OnConsequence(new MenuCallbackArgs(menuContext, leaveOption.Text));
+    }
+
+    private static GameMenuOption JoinOption(MenuContext menuContext, string optionId) =>
+        menuContext.GameMenu.MenuOptions.Single(option => option.IdString == optionId);
+
+    // Runs vanilla's Help consequence for one side with no menu open.
+    private static void ClickHelpWithoutMenu(BattleSideEnum side) =>
+        ClickHelp(ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>(), side, new MenuCallbackArgs((MenuContext)null, null));
+
+    private static void ClickHelp(EncounterGameMenuBehavior behavior, BattleSideEnum side, MenuCallbackArgs args)
+    {
+        if (side == BattleSideEnum.Attacker)
+            behavior.game_menu_join_encounter_help_attackers_on_consequence(args);
+        else
+            behavior.game_menu_join_encounter_help_defenders_on_consequence(args);
+    }
+
+    /// <summary>PlayerTwo's client in join_encounter on PlayerOne's village action.</summary>
+    private sealed class VillageJoinEncounter
+    {
+        public EnvironmentInstance Client { get; init; } = null!;
+        public string MapEventId { get; init; } = null!;
+        public string JoinerMobilePartyId { get; init; } = null!;
+        public EncounterGameMenuBehavior Behavior { get; init; } = null!;
+
+        /// <summary>How many times the encounter menu's init ran.</summary>
+        public int EncounterInits { get; set; }
+    }
+
+    // The encounter menu's init runs the vanilla step that reads the joiner's side, and both Leave options run their vanilla calls.
+    private VillageJoinEncounter OpenVillageJoinEncounter(VillageHostileAction action, bool defended)
+    {
+        var client = Clients.First();
+        var (raiderHeroId, raiderMobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var (joinerHeroId, joinerMobilePartyId) = CreatePlayerHeroParty("PlayerTwo");
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerTwo");
+        var target = CreateVillageTarget();
+        var defenderTroopId = defended ? TestEnvironment.CreateRegisteredObject<CharacterObject>() : null;
+        string? mapEventId = null;
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(raiderHeroId, out var raiderHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(raiderMobilePartyId, out var raiderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+
+            using (new AllowedThread())
+            {
+                raiderParty.MemberRoster.AddToCounts(raiderHero.CharacterObject, 1);
+                raiderHero.PartyBelongedTo = raiderParty;
+            }
+
+            var mapEvent = CreateHostileActionMapEvent(raiderParty.Party, settlement.Party, action);
+            Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
+        }, MapEventDisabledMethods);
+
+        var join = new VillageJoinEncounter
+        {
+            Client = client,
+            MapEventId = mapEventId!,
+            JoinerMobilePartyId = joinerMobilePartyId,
+            Behavior = ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>(),
+        };
+
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerHero = client.GetRegisteredObject<Hero>(joinerHeroId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
+
+            using (new AllowedThread())
+            {
+                Campaign.Current.MainParty = joinerParty;
+                joinerParty.MemberRoster.AddToCounts(joinerHero.CharacterObject, 1);
+                joinerHero.PartyBelongedTo = joinerParty;
+                Game.Current.PlayerTroop = joinerHero.CharacterObject;
+                // Enough defenders that the encounter init doesn't take vanilla's village surrender path.
+                if (defenderTroopId != null)
+                    mapEvent.MapEventSettlement.Party.MemberRoster.AddToCounts(client.GetRegisteredObject<CharacterObject>(defenderTroopId), 50);
+            }
+
+            // PlayerEncounter.Finish writes the menu id, which the harness campaign doesn't have.
+            Campaign.Current.MapStateData ??= new MapStateData();
+
+            var starter = AddVanillaMenu(join.Behavior, "join_encounter",
+                ("join_encounter_help_attackers", "Help attackers.", false),
+                ("join_encounter_help_defenders", "Help defenders.", false),
+                ("join_encounter_abandon", "Abandon army.", true),
+                ("join_encounter_leave", "Don't get involved.", true));
+            starter.AddGameMenu("encounter", "Encounter", initArgs =>
+            {
+                join.Behavior.UpdateVillageHostileActionEncounter(initArgs);
+                join.EncounterInits++;
+            });
+            starter.AddGameMenuOption("encounter", "leave", "Leave...",
+                leaveArgs => join.Behavior.game_menu_encounter_leave_on_condition(leaveArgs),
+                leaveArgs => join.Behavior.game_menu_encounter_leave_on_consequence(leaveArgs), isLeave: true);
+            starter.AddGameMenu("army_wait", "Army wait", _ => { });
+            starter.AddGameMenu("menu_siege_strategies", "Siege strategies", _ => { });
+
+            EnterJoinEncounter(join);
+
+            Assert.False(Game.Current.GameStateManager.LastOrDefault<MapState>().MapConversationActive);
+            Assert.True(mapEvent.DefenderSide.LeaderParty.IsSettlement);
+            Assert.Equal(defended, mapEvent.DefenderSide.TroopCount > 0);
+        }, MapEventDisabledMethods);
+
+        return join;
+    }
+
+    // Opens join_encounter with a new encounter on the village action, as meeting the raider does.
+    private static void EnterJoinEncounter(VillageJoinEncounter join)
+    {
+        var gameStateManager = Game.Current.GameStateManager;
+        var mapState = gameStateManager.CreateState<MapState>();
+        mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+        mapState._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("join_encounter");
+        gameStateManager._gameStates.Add(mapState);
+
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._encounteredParty = join.Client.GetRegisteredObject<MapEvent>(join.MapEventId).AttackerSide.LeaderParty;
+        Campaign.Current.PlayerEncounter = encounter;
+    }
+
+    // The joiner waits in join_encounter, because opening the encounter menu with side None throws in its init.
+    private static void AssertJoinerWaitsInJoinEncounter(VillageJoinEncounter join)
+    {
+        var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.MapEventId);
+        Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+        Assert.Equal(0, join.EncounterInits);
+        Assert.Same(mapEvent, PlayerEncounter.Battle);
+        Assert.Null(join.Client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party.MapEventSide);
+        Assert.Equal(BattleSideEnum.None, mapEvent.PlayerSide);
     }
 
     // Only multi-player non-raid starts are rejected, so one single-player non-raid row covers the accept path.
@@ -5441,6 +5831,19 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Contains(cooldowns.Cooldowns, c => c.SettlementId == settlementId);
     }
 
+    // Turns the shared setting on, then lets the held update through to this client only, so no other machine can turn it off.
+    private void ResumeLinkAndAssertRaidAiInterventionOff(EnvironmentInstance client)
+    {
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
+        var router = Server.Resolve<TestNetworkRouter>();
+        router.ResumeLink(Server.NetPeer, client.NetPeer);
+        router.DrainReady();
+
+        var update = Assert.Single(client.InternalMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>());
+        Assert.False(update.Allow);
+        client.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
+    }
+
     private void AssertCooldownSynced(EnvironmentInstance instance, string settlementId)
     {
         instance.Call(() =>
@@ -5581,18 +5984,6 @@ public class VillageHostileActionTests : MapEventTestBase
         var invocationArgs = new object[] { originalMethod, args, true };
         postfix.Invoke(null, invocationArgs);
         return ((bool)invocationArgs[2], args);
-    }
-
-    private static bool InvokeRaidJoinEncounterConsequencePrefix(string methodName)
-    {
-        var originalMethod = AccessTools.Method(typeof(EncounterGameMenuBehavior), methodName);
-        Assert.NotNull(originalMethod);
-
-        var patchType = AccessTools.TypeByName("GameInterface.Services.MapEvents.Patches.RaidJoinEncounterPatch");
-        var prefix = AccessTools.Method(patchType, "Prefix");
-        Assert.NotNull(prefix);
-
-        return (bool)prefix.Invoke(null, new object[] { originalMethod })!;
     }
 
     private void RegisterPeer(EnvironmentInstance client, string controllerId)
@@ -6139,6 +6530,19 @@ public class VillageHostileActionTests : MapEventTestBase
         forceBlockadeAttack: false,
         forceBlockadeSallyOutAttack: false,
         forceHideoutSendTroops: false);
+
+    /// <summary>
+    /// Sets <see cref="MapEventConfig.AllowRaidAiIntervention"/>, which every machine in the test shares, and puts the old
+    /// value back on dispose.
+    /// </summary>
+    private sealed class RaidAiInterventionScope : IDisposable
+    {
+        private readonly bool previous = MapEventConfig.AllowRaidAiIntervention;
+
+        public RaidAiInterventionScope(bool allow) => MapEventConfig.AllowRaidAiIntervention = allow;
+
+        public void Dispose() => MapEventConfig.AllowRaidAiIntervention = previous;
+    }
 
     private readonly record struct VillageTarget(string SettlementId, string VillageId, string SettlementPartyId, string OwnerFactionId);
     private readonly record struct RaidMapEventContext(

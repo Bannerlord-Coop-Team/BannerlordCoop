@@ -1,8 +1,13 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
+using GameInterface.Services.MapEvents.TroopSupply;
+using Newtonsoft.Json;
 using System;
+using System.Linq;
 using System.Text;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer;
+using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 
 namespace GameInterface.Services.MapEvents.Commands;
 
@@ -14,6 +19,77 @@ internal class FormationControlCommands
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
+
+    /// <summary>Checks the deployed agent and assigns it through the local order of battle before Ready.</summary>
+    public sealed class CaptainStateCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+        public string Name => "captain_state";
+        public string Description => "Finds a deployed hero and optionally assigns it as captain.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("character_id", "Hero character id from the party roster."),
+            new ExpectedArgs("formation_index", "Assign to this formation index from captain_state.", false)
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var order = mission?.GetMissionBehavior<MissionGauntletOrderOfBattleUIHandler>()?._dataSource;
+            if (order?.IsEnabled != true || mission.PlayerTeam == null)
+                return Failed("Open the order of battle before Ready.");
+
+            var agents = mission.Teams.Where(team => team.Side == mission.PlayerTeam.Side)
+                .SelectMany(team => team.ActiveAgents)
+                .Where(candidate => candidate.Character?.IsHero == true && candidate.Character.StringId == args[0]).ToArray();
+            // Null for a missing or ambiguous id, which leaves the hero unselectable.
+            var agent = agents.Length == 1 ? agents[0] : null;
+            var formations = order._allFormations.Where(item => item.HasFormation).ToArray();
+            var hero = order._allHeroes.FirstOrDefault(item => item.Agent == agent);
+            bool selectable = hero != null && hero.IsShown && !hero.IsDisabled;
+            if (args.Count == 2)
+            {
+                if (!selectable || !int.TryParse(args[1], out int index))
+                    return Failed("Expected one selectable deployed hero and a formation index.");
+                var error = AssignCaptain(order, formations, hero, index);
+                if (error != null) return Failed(error);
+            }
+
+            return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
+            {
+                characterId = args[0], live = agents.Length,
+                partyId = (agent?.Origin as CoopAgentOrigin)?.MapEventPartyId,
+                playerGeneral = order.IsPlayerGeneral, selectable,
+                formations = formations.Select(item => new
+                {
+                    index = item.Formation.Index, captain = item.Formation.Captain?.Character?.StringId
+                })
+            }));
+        }
+
+        internal static string AssignCaptain(OrderOfBattleVM order, OrderOfBattleFormationItemVM[] formations,
+            OrderOfBattleHeroItemVM hero, int formationIndex)
+        {
+            var target = formations.FirstOrDefault(item => item.Formation.Index == formationIndex);
+            if (target == null) return "No such formation in the order of battle.";
+
+            // Selection can toggle a preselected hero off, and a captain requires exactly one selected hero.
+            order.ExecuteClearHeroSelection();
+            hero.ExecuteSelection();
+            if (!target.IsAcceptingCaptain)
+            {
+                order.ExecuteClearHeroSelection();
+                return "This formation cannot accept the selected captain.";
+            }
+
+            target.ExecuteAcceptCaptain();
+            if (target.Formation.Captain != hero.Agent)
+                return "The deployment did not assign the requested captain.";
+
+            return null;
+        }
+    }
 
     // coop.debug.battle.formation_control_state [hold|charge]
     /// <summary>Lists every non-empty formation with its AI control, player owner and movement order. With an order,

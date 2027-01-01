@@ -7,6 +7,7 @@ using System.Runtime.Serialization;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Roster;
@@ -274,6 +275,7 @@ internal class HeroHelper
             partyBase.PrisonRoster = new TroopRoster();
 
             partyBase.ItemRoster = new ItemRoster();
+            partyBase._ships = new MBList<Ship>();
 
             partyBase.CustomName = party.Name;
             partyBase.CustomBanner = new Banner();

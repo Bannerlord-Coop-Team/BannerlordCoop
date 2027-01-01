@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
@@ -387,12 +387,12 @@ public class BattleShipReplicator : IBattleShipReplicator
         }
     }
 
+    // Ships is a snapshot, so pruning while iterating it is safe.
     private void PruneRemovedHulls()
     {
-        var live = engine.Hulls;
         foreach (var ship in Registry.Ships)
         {
-            if (live.Contains(ship.Hull)) continue;
+            if (engine.ContainsHull(ship.Hull)) continue;
 
             Prune(ship.ShipId);
             Logger.Information("[NavalSync] Hull {ShipId} of {Owner} left the mission (deployment mode {DeploymentMode}); dropped it",
@@ -881,9 +881,6 @@ public class BattleShipReplicator : IBattleShipReplicator
 
     internal static bool IsForeignHullSpawnExhausted(int attempts) => attempts >= ForeignHullSpawnAttempts;
 
-    // A player who left takes its hulls with it, whether or not its own removal reached this client first.
-    // A player who left or disconnected (the server sends a naval disconnect as a leave, D4) takes its hulls; a departed
-    // host's AI hulls stay and move to its successor with the host migration.
     public int HullReserve(MissionObject hull) => conditions.HullReserve(hull);
 
     private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload)

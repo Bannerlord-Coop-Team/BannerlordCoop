@@ -1,13 +1,12 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
-using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -22,12 +21,18 @@ internal class MapEventPartyHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IBattleTroopResolver troopResolver;
 
-    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public MapEventPartyHandler(
+        IMessageBroker messageBroker,
+        INetwork network,
+        IObjectManager objectManager,
+        IBattleTroopResolver troopResolver)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.troopResolver = troopResolver;
 
         messageBroker.Subscribe<OnTroopKilledAttempted>(Handle_OnTroopKilledAttempted);
         messageBroker.Subscribe<NetworkTroopKilled>(Handle_NetworkTroopKilled);
@@ -255,7 +260,8 @@ internal class MapEventPartyHandler : IHandler
             obj.IsSimulatedHit,
             // vanilla only reads the weapon for a hero attacker (OnHeroCombatHit)
             obj.AttackingTroop.IsHero ? obj.AttackerWeapon : null,
-            captainId));
+            captainId,
+            obj.AttackerTroopSeed));
     }
 
     private void Handle_NetworkTroopScoreHit(MessagePayload<NetworkTroopScoreHit> payload)
@@ -283,69 +289,22 @@ internal class MapEventPartyHandler : IHandler
                 objectManager.TryGetObjectWithLogging(obj.CaptainId, out captain);
             }
 
-            ApplyTroopScoreHit(
-                mapEventParty,
-                attackingTroop,
+            if (troopResolver.Find(mapEventParty.Troops, attackingTroop, obj.AttackerTroopSeed) is not { } attacker)
+            {
+                Logger.Warning("Score hit for {AttackingTroop} with seed {Seed} dropped: no matching troop in party {Party}'s current roster",
+                    obj.AttackingTroopId, obj.AttackerTroopSeed, obj.MapEventPartyId);
+                return;
+            }
+
+            mapEventParty.OnTroopScoreHit(
+                attacker.Descriptor,
                 attackedTroop,
                 obj.Damage,
                 obj.IsFatal,
-                obj.IsSimulatedHit,
+                isTeamKill: false,
                 obj.AttackerWeapon,
+                obj.IsSimulatedHit,
                 captain);
         }, context: nameof(Handle_NetworkTroopScoreHit));
-    }
-
-    private void ApplyTroopScoreHit(
-        MapEventParty mapEventParty,
-        CharacterObject attackingTroop,
-        CharacterObject attackedTroop,
-        int damage,
-        bool isFatal,
-        bool isSimulatedHit,
-        WeaponComponentData attackerWeapon,
-        CharacterObject captain)
-    {
-        var roster = mapEventParty.Troops;
-        UniqueTroopDescriptor? fallbackDescriptor = null;
-        if (roster != null)
-        {
-            foreach (var element in roster)
-            {
-                if (element.Troop != attackingTroop) continue;
-                fallbackDescriptor ??= element.Descriptor;
-                if (element.IsKilled || element.IsWounded || element.IsRouted) continue;
-
-                mapEventParty.OnTroopScoreHit(
-                    element.Descriptor,
-                    attackedTroop,
-                    damage,
-                    isFatal,
-                    isTeamKill: false,
-                    attackerWeapon,
-                    isSimulatedHit,
-                    captain);
-                return;
-            }
-        }
-
-        if (fallbackDescriptor.HasValue)
-        {
-            // The score message may arrive after the matching attacker became a casualty.
-            mapEventParty.OnTroopScoreHit(
-                fallbackDescriptor.Value,
-                attackedTroop,
-                damage,
-                isFatal,
-                isTeamKill: false,
-                attackerWeapon,
-                isSimulatedHit,
-                captain);
-            return;
-        }
-
-        Logger.Warning(
-            "Score hit for {AttackingTroop} dropped: no matching troop in party {Party}'s current roster",
-            attackingTroop.StringId,
-            mapEventParty.Party?.Id);
     }
 }

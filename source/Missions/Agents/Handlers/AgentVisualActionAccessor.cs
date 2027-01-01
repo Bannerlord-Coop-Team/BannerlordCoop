@@ -1,4 +1,6 @@
 ﻿using System;
+using Common.Util;
+using Missions.Agents.Patches;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
 
@@ -13,20 +15,24 @@ public interface IAgentVisualActionAccessor
         int channel,
         in ActionIndexCache action);
 
-    bool HasVisibleAction(
-        Agent agent,
-        int channel);
-
     bool TrySetAction(
         Agent agent,
         int channel,
         in ActionIndexCache action,
         float progress,
         float blendPeriodOverride);
+
+    void PlayOrderGesture(Agent agent, OrderType order, bool isLeftStance);
 }
 
 public class AgentVisualActionAccessor : IAgentVisualActionAccessor
 {
+    public void PlayOrderGesture(Agent agent, OrderType order, bool isLeftStance)
+    {
+        using (new AllowedThread())
+            OrderGestureReplayPatch.Play(agent, order, isLeftStance);
+    }
+
     public bool HasVisualEntity(Agent agent)
     {
         return agent.AgentVisuals?.GetWeakEntity().IsValid == true;
@@ -54,31 +60,6 @@ public class AgentVisualActionAccessor : IAgentVisualActionAccessor
             if (visualAction != ActionIndexCache.act_none) return false;
 
             return animationIndex >= 0 && visualAnimation == animationIndex;
-        }
-        catch
-        {
-            return false;
-        }
-        finally
-        {
-            if (!ReferenceEquals(skeleton, null))
-                skeleton.ManualInvalidate();
-        }
-    }
-
-    public bool HasVisibleAction(
-        Agent agent,
-        int channel)
-    {
-        Skeleton skeleton = null;
-        try
-        {
-            skeleton = GetSkeleton(agent);
-            if (ReferenceEquals(skeleton, null)) return false;
-
-            return skeleton.GetActionAtChannel(channel)
-                    != ActionIndexCache.act_none
-                || skeleton.GetAnimationIndexAtChannel(channel) >= 0;
         }
         catch
         {

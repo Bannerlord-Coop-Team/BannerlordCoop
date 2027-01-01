@@ -1,12 +1,15 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
 using GameInterface;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
@@ -14,6 +17,7 @@ using Missions.Agents.Patches;
 using Missions.Battles;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
+using Moq;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
@@ -379,11 +383,12 @@ public class WeaponPickupSyncTests
             candidate => candidate.Category == MissionModule.WeaponDropPatchCategory);
         var harmony = new Harmony(
             $"{nameof(MissionModule_PatchesNativeWorldItemDropCallbacks)}.{System.Guid.NewGuid()}");
-        // Native death drops and stuck missiles create their world items through these callbacks.
+        // Native death drops, stuck missiles and missiles left in corpses create their world items through these callbacks.
         MethodInfo[] targets =
         {
             AccessTools.Method(typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromAgentAux)),
             AccessTools.Method(typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromMissile)),
+            AccessTools.Method(typeof(Mission), nameof(Mission.SpawnAttachedWeaponOnCorpse)),
             // Every missile ends here, whether it dropped, stuck in an agent or vanished.
             AccessTools.Method(typeof(Mission), nameof(Mission.OnMissileRemoved)),
         };
@@ -503,7 +508,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 worldItem,
                 EquipmentIndex.Weapon2,
@@ -581,7 +589,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 null,
                 EquipmentIndex.Weapon2,
@@ -625,6 +636,29 @@ public class WeaponPickupSyncTests
                 isRemoved,
                 isDeactivated,
                 isGameEntityValid));
+    }
+
+    // A shield keeps its hit points in the field ammo uses for its amount, so a damaged shield swapped for a healthier
+    // copy of the same item would look like a refill without the ammo check.
+    [Fact]
+    public void WeaponPickedup_DamagedShieldSwapForHealthierCopy_IsNotStackedOntoSlot()
+    {
+        var shield = MissileShotReplayTests.CreateItem("pickup_shield", WeaponClass.LargeShield,
+            WeaponFlags.HasHitPoints, usingTableau: false);
+        shield.PrimaryWeapon.MaxDataValue = 100;
+        var damaged = new MissionWeapon(shield, null, null) { HitPoints = 40 };
+        var healthier = new MissionWeapon(shield, null, null);
+
+        var swap = new WeaponPickedup(null!, null!, EquipmentIndex.Weapon0, shield, null!, null!, default,
+            previousSlotAmount: damaged.HitPoints,
+            previousWorldItemAmount: healthier.HitPoints,
+            resultingSlotAmount: healthier.HitPoints,
+            resultingWorldItemAmount: 0,
+            worldItemConsumed: true,
+            resultingSlotWeapon: healthier,
+            previousSlotWeapon: damaged);
+
+        Assert.False(swap.StackedOntoSlot);
     }
 
     [Fact]

@@ -8,9 +8,9 @@ using TaleWorlds.CampaignSystem.Encounters;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Releases other players' heroes and companions before native picks a hero for the free prisoner
-/// conversation. Native reopens that conversation every update while the hero is still a prisoner,
-/// and its only line for another clan's companion does not free them.
+/// A field battle can run native loot on the client before the server's results arrive.
+/// Release other players' heroes and companions first because the conversation for another
+/// clan's companion never frees them and would reopen every update.
 /// </summary>
 [HarmonyPatch(typeof(PlayerEncounter))]
 internal class FreeOrCapturePrisonerHeroesPatch

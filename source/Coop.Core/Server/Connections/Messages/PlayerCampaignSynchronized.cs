@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using LiteNetLib;
 
 namespace Coop.Core.Server.Connections.Messages;

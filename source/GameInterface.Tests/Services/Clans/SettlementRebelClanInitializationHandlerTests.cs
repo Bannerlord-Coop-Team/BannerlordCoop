@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Clans.Handlers;
@@ -16,8 +17,8 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit;
-using NetworkMessageHandler = System.Action<Common.Messaging.MessagePayload<GameInterface.Services.Clans.Messages.NetworkInitializeSettlementRebelClan>>;
-using ServerMessageHandler = System.Action<Common.Messaging.MessagePayload<GameInterface.Services.Clans.Messages.SettlementRebelClanInitialized>>;
+using NetworkMessageHandler = System.Action<Coop.Api.Messaging.MessagePayload<GameInterface.Services.Clans.Messages.NetworkInitializeSettlementRebelClan>>;
+using ServerMessageHandler = System.Action<Coop.Api.Messaging.MessagePayload<GameInterface.Services.Clans.Messages.SettlementRebelClanInitialized>>;
 
 namespace GameInterface.Tests.Services.Clans;
 

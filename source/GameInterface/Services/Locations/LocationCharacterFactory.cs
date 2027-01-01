@@ -27,7 +27,7 @@ internal static class LocationCharacterFactory
     /// <summary>
     /// Extracts the synced fields of a roster entry into the internal added event.
     /// </summary>
-    public static LocationCharacterAdded CreateAddedEvent(Location location, LocationCharacter locationCharacter)
+    public static LocationCharacterAdded CreateAddedEvent(Location location, LocationCharacter locationCharacter, string entryId)
     {
         var originParty = (locationCharacter.AgentData?.AgentOrigin as PartyAgentOrigin)?.Party?.MobileParty;
 
@@ -41,7 +41,8 @@ internal static class LocationCharacterFactory
             ExtractBehaviorsMethodName(locationCharacter),
             (int)locationCharacter.CharacterRelation,
             locationCharacter.FixedLocation,
-            locationCharacter.UseCivilianEquipment);
+            locationCharacter.UseCivilianEquipment,
+            entryId);
     }
 
     public static LocationCharacter Create(
@@ -97,6 +98,7 @@ internal static class LocationCharacterFactory
         IObjectManager objectManager,
         string locationId,
         LocationCharacter locationCharacter,
+        string entryId,
         out LocationCharacterData data)
     {
         data = null;
@@ -147,7 +149,8 @@ internal static class LocationCharacterFactory
             locationCharacter.FixedLocation,
             locationCharacter.UseCivilianEquipment,
             prefabBones,
-            prefabNames);
+            prefabNames,
+            entryId);
 
         return true;
     }

@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Naval.Notifications.Messages;
 using GameInterface.CoopSessionData;
 using GameInterface.Services;

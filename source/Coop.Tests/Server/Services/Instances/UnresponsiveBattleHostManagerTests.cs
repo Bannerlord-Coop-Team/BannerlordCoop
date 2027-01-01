@@ -1,4 +1,5 @@
-﻿using Coop.Core.Common.Configuration;
+﻿using Common.Network;
+using Coop.Core.Common.Configuration;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Instances;
 using Coop.Tests.Extensions;

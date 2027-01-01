@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.PacketHandlers;
@@ -154,7 +154,7 @@ public sealed class BattleSpawnSendOrderingTests
 
     private static NetworkBattleAgentDied CreateDeath()
     {
-        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, 1);
+        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, hasKillFeedContext: true);
     }
 
     private static NetworkSpawnBattleAgents CreateSpawn(BattleAgentSpawnBatchCodec codec)

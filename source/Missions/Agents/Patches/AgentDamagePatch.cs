@@ -53,15 +53,6 @@ namespace Missions.Agents.Patches
     }
 
     #region SkipPatches
-    [HarmonyPatch(typeof(Mission), "ChargeDamageCallback")]
-    public class ChargeDamageCallbackPatch
-    {
-        private static bool Prefix(ref Agent attacker)
-        {
-            return attacker.IsLocallyControlled();
-        }
-    }
-
     [HarmonyPatch(typeof(Mission), "FallDamageCallback")]
     public class FallDamageCallbackPatch
     {

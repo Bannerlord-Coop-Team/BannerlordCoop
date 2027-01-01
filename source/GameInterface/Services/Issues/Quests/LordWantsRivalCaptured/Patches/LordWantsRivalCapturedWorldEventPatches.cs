@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -87,16 +88,6 @@ internal class LordWantsRivalCapturedClientListenerPatches
 [HarmonyPatch(typeof(Quest))]
 internal static class LordWantsRivalCapturedCaptureLifecyclePatches
 {
-    [HarmonyPatch(nameof(Quest.OnHeroPrisonerReleased))]
-    [HarmonyPrefix]
-    private static void OnHeroPrisonerReleasedPrefix(Hero prisoner)
-    {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<LordWantsRivalCapturedFinalizationProofStrategy>(out var strategy))
-        {
-            strategy.ClearTargetPendingCaptures(prisoner);
-        }
-    }
-
     [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
     [HarmonyPrefix]
     private static void OnPrisonerTakenPrefix(Hero prisoner)
@@ -106,6 +97,30 @@ internal static class LordWantsRivalCapturedCaptureLifecyclePatches
             strategy.ClearTargetPendingCaptures(prisoner);
         }
     }
+
+    // PartyBase.MainParty dereferences the owner's party before vanilla checks whether the giver captured the rival, so it reads a null-safe owner party instead.
+    [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> OnPrisonerTakenTranspiler(IEnumerable<CodeInstruction> instructions) =>
+        IssueTranspilerHelper.ReplaceSingleCall(instructions,
+            AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty)),
+            AccessTools.Method(typeof(LordWantsRivalCapturedCaptureLifecyclePatches), nameof(OwnerParty)));
+
+    private static PartyBase OwnerParty() => MobileParty.MainParty?.Party;
+
+    [HarmonyPatch(nameof(Quest.OnHeroPrisonerReleased))]
+    [HarmonyPrefix]
+    private static bool OnHeroPrisonerReleasedPrefix(Hero prisoner)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<LordWantsRivalCapturedFinalizationProofStrategy>(out var strategy))
+        {
+            strategy.ClearTargetPendingCaptures(prisoner);
+        }
+
+        // Vanilla reads the owner's prison roster before it checks who was released.
+        return MobileParty.MainParty != null;
+    }
+
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]

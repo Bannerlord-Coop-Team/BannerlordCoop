@@ -1,5 +1,6 @@
 ﻿using Autofac;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Clans.Messages;

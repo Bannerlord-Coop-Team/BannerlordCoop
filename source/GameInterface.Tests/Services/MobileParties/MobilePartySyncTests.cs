@@ -1,5 +1,7 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Registry.Auto;
 using GameInterface.Services.MobileParties;
+using Moq;
 using System.Linq;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
@@ -12,7 +14,7 @@ public class MobilePartySyncTests
     [Fact]
     public void MovementSnapshotMembers_AreNotRegisteredForIndependentAutoSync()
     {
-        var registry = new AutoSyncRegistry();
+        var registry = new AutoSyncRegistry(Mock.Of<IAutoRegistryFactory>());
         _ = new MobilePartySync(registry);
 
         var registration = registry.Registrations[typeof(MobileParty)];
@@ -32,7 +34,7 @@ public class MobilePartySyncTests
     [Fact]
     public void DefaultClanFinanceModelTarget_IsDeferredUntilGameStart()
     {
-        var registry = new AutoSyncRegistry();
+        var registry = new AutoSyncRegistry(Mock.Of<IAutoRegistryFactory>());
         _ = new MobilePartySync(registry);
 
         var registration = registry.Registrations[typeof(MobileParty)];

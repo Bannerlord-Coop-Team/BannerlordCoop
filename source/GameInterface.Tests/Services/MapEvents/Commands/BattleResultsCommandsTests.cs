@@ -1,5 +1,6 @@
 ﻿#if DEBUG
 using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.MapEvents.Commands;
 using System;
 using Xunit;

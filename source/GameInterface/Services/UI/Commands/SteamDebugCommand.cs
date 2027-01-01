@@ -1,5 +1,5 @@
 ﻿using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Session;
@@ -91,7 +91,7 @@ public class SteamDebugCommand
             if (!advertiser.IsAdvertising) return Failed("Not advertising; run coop.debug.steam.host_lobby first or enable Steam invites when connecting");
 
             if (!advertiser.InviteFriends())
-                return Failed(SessionInviteText.OverlayUnavailableHint);
+                return Failed(CoopMenuTexts.InviteOverlayUnavailable.ToString());
 
             return Succeeded("Invite dialog opened");
         }

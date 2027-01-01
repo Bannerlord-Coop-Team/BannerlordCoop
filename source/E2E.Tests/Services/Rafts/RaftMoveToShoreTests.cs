@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Entity;
@@ -60,7 +60,7 @@ public class RaftMoveToShoreTests : MapEventTestBase
         }
 
         SendOwnerHold(partyId);
-        TestEnvironment.FlushCoalescer();
+        TestEnvironment.PumpAndFlush();
 
         foreach (var instance in Clients.Append(Server))
         {
@@ -74,10 +74,11 @@ public class RaftMoveToShoreTests : MapEventTestBase
         }
     }
 
-    /// <summary>The same publish the server's behavior request packet handler makes for the owner's hold.</summary>
+    /// <summary>The owner's hold, sent to the server as its behavior request.</summary>
     private void SendOwnerHold(string partyId)
     {
-        Server.Call(() =>
+        var owner = Clients.First();
+        owner.Call(() =>
         {
             var hold = new PartyBehaviorUpdateData(
                 mobilePartyId: Compact(partyId, typeof(MobileParty)),
@@ -94,7 +95,7 @@ public class RaftMoveToShoreTests : MapEventTestBase
                 MoveTargetPoint = RaftPosition,
                 IsCurrentlyAtSea = true,
             };
-            Server.Resolve<IMessageBroker>().Publish(this, new UpdatePartyBehavior(ref hold, alreadyOnGameThread: true));
+            owner.Resolve<IMessageBroker>().Publish(this, new ControlledPartyBehaviorUpdated(hold));
         });
     }
 }

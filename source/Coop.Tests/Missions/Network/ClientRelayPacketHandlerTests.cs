@@ -1,5 +1,6 @@
 ﻿using Common.BattleBenchmark;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -83,6 +84,92 @@ public class ClientRelayPacketHandlerTests
         Assert.Equal(new[] { "payload 2" }, applied);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReconnectBeforeTheFirstEntryKeepsTheReplacementSpawnAndMarkerTogether(bool spawnExpires)
+    {
+        var original = Guid.NewGuid();
+        var replacement = Guid.NewGuid();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        handler.HandlePacket(server, Relay("sender", 1, replacement));
+        if (spawnExpires) utcNow += HeldRelayPayloads.HoldTimeout;
+
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, original));
+        handler.HandlePacket(server, Relay("sender", 2, replacement));
+        Assert.False(missionContext.HasIncompleteUpdateStreams);
+        Assert.Empty(applied);
+
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, replacement));
+
+        Assert.Equal(spawnExpires, missionContext.HasIncompleteUpdateStreams);
+        if (spawnExpires)
+            Assert.Empty(applied);
+        else
+            Assert.Equal(new[] { "payload 1", "payload 2" }, applied);
+    }
+
+    [Fact]
+    public void ExpiredRelayFromBeforeTheSenderLeftDoesNotFailItsNextVisit()
+    {
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, previous));
+        broker.Publish(this, new MissionPeerLeft("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 1, previous));
+        utcNow += TimeSpan.FromSeconds(2);
+        handler.HandlePacket(server, Relay("sender", 2, previous));
+        handler.HandlePacket(server, Relay("sender", 3, current));
+        utcNow += HeldRelayPayloads.HoldTimeout - TimeSpan.FromSeconds(2);
+
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+        handler.HandlePacket(server, Relay("sender", 4, current));
+
+        Assert.False(missionContext.HasIncompleteUpdateStreams);
+        Assert.Equal(new[] { "payload 3", "payload 4" }, applied);
+    }
+
+    [Fact]
+    public void LateEntryWhileAwayDoesNotConfirmTheSenderOnReentry()
+    {
+        var entry = new NetworkMissionPeerEntered("sender", InstanceId, 0, Guid.NewGuid());
+        missionContext.EndInstance();
+        broker.Publish(this, entry);
+
+        missionContext.BeginInstance(InstanceId);
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, missionContext.Generation));
+        handler.HandlePacket(server, Relay("sender", 1, entry.PeerCredential));
+        Assert.Empty(applied);
+
+        broker.Publish(this, entry);
+        Assert.Equal(new[] { "payload 1" }, applied);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyRelaysForPendingVisitsCountTowardTheHoldLimit(bool superseded)
+    {
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, missionContext.Generation));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, previous));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, Guid.NewGuid()));
+
+        var delayed = Relay("sender", 1, superseded ? previous : current);
+        for (int i = 0; i < LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer; i++)
+            handler.HandlePacket(server, delayed);
+        handler.HandlePacket(server, Relay("sender", 2, current));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+
+        Assert.Equal(!superseded, missionContext.HasIncompleteUpdateStreams);
+        if (superseded)
+            Assert.Equal(new[] { "payload 2" }, applied);
+        else
+            Assert.Empty(applied);
+    }
+
     [Fact]
     public void RelayForwardedBeforeThisClientsReentryIsNotApplied()
     {
@@ -128,17 +215,21 @@ public class ClientRelayPacketHandlerTests
     }
 
     [Fact]
-    public void HeldRelayIsNotAppliedAfterItsSenderLeavesAndReenters()
+    public void ReturningSendersHeldRelaySurvivesThePreviousDeparture()
     {
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
         handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
-        handler.HandlePacket(server, Relay("sender", 1));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, previous));
+        handler.HandlePacket(server, Relay("sender", 1, current));
 
         broker.Publish(this, new MissionPeerLeft("sender", InstanceId));
-        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
-
         Assert.Empty(applied);
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId, 0, current));
+
+        Assert.Equal(new[] { "payload 1" }, applied);
     }
 
-    private static RelayPacket Relay(string sender, byte marker) =>
-        new RelayPacket(DeliveryMethod.ReliableOrdered, InstanceId, sender, new[] { marker });
+    private static RelayPacket Relay(string sender, byte marker, Guid credential = default) =>
+        new RelayPacket(DeliveryMethod.ReliableOrdered, InstanceId, "local", new[] { marker }).ForwardedBy(sender, credential);
 }

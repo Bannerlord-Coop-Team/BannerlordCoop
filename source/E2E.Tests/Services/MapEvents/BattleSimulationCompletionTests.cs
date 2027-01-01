@@ -1,8 +1,14 @@
 ﻿using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
-using Common.Messaging;
+using Common;
+using Common.Logging;
+using Coop.Api.Messaging;
 using Common.Network;
+using Common.Network.Messages;
 using Common.Util;
+using Coop.Core.Server.Services.Instances.Handlers;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
@@ -10,6 +16,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
+using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Messages;
 using GameInterface.Services.SiegeEvents.Handlers;
@@ -19,10 +26,12 @@ using HarmonyLib;
 using Helpers;
 using Missions.Messages;
 using Moq;
+using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -41,6 +50,106 @@ public class BattleSimulationCompletionTests : MapEventTestBase
     private const int MaxAdvancesToFinish = 200;
 
     public BattleSimulationCompletionTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void AcceptedSimulation_ReplyHeldPastTimeout_ReturnsSpectatorToEncounterWithoutRetreating()
+    {
+        var context = CreateServerMapEvent();
+        var (client, spectator) = (Clients.First(), Clients.Last());
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+        var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+        var previousObserver = mapEvent.BattleObserver;
+        SetClientEncounters(context.MapEventId, context.AttackerPartyId, context.DefenderPartyId);
+        spectator.Call(() =>
+        {
+            var states = Game.Current.GameStateManager;
+            states._gameStates.Add(states.CreateState<MapState>());
+        });
+
+        // Hold only the reply path so the spectator can receive both the open and the cancellation.
+        var router = client.Resolve<TestNetworkRouter>();
+        router.PauseLink(Server.NetPeer, client.NetPeer);
+        client.Call(() =>
+        {
+            UseBattleStartCoordinatorOf(client).RequestTimeout = TimeSpan.Zero;
+            new EncounterGameMenuBehavior().game_menu_encounter_order_attack_on_consequence(null);
+        }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(BattleSimulation), nameof(BattleSimulation.ResetSimulation))));
+
+        var accepted = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>());
+        Assert.True(accepted.Accepted);
+        var cancel = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkCancelBattleSimulation>());
+        Assert.Equal(accepted.RequestId, cancel.TimedOutStartRequestId);
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        Assert.False(ServerBattleModeArbiter.IsClaimed(context.MapEventId));
+        Assert.Same(previousObserver, mapEvent.BattleObserver);
+        Assert.False(mapEvent.IsFinalized);
+        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Empty(Server.InternalMessages.GetMessages<PlayerLeaveBattleAttempted>());
+        spectator.Call(() =>
+        {
+            Assert.Same(spectator.GetRegisteredObject<MapEvent>(context.MapEventId), PlayerEncounter.Battle);
+            Assert.Null(PlayerEncounter.CurrentBattleSimulation);
+            Assert.False(Game.Current.GameStateManager.GameStates.OfType<MapState>().Single().IsSimulationActive);
+            Assert.Equal("encounter", new DefaultEncounterGameMenuModel().GetGenericStateMenu());
+        });
+
+        router.ResumeLink(Server.NetPeer, client.NetPeer);
+        router.DrainReady();
+        Assert.Equal(accepted.RequestId, Assert.Single(client.InternalMessages.GetMessages<NetworkBattleStartReply>()).RequestId);
+        Assert.False(BattleSimulationReplay.IsActiveFor(context.MapEventId));
+        Assert.False(BattleModeRegistry.IsSimulation(context.MapEventId));
+    }
+
+    [Fact]
+    public void TimedOutSimulation_RetryIsAccepted_WhileTheOldReplyIsInFlight()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+        var coordinator = client.Resolve<BattleStartCoordinator>();
+        var router = client.Resolve<TestNetworkRouter>();
+        router.PauseLink(Server.NetPeer, client.NetPeer);
+        coordinator.RequestTimeout = TimeSpan.Zero;
+        client.Call(() =>
+        {
+            Assert.False(coordinator.RequestBlocking(
+                BattleStartMode.Simulation, context.MapEventId, context.AttackerPartyId));
+            // Hold the outgoing cancellation and retry together until the retry is waiting.
+            router.PauseLink(client.NetPeer, Server.NetPeer);
+        }, MapEventDisabledMethods);
+        var cancel = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkCancelBattleSimulation>());
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+
+        Server.NetworkSentMessages.Clear();
+        coordinator.RequestTimeout = TimeSpan.FromSeconds(5);
+        client.Call(() =>
+        {
+            // Deliver during a pump so the poller's cancellation and reply must wait for the next batch.
+            GameThread.EnqueueSafe(() =>
+            {
+                router.ReceiveContext = TestNetworkReceiveContext.PollerThread;
+                router.ResumeLink(Server.NetPeer, client.NetPeer);
+                router.ResumeLink(client.NetPeer, Server.NetPeer);
+                router.DrainReady();
+                router.FlushNetworkTick();
+            });
+
+            Assert.True(coordinator.RequestBlocking(
+                BattleStartMode.Simulation, context.MapEventId, context.AttackerPartyId));
+            Assert.Equal(0, client.PendingGameThreadActionCount);
+        }, MapEventDisabledMethods);
+        // The delivery also queued work on the other clients.
+        router.ReceiveContext = TestNetworkReceiveContext.GameThread;
+        foreach (var instance in Clients) instance.PumpGameThread();
+
+        var retry = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>());
+        Assert.True(retry.Accepted);
+        Assert.NotEqual(cancel.TimedOutStartRequestId, retry.RequestId);
+        Assert.Single(client.InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        Assert.True(ServerBattleModeArbiter.IsClaimed(context.MapEventId));
+    }
 
     [Fact]
     public void CompletedAdvance_SendsLootBeforeRemovingMapEvent_AndFinishesOnce()
@@ -109,6 +218,96 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             // Only parties kept in the winners get a loot entry, even when it's empty.
             Assert.Contains(results.PlayerMapEventPartyId, results.PlayerLootData.LootedItems.Keys);
         }, MapEventDisabledMethods);
+    }
+
+    // A side leader's refused finalize waits while a simulation owns the battle, so the expiring join does not end it
+    // there. A joiner's cancel takes its own party out of the battle, and that leave applies the kept refusal (BR-017).
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationAcceptedWhileAJoinHeldTheBattle_KeepsTheRefusalUntilTheJoinerCancelsIt()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), joinerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+        var expiries = new List<string>();
+        void RecordExpiry(string message)
+        {
+            if (message.Contains("join reservation") && message.Contains(context.MapEventId))
+                expiries.Add(message);
+        }
+
+        OutputSinkManager.AddLogCallback(RecordExpiry, LogEventLevel.Warning);
+        try
+        {
+            Server.Call(() =>
+            {
+                var broker = Server.Resolve<IMessageBroker>();
+                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+                broker.Publish(Clients.Last().NetPeer,
+                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid()));
+                broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+                StartAcceptedSimulation(client, context, joinerPartyId);
+
+                broker.Publish(this, new CampaignTick());
+
+                // This thread is the game thread here, so the tick's expiry ran inline and left nothing queued.
+                Assert.Equal(0, Server.PendingGameThreadActionCount);
+                Assert.Single(expiries);
+                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                    "the expired join applied the refusal under the simulation");
+
+                broker.Publish(client.NetPeer, new NetworkCancelBattleSimulation(context.MapEventId));
+
+                Assert.Single(Server.InternalMessages.GetMessages<PlayerLeaveBattleAttempted>());
+                Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                    "the cancelled simulation left the refused battle open");
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(RecordExpiry);
+        }
+    }
+
+    // The owner's disconnect cancels a simulation no round can decide without anyone leaving the battle, so the
+    // conclusion retry applies the refused finalize the simulation held back (BR-017).
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationOwnerDisconnecting_AppliesTheRefusalTheSimulationHeldBack()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), joinerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+        // The disconnect resolves the remaining rounds first; with none able to decide it, the simulation is cancelled.
+        var undecidedRounds = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.SimulatePlayerEncounterBattle)))
+            .ToList();
+
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            Server.Resolve<ServerBattleCompletionHandler>().ConclusionRetryDelay = TimeSpan.Zero;
+            StartAcceptedSimulation(client, context, joinerPartyId);
+            broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+            broker.Publish(this, new PlayerDisconnected(client.NetPeer, default));
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        }, undecidedRounds);
+        // Other handlers queue their own disconnect cleanup; none of it applies the refusal.
+        Server.PumpGameThread();
+        Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+            "a disconnect cleanup applied the refusal");
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
+
+            Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                "the disconnect's cancelled simulation left the refused battle open");
+        }, undecidedRounds);
     }
 
     [Fact]

@@ -31,7 +31,7 @@ internal class DesertersCampaignBehaviorPatches
 
         // Use default value if negative
         var multiplier = 1f;
-        if (ModConfigProvider.ModOptions.LooterPartySizeMultiplier >= 0)
+        if (ModConfigProvider.ModOptions.LooterPartySizeMultiplier >= ModOptionsData.MinimumLooterMultiplier)
             multiplier = ModConfigProvider.ModOptions.LooterPartySizeMultiplier;
 
         // Scale new deserter party roster based on config

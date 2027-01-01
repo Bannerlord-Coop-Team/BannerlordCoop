@@ -113,6 +113,17 @@ internal sealed class QuestScenario
         return quest;
     }
 
+    public void ExpireQuest(EnvironmentInstance owner) => ExpireQuest(Server, owner, NotableId);
+
+    public static void ExpireQuest(EnvironmentInstance server, EnvironmentInstance owner, string giverId)
+    {
+        foreach (var instance in new[] { server, owner })
+        {
+            var quest = QuestOf(instance, giverId);
+            instance.Call(() => quest.ChangeQuestDueTime(CampaignTime.Now - CampaignTime.Hours(1)));
+        }
+    }
+
     public QuestBase AttachQuest(EnvironmentInstance instance, Func<Hero, QuestBase>? createQuest = null)
     {
         QuestBase quest = null!;
@@ -129,6 +140,19 @@ internal sealed class QuestScenario
         });
 
         return quest;
+    }
+
+    // TakePrisonerAction detaches the hero before quest listeners run. The registered party may still resolve.
+    public static void CaptureOwner(EnvironmentInstance server, Hero owner, MobileParty captor, bool partyRegistered)
+    {
+        var ownerParty = owner.PartyBelongedTo;
+        using (new AllowedThread())
+        {
+            owner.PartyBelongedTo = null;
+            owner._heroState = Hero.CharacterStates.Prisoner;
+            owner.PartyBelongedToAsPrisoner = captor.Party;
+        }
+        if (!partyRegistered) Assert.True(server.ObjectManager.Remove(ownerParty));
     }
 
     // ControllerA's disabled companion and three troops are out on the issue on every machine

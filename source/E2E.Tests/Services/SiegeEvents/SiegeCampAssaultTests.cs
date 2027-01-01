@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
@@ -236,8 +236,12 @@ public class SiegeCampAssaultTests : MapEventTestBase
     {
         var encounter = StageSettlementEncounter(client, context);
 
+        var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+        starter.AddGameMenu("join_siege_event", "Join siege", _ => { });
+        var menu = ObjectHelper.SkipConstructor<MenuContext>();
+        menu.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("join_siege_event");
         new EncounterGameMenuBehavior().game_menu_join_encounter_help_defenders_on_consequence(
-            new MenuCallbackArgs((MenuContext)null, null));
+            new MenuCallbackArgs(menu, null));
 
         // The restart onto the camp waits for the server, so the encounter still targets the settlement.
         Assert.Same(encounter, PlayerEncounter.Current);

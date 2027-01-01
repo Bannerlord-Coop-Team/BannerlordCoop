@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
@@ -45,7 +46,7 @@ class AutoRegistryHandler<T> : IHandler where T : class
     private void Handle_InstanceCreated(MessagePayload<InstanceCreated<T>> payload)
     {
         
-        var id = $"Created_{ObjectManager.GetUniqueTypeId(payload.What.Instance)}";
+        var id = $"{AutoRegistryFactory.CreatedIdPrefix}{ObjectManager.GetUniqueTypeId(payload.What.Instance)}";
 
         if (payload.What.Instance is MBObjectBase mBObject)
         {

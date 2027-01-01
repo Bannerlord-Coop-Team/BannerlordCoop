@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -81,6 +81,7 @@ public class IssueEndedWhileQuestRunsTests : IDisposable
         scenario.Accept(scenario.ClientA);
         var quest = scenario.QuestOf(scenario.ClientA);
 
+        scenario.ExpireQuest(scenario.ClientA);
         scenario.ClientA.Call(() => scenario.ClientA.Resolve<IMessageBroker>().Publish(this, new QuestOutcomeRequested(quest, IssueOutcome.QuestTimeOut)));
 
         var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());

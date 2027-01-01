@@ -40,13 +40,17 @@ public readonly struct SideReserve
     /// </summary>
     public readonly int PlayerOwnedPartyCount;
 
+    /// <summary>On the host, the controller that will field each party outside its scope.</summary>
+    public readonly Dictionary<string, string> RemoteOwners;
+
     public SideReserve(BattleSideEnum side, PartyReserve[] parties, int totalTroops = 0,
-        int playerOwnedPartyCount = 0)
+        int playerOwnedPartyCount = 0, Dictionary<string, string> remoteOwners = null)
     {
         Side = side;
         Parties = parties;
         TotalTroops = totalTroops;
         PlayerOwnedPartyCount = playerOwnedPartyCount;
+        RemoteOwners = remoteOwners;
     }
 }
 
@@ -71,6 +75,9 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
     IReadOnlyList<SideReserve> GetOwnedReserves(MapEvent mapEvent, string controllerId, bool isHost,
         IReadOnlyCollection<string> absentControllers = null,
         IReadOnlyCollection<string> presentControllers = null);
+
+    /// <summary>Whether either side has no troops in the authoritative reserve.</summary>
+    bool HasEmptySide(MapEvent mapEvent);
 
     /// <summary>Forget a controller's withdrawn parties: drop them from the ledger and the built-set so that,
     /// if it rejoins, its party is re-flattened fresh (supplied pointer reset) and re-spawns.</summary>
@@ -99,6 +106,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -112,13 +120,14 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, ISiegeDeploymentRoster siegeDeployment, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.siegeDeployment = siegeDeployment;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -155,33 +164,28 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
         var attacker = new List<PartyReserve>();
         var defender = new List<PartyReserve>();
+        var attackerOwners = isHost ? new Dictionary<string, string>() : null;
+        var defenderOwners = isHost ? new Dictionary<string, string>() : null;
         int attackerTotal = 0;
         int defenderTotal = 0;
         int attackerPlayerParties = 0;
         int defenderPlayerParties = 0;
 
-        foreach (var party in EnumerateParties(mapEvent))
+        foreach (var (party, partySide, partyId, entries, supplied) in EnumeratePartyReserves(mapEvent, mapEventId))
         {
-            if (!objectManager.TryGetId(party, out var partyId))
-                continue;
-
-            // Who fields this party: its own player; or — for an AI party in a player-led army on land — that army
-            // leader (#3 "army leader deploys the army"); or, when no player does (including a player that
-            // DROPPED from this battle and hasn't returned), the host.
-            if (!ledger.TryGetReserve(mapEventId, partyId, out var entries, out var supplied))
-                continue;
-
             // Counted before ownership is considered: the totals describe the SIDE, and every client must
             // receive the same pair or their battle-size splits disagree.
             //
             // The running total before this party is added is also its OFFSET within the side. Because this
             // loop runs over every party in a fixed order on the server, those offsets partition the side
             // exactly once, which is what lets each owner take a slice that adds up (see PartyReserve).
-            var partySide = party.Party?.Side ?? BattleSideEnum.None;
             var partyOffset = partySide == BattleSideEnum.Attacker ? attackerTotal : defenderTotal;
             if (partySide == BattleSideEnum.Attacker) attackerTotal += entries.Count;
             else defenderTotal += entries.Count;
 
+            // Who fields this party: its own player; or — for an AI party in a player-led army on land — that army
+            // leader (#3 "army leader deploys the army"); or, when no player does (including a player that
+            // DROPPED from this battle and hasn't returned), the host.
             TryGetOwningPlayer(party, absentControllers, presentControllers, out var partyOwnerController);
             TryGetArmyLeaderPlayer(party, absentControllers, presentControllers, out var armyLeaderController);
             var owningController = ResolveOwningController(partyOwnerController, armyLeaderController, absentControllers,
@@ -202,7 +206,15 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             }
 
             if (!IsOwnedByRequester(owningController, controllerId, isHost))
+            {
+                // One return can also hand back another player's party if they reconnected before entering.
+                if (isHost)
+                {
+                    var owners = partySide == BattleSideEnum.Attacker ? attackerOwners : defenderOwners;
+                    owners[partyId] = owningController;
+                }
                 continue;
+            }
 
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
@@ -214,7 +226,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 isReceiverPlayerParty: IsPartyRegisteredToController(party, controllerId),
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
-                playerOwnedPartiesBefore: playerOwnedPartiesBefore);
+                playerOwnedPartiesBefore: playerOwnedPartiesBefore,
+                deployOutside: siegeDeployment.DeploysOutside(mapEventId, party.Party));
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else
@@ -227,9 +240,43 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         // Return both sides (empty parties = "owns nothing here") so every supplier becomes populated.
         return new[]
         {
-            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties),
-            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties),
+            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties, attackerOwners),
+            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties, defenderOwners),
         };
+    }
+
+    public bool HasEmptySide(MapEvent mapEvent)
+    {
+        if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
+            return false;
+
+        EnsureBuilt(mapEvent, mapEventId);
+        int attackerTotal = 0;
+        int defenderTotal = 0;
+        foreach (var partyReserve in EnumeratePartyReserves(mapEvent, mapEventId))
+        {
+            if (partyReserve.Side == BattleSideEnum.Attacker)
+                attackerTotal += partyReserve.Entries.Count;
+            else
+                defenderTotal += partyReserve.Entries.Count;
+        }
+
+        return attackerTotal == 0 || defenderTotal == 0;
+    }
+
+    private IEnumerable<(MapEventParty Party, BattleSideEnum Side, string PartyId,
+        IReadOnlyList<TroopReserveEntry> Entries, int Supplied)> EnumeratePartyReserves(
+        MapEvent mapEvent, string mapEventId)
+    {
+        foreach (var party in EnumerateParties(mapEvent))
+        {
+            if (!objectManager.TryGetIdWithLogging(party, out var partyId))
+                continue;
+            if (!ledger.TryGetReserve(mapEventId, partyId, out var entries, out var supplied))
+                continue;
+
+            yield return (party, party.Party?.Side ?? BattleSideEnum.None, partyId, entries, supplied);
+        }
     }
 
     public void ForgetController(MapEvent mapEvent, string controllerId)
@@ -276,7 +323,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // Drop the whole battle's reserves in one shot — covers every party (including any no longer
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
-            ambushSupplyOrders.Remove(mapEventId);
+            // A hostless mission keeps its claim and won't prepare the defender priorities again.
+            if (!preserveHealth || !ServerBattleModeArbiter.IsMissionClaimed(mapEventId))
+                ambushSupplyOrders.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);
@@ -421,7 +470,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     }
 
     // Hand out the server's current flattened descriptors so every client spawns the same agent identities.
-    // Setup may re-flatten the server roster later, so authoritative applies match by CharacterId instead.
+    // Hits and casualties use these seeds unless a roster rebuild forces a match by CharacterId.
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,

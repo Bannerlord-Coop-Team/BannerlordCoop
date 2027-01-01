@@ -9,7 +9,6 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
@@ -153,7 +152,7 @@ internal class SiegeEventCampaignBehaviorPatches
         if (leader == MobileParty.MainParty) return;
 
         args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=!}Only the siege leader can command the assault.");
+        args.Tooltip = SiegeTexts.OnlyLeaderCommandsAssault;
     }
 
     // Lets vanilla evaluate the option only when the settlement, camp and engine containers all point at the player's siege.

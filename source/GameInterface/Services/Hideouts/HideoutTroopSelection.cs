@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using ProtoBuf;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,24 +11,11 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.Hideouts;
 
-[ProtoContract(SkipConstructor = true)]
-public readonly struct HideoutTroopSelectionEntry
-{
-    [ProtoMember(1)] public string CharacterId { get; }
-    [ProtoMember(2)] public int Count { get; }
-
-    public HideoutTroopSelectionEntry(string characterId, int count)
-    {
-        CharacterId = characterId;
-        Count = count;
-    }
-}
-
 public interface IHideoutTroopSelection : IGameAbstraction
 {
     bool TrySelect(Settlement settlement, MobileParty party, string controllerId, int escortLimit,
-        IReadOnlyList<HideoutTroopSelectionEntry> requested,
-        out HideoutTroopSelectionEntry[] accepted, out int remaining);
+        IReadOnlyList<TroopSelectionEntry> requested,
+        out TroopSelectionEntry[] accepted, out int remaining);
     int GetRemaining(Settlement settlement, int defaultLimit);
     bool HasSelection(Settlement settlement, MobileParty party);
     void CancelUnbound(Settlement settlement, MobileParty party);
@@ -46,7 +32,7 @@ public sealed class HideoutTroopSelection : IHideoutTroopSelection
         public int Limit;
         public int Used;
         public MapEvent MapEvent;
-        public readonly Dictionary<string, HideoutTroopSelectionEntry[]> Parties = new();
+        public readonly Dictionary<string, TroopSelectionEntry[]> Parties = new();
     }
 
     private readonly IObjectManager objectManager;
@@ -63,10 +49,10 @@ public sealed class HideoutTroopSelection : IHideoutTroopSelection
     }
 
     public bool TrySelect(Settlement settlement, MobileParty party, string controllerId, int escortLimit,
-        IReadOnlyList<HideoutTroopSelectionEntry> requested,
-        out HideoutTroopSelectionEntry[] accepted, out int remaining)
+        IReadOnlyList<TroopSelectionEntry> requested,
+        out TroopSelectionEntry[] accepted, out int remaining)
     {
-        accepted = Array.Empty<HideoutTroopSelectionEntry>();
+        accepted = Array.Empty<TroopSelectionEntry>();
         remaining = GetRemaining(settlement, escortLimit);
         if (settlement?.IsHideout != true || party == null || requested == null || escortLimit < 0 ||
             !objectManager.TryGetId(party, out var partyId) ||

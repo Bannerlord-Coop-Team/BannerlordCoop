@@ -1,6 +1,6 @@
 ﻿using Common;
-using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.Villages.Commands;

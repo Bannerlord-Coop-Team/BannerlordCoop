@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
@@ -170,13 +170,19 @@ internal sealed class MarriageBarterHandler : IHandler
                     request.ContextId,
                     request.HeroBeingProposedToId,
                     request.ProposingHeroId,
-                    requireActiveConversation: false,
                     out var counterpartyHero,
                     out var heroBeingProposedTo,
                     out var proposingHero,
                     out var reason))
             {
                 Reject(peer, request, playerHero.Gold, reason);
+                return;
+            }
+
+            if (proposingHero != playerHero &&
+                Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero) != Romance.RomanceLevelEnum.MatchMadeByFamily)
+            {
+                Reject(peer, request, playerHero.Gold, "The arranged marriage has not been agreed by both clans.");
                 return;
             }
 
@@ -241,9 +247,7 @@ internal sealed class MarriageBarterHandler : IHandler
     /// Commits the marriage and reports success.
     /// </summary>
     /// <remarks>
-    /// Sets <paramref name="mutationApplied"/> as soon as the barterables land. Past that point the
-    /// marriage and any gold have already moved on the authoritative server, so nothing here may be
-    /// reported as a rejection - the client would roll its UI back over a change that really happened.
+    /// Once the spouse links are set, a later failure must not make the client roll back the marriage.
     /// </remarks>
     private void ApplyMarriage(
         NetPeer peer,
@@ -256,25 +260,22 @@ internal sealed class MarriageBarterHandler : IHandler
         ref bool mutationApplied)
     {
         var offeredBarterables = barterData.GetOfferedBarterables();
-        foreach (var barterable in offeredBarterables)
-            barterable.Apply();
+        var marriage = offeredBarterables.OfType<MarriageBarterable>().Single();
+        marriage.Apply();
+        if (heroBeingProposedTo.Spouse != proposingHero || proposingHero.Spouse != heroBeingProposedTo)
+        {
+            Reject(peer, request, playerHero.Gold, "The marriage did not complete.");
+            return;
+        }
 
         mutationApplied = true;
+        foreach (var barterable in offeredBarterables)
+        {
+            if (barterable != marriage) barterable.Apply();
+        }
 
         CampaignEventDispatcher.Instance.OnBarterAccepted(playerHero, barterData.OtherHero, offeredBarterables);
         ApplyOverpayRelationBonus(playerHero, barterData.OtherHero, MathF.Max(0f, offerValue));
-
-        if (heroBeingProposedTo.Spouse != proposingHero || proposingHero.Spouse != heroBeingProposedTo)
-        {
-            // The barterables have already been applied and any gold has already moved, so this
-            // cannot be reported as a rejection - that is the desync, not the fix. Report success
-            // and let the replicated state stand; log it, because a spouse link that did not take
-            // is a real problem worth seeing even though the client must not roll back.
-            Logger.Error(
-                "Marriage barter applied but the spouse links did not take: {Proposing} <-> {Proposed}",
-                proposingHero?.StringId,
-                heroBeingProposedTo?.StringId);
-        }
 
         FlushHeroGold(playerHero);
         FlushHeroGold(barterData.OtherHero);
@@ -303,7 +304,6 @@ internal sealed class MarriageBarterHandler : IHandler
                 request.ContextId,
                 request.HeroBeingProposedToId,
                 request.ProposingHeroId,
-                requireActiveConversation: true,
                 out _,
                 out var heroBeingProposedTo,
                 out var proposingHero,
@@ -405,7 +405,6 @@ internal sealed class MarriageBarterHandler : IHandler
         string contextId,
         string heroBeingProposedToId,
         string proposingHeroId,
-        bool requireActiveConversation,
         out Hero counterpartyHero,
         out Hero heroBeingProposedTo,
         out Hero proposingHero,
@@ -426,8 +425,7 @@ internal sealed class MarriageBarterHandler : IHandler
         }
 
         var context = (MarriageConversationContext)contextValue;
-        if ((requireActiveConversation || context == MarriageConversationContext.Settlement) &&
-            !IsActiveConversation(peer, player, counterpartyHero, context, contextId))
+        if (!IsActiveConversation(peer, player, counterpartyHero, context, contextId))
         {
             reason = "The marriage conversation is no longer active.";
             return false;
@@ -463,28 +461,18 @@ internal sealed class MarriageBarterHandler : IHandler
             return false;
         }
 
-        var romanticLevel = Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero);
         if (proposingHero == playerHero)
         {
             if (!romanceAuthority.TryValidateMarriage(playerHero, heroBeingProposedTo, out reason))
                 return false;
         }
-        else
+        else if (heroBeingProposedTo != playerHero &&
+            (playerClan.Leader != playerHero ||
+             heroBeingProposedTo.IsPlayerHero() ||
+             proposingHero.IsPlayerHero()))
         {
-            if (!requireActiveConversation && romanticLevel != Romance.RomanceLevelEnum.MatchMadeByFamily)
-            {
-                reason = "The arranged marriage has not been agreed by both clans.";
-                return false;
-            }
-
-            if (heroBeingProposedTo != playerHero &&
-                (playerClan.Leader != playerHero ||
-                 heroBeingProposedTo.IsPlayerHero() ||
-                 proposingHero.IsPlayerHero()))
-            {
-                reason = "The player cannot authorize that arranged marriage.";
-                return false;
-            }
+            reason = "The player cannot authorize that arranged marriage.";
+            return false;
         }
 
         if (FactionManager.IsAtWarAgainstFaction(playerClan.MapFaction, counterpartyClan.MapFaction) ||
@@ -524,17 +512,11 @@ internal sealed class MarriageBarterHandler : IHandler
                    counterpartyHero.CurrentSettlement == settlement;
         }
 
-        if (string.IsNullOrEmpty(player.MobilePartyId) ||
-            !objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) ||
-            counterpartyParty.LeaderHero != counterpartyHero ||
-            !objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) ||
-            !objectManager.TryGetId(playerParty.Party, out var playerPartyId) ||
-            !conversationPartyTracker.TryGetEngagement(peer, out var engagement))
-        {
-            return false;
-        }
-
-        return engagement.PartyId == contextId && engagement.EngagerPartyId == playerPartyId;
+        return !string.IsNullOrEmpty(player.MobilePartyId) &&
+               objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) &&
+               counterpartyParty.LeaderHero == counterpartyHero &&
+               objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) &&
+               conversationPartyTracker.HoldsPartyOrItsArmy(peer, playerParty.Party, counterpartyParty);
     }
 
     private bool TryBuildMarriageBarter(

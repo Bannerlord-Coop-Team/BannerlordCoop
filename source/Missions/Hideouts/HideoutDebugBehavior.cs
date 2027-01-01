@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Missions.Battles;
 using Missions.Services.Network;
 using ProtoBuf;
@@ -48,8 +48,8 @@ internal sealed class HideoutDebugBehavior : MissionLogic
     {
         var boss = hideout.Native.Boss;
         var hero = Mission.MainAgent;
-        if (boss?.IsActive() == true && hero?.IsActive() == true)
-            hero.TeleportToPosition(HideoutBossSceneJoin.BesideBoss(boss));
+        if (boss?.IsActive() != true || hero?.IsActive() != true) return;
+        HideoutBossSceneJoin.PlaceBesideBoss(hero, boss, hideout.ActiveHeroSeeds);
     }
 
     private void HandleTeleportToBoss(MessagePayload<NetworkHideoutTeleportToBoss> payload)

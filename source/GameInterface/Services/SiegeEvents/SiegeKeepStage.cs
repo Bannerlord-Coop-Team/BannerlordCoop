@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using Common.Network;
-using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -40,7 +39,7 @@ public interface ISiegeKeepStage : IGameAbstraction
     /// Takes a seated player's squad, and locks the roster once every seated player answered. False when the squad
     /// isn't taken or the lock it starts fails and closes the stage.
     /// </summary>
-    bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<HideoutTroopSelectionEntry> troops);
+    bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<TroopSelectionEntry> troops);
 
     /// <summary>Drops seats of players who left, and locks each stage once everyone answered or its window ran out.</summary>
     void Tick();
@@ -175,7 +174,7 @@ internal sealed class SiegeKeepStage : ISiegeKeepStage
         return players;
     }
 
-    public bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<HideoutTroopSelectionEntry> troops)
+    public bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<TroopSelectionEntry> troops)
     {
         if (!selection.TrySelect(mapEvent, party, troops)) return false;
         if (!selection.HaveAllAnswered(mapEvent)) return true;

@@ -1,8 +1,8 @@
-﻿using LiteNetLib;
+﻿using Common.Network;
+using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Missions.Services.Network;
 
@@ -18,6 +18,7 @@ internal class HeldRelayPayloads
     private readonly ILogger logger;
     private readonly Func<DateTime> getUtcNow;
     private readonly Dictionary<string, SenderHold> held = new();
+    private int generation;
 
     // Logs drops through its owner's logger and stamps and expires payloads by the given clock.
     public HeldRelayPayloads(ILogger logger, Func<DateTime> getUtcNow)
@@ -26,53 +27,55 @@ internal class HeldRelayPayloads
         this.getUtcNow = getUtcNow;
     }
 
-    // Whether any payload from the sender is held.
     public bool IsHolding(string sender) => held.ContainsKey(sender);
 
     // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
-    public void Hold(string sender, NetPeer peer, string instanceId, int generation, byte[] data)
+    public void Hold(NetPeer peer, RelayPacket relay, int generation)
     {
+        string sender = relay.ControllerId;
         DateTime utcNow = getUtcNow();
-        DropExpired(utcNow);
+        DropExpired(utcNow, generation);
 
         if (!held.TryGetValue(sender, out var senderHold))
-        {
-            senderHold = new SenderHold();
-            held[sender] = senderHold;
-        }
+            held[sender] = senderHold = new SenderHold();
 
         if (senderHold.Payloads.Count >= LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer)
         {
+            senderHold.MarkLost(relay);
             senderHold.Overflowed++;
             return;
         }
 
-        senderHold.Payloads.Enqueue(new HeldPayload(peer, instanceId, generation, data, utcNow));
+        senderHold.Payloads.Enqueue(new HeldPayload(peer, relay, utcNow));
     }
 
-    // Removes the sender's payloads, returning its unexpired ones for its instance and this client's visit and dropping
-    // the rest.
-    public HeldPayload[] Take(string sender, string instanceId, int generation)
+    // A surviving marker cannot release direct updates if an earlier ordered relay expired or exceeded the cap.
+    public HeldPayload[] Take(string sender, string instanceId, Guid credential, int generation, out bool incomplete)
     {
-        DropExpired(getUtcNow());
+        incomplete = false;
+        DropExpired(getUtcNow(), generation);
         if (!held.TryGetValue(sender, out var senderHold)) return Array.Empty<HeldPayload>();
+        incomplete = senderHold.Incomplete.Remove((instanceId, credential));
 
-        held.Remove(sender);
-        var released = senderHold.Payloads
-            .Where(payload => payload.InstanceId == instanceId && payload.Generation == generation)
-            .ToArray();
-        LogDropped(senderHold.Payloads.Count - released.Length, senderHold.Overflowed, sender,
-            "they were for an earlier visit or an instance other than " + instanceId);
-        return released;
-    }
+        // A reconnect rotates the credential without a departure. Keep its relays in order for its own announcement.
+        var matching = new List<HeldPayload>();
+        var kept = new Queue<HeldPayload>();
+        foreach (var payload in senderHold.Payloads)
+        {
+            bool fromThisVisit = payload.Relay.InstanceId == instanceId && payload.Relay.MatchesCredential(credential);
+            if (fromThisVisit)
+                matching.Add(payload);
+            else
+                kept.Enqueue(payload);
+        }
 
-    // Removes and logs everything held from the sender.
-    public void DropSender(string sender, string reason)
-    {
-        if (!held.TryGetValue(sender, out var senderHold)) return;
-
-        held.Remove(sender);
-        LogDropped(senderHold.Payloads.Count, senderHold.Overflowed, sender, reason);
+        senderHold.Payloads = kept;
+        if (kept.Count == 0 && senderHold.Incomplete.Count == 0)
+        {
+            held.Remove(sender);
+            LogDropped(0, senderHold.Overflowed, sender, "the hold was full");
+        }
+        return incomplete ? Array.Empty<HeldPayload>() : matching.ToArray();
     }
 
     // Removes and logs everything held, with why it was dropped.
@@ -84,21 +87,28 @@ internal class HeldRelayPayloads
         held.Clear();
     }
 
-    // Drops and logs payloads held for HoldTimeout or longer, so a sender that never joins or left for good frees its hold.
-    private void DropExpired(DateTime utcNow)
+    // The queue and its record of expired memberships both belong to one local visit.
+    private void DropExpired(DateTime utcNow, int generation)
     {
+        if (this.generation != generation)
+        {
+            DropAll("the local client left the mission");
+            this.generation = generation;
+            return;
+        }
+
         var emptied = new List<string>();
         foreach (var entry in held)
         {
             var senderHold = entry.Value;
-            int expired = DequeueExpired(senderHold.Payloads, utcNow);
+            int expired = DequeueExpired(senderHold, utcNow);
             if (expired == 0) continue;
 
             LogDropped(expired, senderHold.Overflowed, entry.Key,
                 $"it was not a mission member within {HoldTimeout.TotalSeconds:0}s");
             // Reported now, so a sender still held does not report the same overflow again later.
             senderHold.Overflowed = 0;
-            if (senderHold.Payloads.Count == 0)
+            if (senderHold.Payloads.Count == 0 && senderHold.Incomplete.Count == 0)
                 emptied.Add(entry.Key);
         }
 
@@ -106,13 +116,14 @@ internal class HeldRelayPayloads
             held.Remove(sender);
     }
 
-    // Dequeues the expired payloads from the front of an arrival-ordered queue, returning how many.
-    private static int DequeueExpired(Queue<HeldPayload> payloads, DateTime utcNow)
+    // Expired ordered relays mark their visit incomplete even if a later marker survives.
+    private static int DequeueExpired(SenderHold senderHold, DateTime utcNow)
     {
+        var payloads = senderHold.Payloads;
         int expired = 0;
         while (payloads.Count > 0 && IsExpired(payloads.Peek(), utcNow))
         {
-            payloads.Dequeue();
+            senderHold.MarkLost(payloads.Dequeue().Relay);
             expired++;
         }
         return expired;
@@ -133,27 +144,30 @@ internal class HeldRelayPayloads
     // One sender's held payloads in arrival order, plus how many arrived past the cap and were dropped.
     private sealed class SenderHold
     {
-        public readonly Queue<HeldPayload> Payloads = new();
+        public Queue<HeldPayload> Payloads = new();
+        public readonly HashSet<(string InstanceId, Guid Credential)> Incomplete = new();
         public int Overflowed;
+
+        public void MarkLost(RelayPacket relay)
+        {
+            // Only ordered relays carry a visit credential.
+            if (relay.SourceCredential != Guid.Empty)
+                Incomplete.Add((relay.InstanceId, relay.SourceCredential));
+        }
     }
 
-    // A relayed payload held until its sender joins, with the instance and local visit it arrived in and when.
+    // A relayed payload held until its sender joins.
     internal readonly struct HeldPayload
     {
-        // Records the payload with the instance and local visit it arrived in and when it was held.
-        public HeldPayload(NetPeer peer, string instanceId, int generation, byte[] data, DateTime heldSinceUtc)
+        public HeldPayload(NetPeer peer, RelayPacket relay, DateTime heldSinceUtc)
         {
             Peer = peer;
-            InstanceId = instanceId;
-            Generation = generation;
-            Data = data;
+            Relay = relay;
             HeldSinceUtc = heldSinceUtc;
         }
 
         public NetPeer Peer { get; }
-        public string InstanceId { get; }
-        public int Generation { get; }
-        public byte[] Data { get; }
+        public RelayPacket Relay { get; }
         public DateTime HeldSinceUtc { get; }
     }
 }

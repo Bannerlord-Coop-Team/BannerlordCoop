@@ -6,7 +6,7 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Agents.Patches;
 
 [HarmonyPatch(typeof(StandingPoint), "TickAux")]
-[HarmonyPatchCategory(MissionModule.PilotSeatPatchCategory)]
+[HarmonyPatchCategory(MissionModule.StationUsePatchCategory)]
 internal class ReplicatedPilotPointPatch
 {
     private static bool Prefix(StandingPoint __instance)

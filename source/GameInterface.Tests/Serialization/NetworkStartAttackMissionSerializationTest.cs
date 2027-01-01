@@ -37,7 +37,8 @@ public class NetworkStartAttackMissionSerializationTest
                 },
             },
         };
-        var original = new NetworkStartAttackMission("map-event-1", initializer, "player-party-1", isHideout, isDirectAssault);
+        var original = new NetworkStartAttackMission("map-event-1", initializer, "player-party-1",
+            "player-party-2", isHideout, isDirectAssault);
 
         byte[] bytes;
         using (var ms = new MemoryStream())
@@ -61,6 +62,7 @@ public class NetworkStartAttackMissionSerializationTest
         Assert.Equal(original.AtmosphereOnCampaign.TimeInfo.TimeOfDay, result.AtmosphereOnCampaign.TimeInfo.TimeOfDay);
         Assert.Equal(original.AtmosphereOnCampaign.TimeInfo.NightTimeFactor, result.AtmosphereOnCampaign.TimeInfo.NightTimeFactor);
         Assert.Equal("player-party-1", result.InitiatingPartyId);
+        Assert.Equal("player-party-2", result.WoundedEntryPartyId);
         Assert.Equal("map-event-1", result.MapEventId);
         Assert.Equal(4242, result.RandomTerrainSeed);
         Assert.Equal("battle_terrain_030", result.MissionInitializer.SceneName);

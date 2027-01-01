@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Extentions;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Education.Messages;
@@ -96,9 +96,9 @@ public interface IEducationCampaignBehaviorInterface : IGameAbstraction
 
     /// <summary>
     /// Server method
-    /// Client finalized education, applies its chosen options after checking them against the stage. Returns false when nothing was applied
+    /// Client finalized education, applies its chosen options after checking them against the stage. Returns Applied, or the reason nothing was applied
     /// </summary>
-    bool UpdateEducationStage(Hero child, short target, List<string> chosenOptions, string senderControllerId);
+    EducationStageUpdateResult UpdateEducationStage(Hero child, short target, List<string> chosenOptions, string senderControllerId);
 
     /// <summary>
     /// Server method
@@ -187,6 +187,9 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
 
         // Unlock first so GetStage resolves the current stage instead of an earlier lock
         UnlockEducationStage();
+
+        // Vanilla keeps the stage from the notice's first click, Year2 is built from parent attributes that may have changed since
+        educationBehavior._activeStage = null;
         lockedStage = educationBehavior.GetStage(child);
         lockedChild = child;
     }
@@ -299,28 +302,33 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
         CancelPendingNotifications((childKey, controllerId) => childKey.Item1 == victim || controllerId == victimPlayer?.ControllerId);
     }
 
-    public bool UpdateEducationStage(Hero child, short target, List<string> chosenOptions, string senderControllerId)
+    public EducationStageUpdateResult UpdateEducationStage(Hero child, short target, List<string> chosenOptions, string senderControllerId)
     {
-        if (!TryGetEducationBehavior(out var educationBehavior)) return false;
+        if (!TryGetEducationBehavior(out var educationBehavior)) return EducationStageUpdateResult.NotEducator;
 
         var childKey = (child, EducationCampaignBehavior.ChildStateToAge((EducationCampaignBehavior.ChildAgeState)target));
         if (!pendingNotifications.TryGetValue(childKey, out var educatorControllerId) || educatorControllerId != senderControllerId)
         {
             Logger.Warning($"Education stage for key ({childKey.child.StringId}, {childKey.Item2}) was updated by {senderControllerId} without a pending notification for them. Education changes not applied.");
-            return false;
+            return EducationStageUpdateResult.NotEducator;
         }
+
+        // The educator's client already closed its notice, OnDailyTick sends a new one if this is rejected
+        RemovePendingNotification(childKey);
+
+        // A cached stage may hold parent attributes from before they changed
+        educationBehavior._activeStage = null;
 
         // EducationStageSeedPatch makes this the same stage the client built
         var stage = educationBehavior.GetStage(child, (EducationCampaignBehavior.ChildAgeState)target);
         if (!IsAvailableStagePath(stage, chosenOptions))
         {
             Logger.Warning($"Education stage for key ({childKey.child.StringId}, {childKey.Item2}) sent choices the stage doesn't allow. Education changes not applied.");
-            return false;
+            return EducationStageUpdateResult.StageChanged;
         }
 
         OnFinalize(child, target, stage, chosenOptions);
-        RemovePendingNotification(childKey);
-        return true;
+        return EducationStageUpdateResult.Applied;
     }
 
     private void RemovePendingNotification((Hero, int) childKey)

@@ -161,7 +161,8 @@ namespace Coop.Tests.Server.Services.Save
                 new InventoryPlayerData(new(), new()),
                 new HeroMeetingData(meetingTimes),
                 agingPlayerData,
-                navalPlayerData);
+                navalPlayerData,
+                campaignId: "Campaign_RoundTrip");
 
             string saveFile = SAVE_PATH + sessionData.UniqueGameId;
 
@@ -175,6 +176,7 @@ namespace Coop.Tests.Server.Services.Save
             // session is compared field-by-field rather than via whole-object Assert.Equal.
             Assert.NotNull(savedSession);
             Assert.Equal(sessionData.UniqueGameId, savedSession.UniqueGameId);
+            Assert.Equal("Campaign_RoundTrip", savedSession.CampaignId);
             Assert.Equal(sessionData.Players.Length, savedSession.Players.Length);
             for (int i = 0; i < sessionData.Players.Length; i++)
             {

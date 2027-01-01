@@ -1,5 +1,5 @@
 ﻿using E2E.Tests.Util;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
@@ -326,6 +326,36 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
 
         AssertNoHost(mapEventId);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleHostAssigned>());
+    }
+
+    [Fact]
+    public void HeldElection_DoesNotElectASecondPlayerAfterTheBattleFinalizes()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B", "ctrl-C");
+        var clients = Clients.ToArray();
+        SetPreferredHosts("ctrl-C");
+        ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
+        Server.Call(() => Server.Resolve<BattleHostHandler>().PreferredHostWait = TimeSpan.Zero);
+        GiveRoster(mapEventId, partyIds[0], 3);
+        GiveRoster(mapEventId, partyIds[1], 3);
+        GiveRoster(mapEventId, partyIds[2], 3);
+
+        EnterBattle(clients[0], mapEventId);
+        EnterBattle(clients[1], mapEventId);
+        AssertNoHost(mapEventId);
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var party = mapEvent.DefenderSide.Parties.Single();
+            party.Party.MemberRoster.Clear();
+            party.Update();
+            Server.Resolve<IBattleTroopReserveBuilder>().ForgetParty(mapEvent, party);
+        }, MapEventDisabledMethods);
+        Tick();
+
+        AssertNoHost(mapEventId);
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
     }
 
     [Fact]

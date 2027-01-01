@@ -1,6 +1,6 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;

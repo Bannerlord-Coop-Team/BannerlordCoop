@@ -10,12 +10,13 @@ public class NetworkPlayerInteractionSerializationTest
     [Fact]
     public void Started_RoundTrip_PreservesFields()
     {
-        var original = new NetworkPlayerInteractionStarted("defender-party-1", "Attacker McAttackface");
+        var original = new NetworkPlayerInteractionStarted("defender-party-1", "Attacker McAttackface", isLocationInteraction: true);
 
         var result = RoundTrip(original);
 
         Assert.Equal(original.DefenderPartyId, result.DefenderPartyId);
         Assert.Equal(original.AttackerName, result.AttackerName);
+        Assert.True(result.IsLocationInteraction);
     }
 
     [Fact]
