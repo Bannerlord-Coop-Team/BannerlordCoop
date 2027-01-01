@@ -65,10 +65,6 @@ public class WeaponPickupSyncTests
             EquipmentIndex.Weapon0,
             EquipmentIndex.Weapon2,
             0);
-        var itemModifier = new ItemModifier
-        {
-            Damage = 10,
-        };
         var banner = new Banner();
         var agentId = System.Guid.NewGuid();
         var worldItemId = System.Guid.NewGuid();
@@ -78,7 +74,6 @@ public class WeaponPickupSyncTests
             EquipmentIndex.Weapon2,
             worldItemId,
             "ItemObject_test_weapon",
-            itemModifier,
             banner,
             equipment,
             previousSlotAmount: 3,
@@ -119,7 +114,6 @@ public class WeaponPickupSyncTests
         Assert.Equal(EquipmentIndex.Weapon2, received.EquipmentIndex);
         Assert.Equal(worldItemId, received.WorldItemId);
         Assert.Equal("ItemObject_test_weapon", received.ItemObjectId);
-        Assert.Equal(itemModifier.Damage, received.ItemModifier.Damage);
         Assert.Equal(banner.Serialize(), received.Banner.Serialize());
         Assert.Equal((int)EquipmentIndex.Weapon0, received.CurrentEquipment.MainHandIndex);
         Assert.Equal((int)EquipmentIndex.Weapon2, received.CurrentEquipment.OffHandIndex);

@@ -502,7 +502,7 @@ public partial class MissileOutcomeTests
             // A third player's pickup of the same missile, ranked first, reaches both clients.
             var firstRankedPickupId = new Guid("00000000-0000-0000-0000-000000000001");
             var rivalPickup = new NetworkWeaponPickedup(rivalId, EquipmentIndex.Weapon0, refill!.WorldItemId,
-                refill.ItemObjectId, null, null, new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
+                refill.ItemObjectId, null, new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                 previousSlotAmount: 0,
                 previousWorldItemAmount: 1,
                 resultingSlotAmount: 1,
