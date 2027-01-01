@@ -831,6 +831,7 @@ internal class InteractionPatches
     private static void Postfix_CanPartyJoinBattle(
         MapEvent __instance,
         PartyBase party,
+        BattleSideEnum side,
         ref bool __result)
     {
         // Always allow a player party to join, on both client and server. The joining client evaluates this when
@@ -848,7 +849,10 @@ internal class InteractionPatches
             return;
 
         if (!__result)
+        {
+            __result = StaysInBattleAfterPeace(__instance, party, side);
             return;
+        }
 
         // After a war, peace or clan change the game asks again for every attacker already in the battle and removes the
         // refused ones. The rules below only keep new AI parties out.
@@ -863,6 +867,18 @@ internal class InteractionPatches
 
         if (IsClosedToAiJoins(__instance))
             __result = false;
+    }
+
+    // Peace only relaxes hostility toward defenders, including neutral allies on their side.
+    internal static bool StaysInBattleAfterPeace(MapEvent mapEvent, PartyBase party, BattleSideEnum side)
+    {
+        if (side != BattleSideEnum.Attacker || party.MapEventSide != mapEvent.AttackerSide) return false;
+        if (!ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace)) return false;
+        if (mapEvent.AttackerSide.Parties.Any(ally => !ally.Party.IsActive || ally.Party.MapFaction.IsAtWarWith(party.MapFaction)))
+            return false;
+        if (mapEvent.DefenderSide.Parties.Any(enemy => !enemy.Party.IsActive)) return false;
+
+        return mapEvent.DefenderSide.Parties.Any(enemy => peace.MadePeace(mapEvent, party.MapFaction, enemy.Party.MapFaction));
     }
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)

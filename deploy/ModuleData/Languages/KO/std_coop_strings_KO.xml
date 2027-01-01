@@ -338,6 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="서버에 연결하는 중..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="원격 플레이어 영웅 생성 중..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="연결이 끊어졌습니다" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_duplicate_controller_id" text="이미 사용 중인 계정 ID이므로 본인의 계정으로 로그인하세요.&#xA;캐릭터는 새 ID로 이전되지 않습니다." /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="캠페인에 진입하는 중..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="동기화 마무리 중..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Coop 서버 호스팅 중" /> <!-- Hosting Coop Server -->

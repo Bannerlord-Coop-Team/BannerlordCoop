@@ -338,6 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Kontaktowanie się z serwerem..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Tworzenie bohaterów zdalnych graczy..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Rozłączono" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_duplicate_controller_id" text="Ten identyfikator konta jest już używany, więc zaloguj się na własne konto.&#xA;Postacie nie zostaną przeniesione na nowy identyfikator." /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="Wchodzenie do kampanii..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Kończenie synchronizacji..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Hostowanie serwera Coop" /> <!-- Hosting Coop Server -->

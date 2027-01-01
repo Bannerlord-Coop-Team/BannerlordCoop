@@ -5,7 +5,7 @@ using Xunit;
 
 namespace E2E.Tests.Services.Missions;
 
-public class WorldItemBannerMatchTests
+public class MissionWeaponMatcherTests
 {
     private const string OtherBannerCode = "11.45.126.4345.4345.764.764.1.0.0.462.0.13.512.512.764.764.1.0.0";
 
