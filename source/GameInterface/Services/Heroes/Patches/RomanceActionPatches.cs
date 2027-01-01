@@ -65,6 +65,8 @@ internal class MarriageActionPatches
     private static bool ApplyPrefix(Hero firstHero, Hero secondHero)
     {
         if (ModInformation.IsClient) return CallOriginalPolicy.IsOriginalAllowed();
+        // Vanilla turns down a hero without a clan itself, but the model throws on one.
+        if (firstHero.Clan == null || secondHero.Clan == null) return true;
         if (Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(firstHero, secondHero) != null) return true;
 
         Logger.Warning("No marriage clan for {First} and {Second}", firstHero.StringId, secondHero.StringId);
