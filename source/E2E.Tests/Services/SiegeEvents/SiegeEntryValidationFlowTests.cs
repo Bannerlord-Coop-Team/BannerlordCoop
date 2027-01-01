@@ -7,6 +7,7 @@ using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.MobileParties;
+using Coop.Core.Server.Services.MobileParties.Handlers;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
@@ -567,18 +568,90 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         Assert.Equal(client.GetHandle<Settlement>(context.SettlementId), request.SettlementId);
     }
 
-    [Fact]
-    public void SettlementArrival_WhileServerPartyIsBehind_RetriesQuietlyUntilServerArrives()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SettlementArrival_ServerWalkingToSameGate_OnlyCorrectsIfRetryIsStillTooFar(bool catchesUp)
     {
         var client = Clients.First();
         var context = CreateEntryContext(client);
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
-        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => now;
-        long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
-        MoveServerParty(context, Position(900f, 900f));
+        ((SettlementRejectionTracker)Server.Resolve<ISettlementRejectionTracker>()).Timestamp = () => now;
 
-        // The client is at the gate while the server's copy of its party is still on the road.
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(context.PartyId);
+            var town = Server.GetRegisteredObject<Settlement>(context.SettlementId);
+            party._position = Position(900f, 900f);
+            party._defaultBehavior = AiBehavior.GoToSettlement;
+            party._targetSettlement = town;
+            party.PartyMoveMode = MoveModeType.Point;
+            party.MoveTargetPoint = town.GatePosition;
+        });
+        Server.InternalMessages.Clear();
+
+        client.Call(() =>
+        {
+            var settlement = PrepareClientMenuContext(client, context);
+            client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+            Campaign.Current.PlayerEncounter = null;
+            EnsureEncounterModel();
+            EngageSettlement(MobileParty.MainParty, settlement, atSea: false);
+            EncounterManager.HandleEncounterForMobileParty(MobileParty.MainParty, 0f);
+        }, SiegeEntryDisabledMethods);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>());
+        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.DoesNotContain(Server.InternalMessages.GetMessages<PartyBehaviorChangeAttempted>(), change => change.ForcePosition);
+
+        // A save can delay the next map tick. The client is still at the gate without another move order.
+        if (catchesUp) MoveServerPartyToGate(context);
+        now = 2 * ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
+        using var activation = new MethodCallRecorder(Priority.Last,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+        client.Call(() => EncounterManager.HandleEncounterForMobileParty(MobileParty.MainParty, 0f), SiegeEntryDisabledMethods);
+
+        Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
+        var corrections = Server.InternalMessages.GetMessages<PartyBehaviorChangeAttempted>().Where(change => change.ForcePosition);
+        if (catchesUp)
+        {
+            Assert.Empty(corrections);
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartSettlementEncounter>());
+            Assert.Equal(new[] { "town_outside" }, activation.MenusFor(client));
+        }
+        else
+        {
+            Assert.Single(corrections);
+            Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
+            AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
+            Assert.Empty(activation.MenusFor(client));
+        }
+    }
+
+    [Fact]
+    public void SettlementArrival_ServerPartyNotHeadingToTown_ExplainsFirstRefusalAndThrottlesRepeats()
+    {
+        var client = Clients.First();
+        var context = CreateEntryContext(client);
+        long now = 0;
+        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
+        ((SettlementRejectionTracker)Server.Resolve<ISettlementRejectionTracker>()).Timestamp = () => now;
+        long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
+        var otherSettlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(context.PartyId);
+            var otherSettlement = Server.GetRegisteredObject<Settlement>(otherSettlementId);
+            party._position = Position(900f, 900f);
+            party._defaultBehavior = AiBehavior.GoToSettlement;
+            party._targetSettlement = otherSettlement;
+            party.PartyMoveMode = MoveModeType.Point;
+            party.MoveTargetPoint = otherSettlement.GatePosition;
+            Assert.True(ServerSettlementExitEnterHandler.IsWalkingTo(party, otherSettlement));
+        });
+
+        // The server party is walking to another settlement, so the first refusal needs an explanation.
         void ArriveAtGate() => client.Call(() =>
         {
             var settlement = PrepareClientMenuContext(client, context);
