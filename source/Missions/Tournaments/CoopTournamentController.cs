@@ -2105,7 +2105,7 @@ public class CoopTournamentController : CoopMissionController
 
         List<Agent> liveAgents = ResolveLiveManifestAgents();
         tournamentBehavior.CurrentMatch.State = TournamentMatch.MatchState.Started;
-        Mission.Current.SetMissionMode(MissionMode.Tournament, true);
+        Mission.Current.SetMissionMode(MissionMode.Battle, true);
         fightController._match = tournamentBehavior.CurrentMatch;
         fightController._currentTournamentAgents = liveAgents.Where(agent => !agent.IsMount).ToList();
         fightController._currentTournamentMountAgents = liveAgents.Where(agent => agent.IsMount).ToList();
