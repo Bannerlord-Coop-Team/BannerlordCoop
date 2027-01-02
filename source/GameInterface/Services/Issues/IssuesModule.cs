@@ -47,6 +47,7 @@ internal class IssuesModule : Module
         builder.RegisterType<IssueEndingClaimRegistry>().As<IIssueEndingClaimRegistry>().SingleInstance();
         builder.RegisterType<IssueEndingCoordinator>().As<IIssueEndingCoordinator>().SingleInstance();
         builder.RegisterType<AlternativeSolutionTroopValidator>().As<IAlternativeSolutionTroopValidator>().InstancePerDependency();
+        builder.RegisterType<AlternativeSolutionHeroOverride>().As<IAlternativeSolutionHeroOverride>().InstancePerLifetimeScope();
         builder.Register(context => context.Resolve<AlternativeSolutionCommitments>()).As<IAlternativeSolutionCommitments>();
         builder.Register(context => context.Resolve<AlternativeSolutionPicker>()).As<IAlternativeSolutionPicker>();
         builder.RegisterType<IssueAcceptPreconditions>().As<IIssueAcceptPreconditions>().InstancePerDependency();
