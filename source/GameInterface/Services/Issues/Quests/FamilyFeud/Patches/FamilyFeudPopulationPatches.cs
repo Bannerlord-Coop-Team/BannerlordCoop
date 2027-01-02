@@ -11,6 +11,7 @@ using Quest = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.FamilyFeud.Patches;
 
+/// <summary>Capture the owner's native quest characters at acceptance.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
 internal class FamilyFeudAcceptedPatch
@@ -25,6 +26,7 @@ internal class FamilyFeudAcceptedPatch
     private static void Finalizer(IDisposable __state) => __state?.Dispose();
 }
 
+/// <summary>Populate the two villages once and wait for the notable's gang before the confrontation.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Quest))]
 internal class FamilyFeudPopulationPatch

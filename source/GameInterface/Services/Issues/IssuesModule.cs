@@ -9,6 +9,8 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Framework.Resolvers;
 using GameInterface.Services.Issues.Quests.CaravanAmbush;
+using GameInterface.Services.Issues.Quests.FamilyFeud;
+using GameInterface.Services.Locations.Conversations.Handlers;
 using GameInterface.Services.Issues.Quests.ArtisanProducts;
 using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Issues.Quests.LadysKnightOut;
@@ -63,6 +65,7 @@ internal class IssuesModule : Module
         builder.RegisterType<CaravanAmbushWorldEventService>().As<ICaravanAmbushWorldEventService>().InstancePerLifetimeScope();
         builder.RegisterType<HeadmanHerdCleanup>().As<IHeadmanHerdCleanup>().SingleInstance();
         builder.RegisterType<IssueCancellationCoordinator>().As<IIssueCancellationCoordinator>().InstancePerLifetimeScope();
+        builder.RegisterType<FamilyFeudConversationRestriction>().As<ILocationConversationRestriction>().InstancePerDependency();
         builder.RegisterType<IssueConversationTracker>().As<IIssueConversationTracker>().SingleInstance();
         builder.RegisterType<IssueConversationGuard>().As<IIssueConversationGuard>().SingleInstance();
         builder.RegisterType<MerchantOutlawsProgress>().As<IMerchantOutlawsProgress>().InstancePerLifetimeScope();

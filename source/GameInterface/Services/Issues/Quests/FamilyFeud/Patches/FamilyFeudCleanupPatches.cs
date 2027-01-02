@@ -3,35 +3,23 @@ using GameInterface.Services.Locations.Conversations;
 using HarmonyLib;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.MountAndBlade;
 using Quest = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.FamilyFeud.Patches;
 
-/// <summary>Dismissal also retires the temporary companion, without completing the issue a second time.</summary>
+/// <summary>Retire the server's companion and release the owner's mission agent.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch]
+[HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
 internal class FamilyFeudCleanupPatches
 {
-    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
-    [HarmonyPrefix]
-    private static void Dismissed(IssueBase __instance)
-    {
-        if (ModInformation.IsClient || __instance.IssueQuest is not Quest quest || !quest.IsOngoing) return;
-
-        // Mark the quest finalized before removing the companion, otherwise OnCompanionRemoved charges a failure.
-        quest.FinalizeQuest();
-        quest.AfterFinalize();
-    }
-
-    [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
     [HarmonyPrefix]
     private static bool FinalizeFeud(Quest __instance)
     {
         if (ModInformation.IsServer)
         {
-            FamilyFeudQuestSolutionAcceptStrategy.RemoveCulprit(__instance);
+            if (!ContainerProvider.TryResolve<FamilyFeudQuestSolutionAcceptStrategy>(out var strategy)) return true;
+            strategy.RemoveCreatedHeroes(__instance);
             return false;
         }
 
