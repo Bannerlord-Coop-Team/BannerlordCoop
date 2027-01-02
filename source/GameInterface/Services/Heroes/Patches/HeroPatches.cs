@@ -27,14 +27,6 @@ namespace GameInterface.Services.Heroes.Patches
             return false;
         }
 
-        [HarmonyPatch(nameof(Hero.IsPlayerCompanion), MethodType.Getter)]
-        [HarmonyPrefix]
-        private static bool IsPlayerCompanionPrefix(Hero __instance, ref bool __result)
-        {
-            __result = __instance.CompanionOf != null && __instance.CompanionOf.IsPlayerClan();
-            return false;
-        }
-
         [HarmonyPatch("OnLoad")]
         [HarmonyPostfix]
         private static void OnLoadPostfix(Hero __instance)
@@ -42,6 +34,20 @@ namespace GameInterface.Services.Heroes.Patches
             if (!ContainerProvider.TryResolve<IDeadHeroCaptivityRepairer>(out var repairer)) return;
 
             repairer.TryRestoreDeadState(__instance);
+        }
+    }
+
+    /// <summary>Counts a companion of any player's clan as a player companion.</summary>
+    // Patch before EndCaptivityAction.ApplyInternal can inline the single-player clan check.
+    [HarmonyPatchCategory(GameInterface.HARMONY_STATIC_FIXES_CATEGORY)]
+    [HarmonyPatch(typeof(Hero), nameof(Hero.IsPlayerCompanion), MethodType.Getter)]
+    internal static class HeroIsPlayerCompanionPatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(Hero __instance, ref bool __result)
+        {
+            __result = __instance.CompanionOf != null && __instance.CompanionOf.IsPlayerClan();
+            return false;
         }
     }
 }

@@ -55,6 +55,7 @@ internal sealed class PartyBehaviorWireMapper : IPartyBehaviorWireMapper
             TargetPosition = OmitIfSame(source.TargetPosition, source.BestTargetPoint),
             DesiredAiNavigationType = source.DesiredAiNavigationType,
             OriginControllerId = source.OriginControllerId,
+            PointOrderSequence = source.PointOrderSequence,
             ForcePosition = source.ForcePosition,
             TargetPartyId = targetPartyId,
             TargetSettlementId = targetSettlementId,
@@ -104,6 +105,7 @@ internal sealed class PartyBehaviorWireMapper : IPartyBehaviorWireMapper
             source.DesiredAiNavigationType)
         {
             OriginControllerId = source.OriginControllerId,
+            PointOrderSequence = source.PointOrderSequence,
             ForcePosition = source.ForcePosition,
             TargetPartyId = targetPartyId,
             TargetSettlementId = targetSettlementId,

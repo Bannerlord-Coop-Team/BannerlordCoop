@@ -63,6 +63,9 @@ internal class DisconnectHandler : IHandler
 
         switch (serverReason)
         {
+            case DisconnectReasons.DuplicateControllerId:
+                return new TextObject("{=str_coop_connection_duplicate_controller_id}" +
+                    "This account ID is already in use, so sign in with your own account.\nCharacters don't transfer to a new ID.");
             case DisconnectReasons.JoinReplayAppliedTimeout:
                 return new TextObject("{=str_coop_connection_join_replay_timeout}" +
                     "Joining the campaign timed out while synchronizing.\nThe server stopped this join to keep the campaign responsive. Please try again.");

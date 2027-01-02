@@ -16,10 +16,10 @@ public readonly struct MangonelLoadTick : IEvent
 
 public readonly struct MangonelAmmoConsumed : IEvent
 {
-    public Mangonel Machine { get; }
+    public RangedSiegeWeapon Machine { get; }
     public Agent Agent { get; }
 
-    public MangonelAmmoConsumed(Mangonel machine, Agent agent)
+    public MangonelAmmoConsumed(RangedSiegeWeapon machine, Agent agent)
     {
         Machine = machine;
         Agent = agent;

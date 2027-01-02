@@ -11,6 +11,10 @@ internal interface IIssueConversationGuard
     // Runs now, or behind work still waiting for any of these givers, so their messages apply in the order they came
     void RunInOrder(Action apply, params string[] issueOwnerIds);
 
+    // Closes the conversation if a visible reply belongs to the quest or asks the giver about it.
+    void CloseConversationShowingQuestReply(QuestBase quest);
+
+    // Runs the queued work for givers the player is no longer talking to.
     void OnConversationEnded();
 
     void PauseOffer(Hero giver);

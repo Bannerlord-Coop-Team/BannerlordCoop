@@ -1,69 +1,65 @@
-﻿using GameInterface.Services.Heroes.Extensions;
+﻿using Common;
+using Common.Logging;
+using Common.Messaging;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.BesiegerCamps.Extensions;
+using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
-using System.Collections.Generic;
+using Serilog;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
-using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Patches;
 
-/// <summary>
-/// Greys out the two hostile-arrival options on the join-siege menu ("Assault the siege camp" and
-/// "Break in to help the defenders") when a player is besieging, or a player is defending and the
-/// walls assault has already begun. Those options open a plain field battle that this co-op siege
-/// sync does not drive, so they must not run against a player-involved siege.
-/// </summary>
+/// <summary>Checks relief options during a battle and routes camp attacks to the ongoing fight or the server.</summary>
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
-    private static readonly TextObject DisabledTooltip = new("{=str_coop_siege_player_involved}Not available while a player is involved in this siege.");
+    private static readonly ILogger Logger = LogManager.GetLogger<SiegeReliefMenuPatches>();
 
-    [HarmonyPatch(typeof(EncounterGameMenuBehavior), "attack_besieger_side_on_condition")]
+    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.attack_besieger_side_on_condition))]
     [HarmonyPostfix]
-    private static void AttackBesiegerConditionPostfix(MenuCallbackArgs args, bool __result) => DisableForPlayerSiege(args, __result);
-
-    [HarmonyPatch(typeof(EncounterGameMenuBehavior), "break_in_to_help_defender_side_on_condition")]
-    [HarmonyPostfix]
-    private static void BreakInConditionPostfix(MenuCallbackArgs args, bool __result) => DisableForPlayerSiege(args, __result);
-
-    private static void DisableForPlayerSiege(MenuCallbackArgs args, bool __result)
+    private static void AttackConditionPostfix(MenuCallbackArgs args, bool __result)
     {
-        // Only touch the option when vanilla would show it, and only to disable it.
-        if (!__result) return;
-        if (!ShouldBlock(Settlement.CurrentSettlement)) return;
-
-        args.IsEnabled = false;
-        args.Tooltip = DisabledTooltip;
+        if (__result) SiegeEntryFlowPatches.CheckActiveBattle(args, breakIn: false);
     }
 
-    private static bool ShouldBlock(Settlement settlement)
+    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_to_help_defender_side_on_condition))]
+    [HarmonyPostfix]
+    private static void BreakInConditionPostfix(MenuCallbackArgs args, bool __result)
     {
-        var siegeEvent = settlement?.SiegeEvent;
-        if (siegeEvent == null) return false;
-
-        // A player is besieging: never open an uncontrolled field battle against a player-led camp.
-        if (SideHasPlayer(siegeEvent.BesiegerCamp?.GetInvolvedPartiesForEventType())) return true;
-
-        // A player is defending and the walls assault is running: a relief/break-in would collide with
-        // the live co-op siege mission.
-        if (settlement.Party.MapEvent != null && SideHasPlayer(settlement.GetInvolvedPartiesForEventType())) return true;
-
-        return false;
+        if (__result) SiegeEntryFlowPatches.CheckActiveBattle(args, breakIn: true);
     }
 
-    private static bool SideHasPlayer(IEnumerable<PartyBase> parties)
+    // The same consequence also handles ordinary field and village encounters.
+    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_consequence))]
+    [HarmonyPrefix]
+    private static bool AttackCampPrefix(MenuCallbackArgs args)
     {
-        if (parties == null) return false;
+        if (ModInformation.IsServer || args?.MenuContext?.GameMenu?.StringId != "join_siege_event") return true;
 
-        foreach (var party in parties)
+        var settlement = Settlement.CurrentSettlement;
+        var camp = settlement?.SiegeEvent?.BesiegerCamp;
+        if (camp == null)
         {
-            if (party.LeaderHero != null && party.LeaderHero.IsPlayerHero()) return true;
+            Logger.Warning("Cannot attack the camp at {Settlement}: the siege camp is gone", settlement?.StringId);
+            MessageBroker.Instance.Publish(null, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
+            return false;
         }
+        var battle = SiegeEntryFlowPatches.ActiveBattle;
+        if (battle != null && battle.ContainsPlayerParty())
+        {
+            SiegeEntryFlowPatches.JoinBattle(battle, battle.CampSide().GetOppositeSide());
+            return false;
+        }
+        if (!camp.HasPlayer()) return true;
 
+        MessageBroker.Instance.Publish(null, new CampAssaultAttempted(MobileParty.MainParty, settlement));
         return false;
     }
 }

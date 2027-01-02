@@ -1,10 +1,9 @@
-﻿using Common.Logging;
+﻿using Common;
 using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Towns.Data;
 using GameInterface.Services.Towns.Messages;
 using GameInterface.Services.Towns.Patches;
-using Serilog;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -18,8 +17,6 @@ namespace GameInterface.Services.Towns.Handlers
     /// </summary>
     public class TownHandler : IHandler
     {
-        private static readonly ILogger Logger = LogManager.GetLogger<TownHandler>();
-
         private readonly IMessageBroker messageBroker;
         private readonly IObjectManager objectManager;
 
@@ -40,106 +37,83 @@ namespace GameInterface.Services.Towns.Handlers
         {
             var obj = payload.What;
 
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
 
-            // Protobuf doesn't serialize an empty array, so a cleared sell log arrives as null
-            var logList = obj.LogList ?? Array.Empty<SellLogData>();
-
-            var sellLogs = logList.Select(log =>
-            {
-                if (objectManager.TryGetObject(log.CategoryID, out ItemCategory itemCategory) == false)
+                // Protobuf doesn't serialize an empty array, so a cleared sell log arrives as null
+                var logList = obj.LogList ?? Array.Empty<SellLogData>();
+                var sellLogs = logList.Select(log =>
                 {
-                    Logger.Error("Unable to find ItemCategory ({itemCategoryId})", log.CategoryID);
-                    return default;
-                }
-                return new Town.SellLog(itemCategory, log.Number);
-            }).Where(log => log.Equals(default) == false);
+                    if (!objectManager.TryGetObjectWithLogging<ItemCategory>(log.CategoryID, out var itemCategory)) return default;
+                    return new Town.SellLog(itemCategory, log.Number);
+                }).Where(log => log.Equals(default) == false);
 
-            TownPatches.ChangeSetSoldItems(town, sellLogs);
+                TownPatches.ChangeSetSoldItems(town, sellLogs);
+            });
         }
 
         private void HandleChangeTownTradeTaxAccumulated(MessagePayload<ChangeTownTradeTaxAccumulated> payload)
         {
             var obj = payload.What;
 
-
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
 
-            TownPatches.ChangeTradeTaxAccumulated(town, obj.TradeTaxAccumulated);
+                TownPatches.ChangeTradeTaxAccumulated(town, obj.TradeTaxAccumulated);
+            });
         }
 
         private void HandleChangeTownGarrisonAutoRecruitmentIsEnabled(MessagePayload<ChangeTownGarrisonAutoRecruitmentIsEnabled> payload)
         {
             var obj = payload.What;
 
-
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
 
-            TownPatches.ChangeTownGarrisonAutoRecruitmentIsEnabled(town, obj.GarrisonAutoRecruitmentIsEnabled);
+                TownPatches.ChangeTownGarrisonAutoRecruitmentIsEnabled(town, obj.GarrisonAutoRecruitmentIsEnabled);
+            });
         }
 
         private void HandleChangeTownInRebelliousState(MessagePayload<ChangeTownInRebelliousState> payload)
         {
             var obj = payload.What;
 
-
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
 
-            TownPatches.ChangeTownInRebelliousState(town, obj.InRebelliousState);
+                TownPatches.ChangeTownInRebelliousState(town, obj.InRebelliousState);
+            });
         }
 
         private void HandleChangeTownLastCapturedBy(MessagePayload<ChangeTownLastCapturedBy> payload)
         {
             var obj = payload.What;
 
-
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
-            if (objectManager.TryGetObject(obj.ClanId, out Clan clan) == false)
-            {
-                Logger.Error("Unable to find Clan ({clanId})", obj.ClanId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
+                if (!objectManager.TryGetObjectWithLogging<Clan>(obj.ClanId, out var clan)) return;
 
-            TownPatches.ChangeTownLastCapturedBy(town, clan);
+                TownPatches.ChangeTownLastCapturedBy(town, clan);
+            });
         }
 
         private void HandleChangeTownGovernor(MessagePayload<ChangeTownGovernor> payload)
         {
             var obj = payload.What;
-            Hero governor = null;
 
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
-            if (obj.GovernorId != null && objectManager.TryGetObject(obj.GovernorId, out governor) == false)
-            {
-                Logger.Error("Unable to find Hero ({governorId})", obj.GovernorId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
+                Hero governor = null;
+                if (obj.GovernorId != null && !objectManager.TryGetObjectWithLogging(obj.GovernorId, out governor)) return;
 
-            TownPatches.ChangeTownGovernor(town, governor);
+                TownPatches.ChangeTownGovernor(town, governor);
+            });
         }
 
         public void Dispose()

@@ -41,9 +41,9 @@ public class CharacterFactionCoopCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(152, commandTypes.Length);
+        Assert.Equal(153, commandTypes.Length);
 #else
-        Assert.Equal(142, commandTypes.Length);
+        Assert.Equal(143, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {

@@ -20,6 +20,7 @@ using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
@@ -1002,10 +1003,11 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
+                Server.Resolve<IRetreatedMapEventPartyTracker>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+                null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<ISiegeDeploymentRoster>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));
         }, disabledMethods);
@@ -1063,10 +1065,11 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
+                Server.Resolve<IRetreatedMapEventPartyTracker>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+                null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<ISiegeDeploymentRoster>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));
         }, disabledMethods);

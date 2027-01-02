@@ -20,8 +20,7 @@ namespace Missions.Agents.Messages
         [ProtoMember(3)]
         public string ItemObjectId { get; }
 
-        [ProtoMember(4)]
-        public ItemModifier ItemModifier { get; }
+        // ProtoMember 4 carried the item modifier and is reserved.
 
         [ProtoMember(5)]
         public Banner Banner { get; }
@@ -85,7 +84,6 @@ namespace Missions.Agents.Messages
             EquipmentIndex equipmentIndex,
             Guid worldItemId,
             string itemObjectId,
-            ItemModifier itemModifier, 
             Banner banner,
             AgentEquipmentData currentEquipment,
             short previousSlotAmount,
@@ -109,7 +107,6 @@ namespace Missions.Agents.Messages
             EquipmentIndex = equipmentIndex;
             WorldItemId = worldItemId;
             ItemObjectId = itemObjectId;
-            ItemModifier = itemModifier;
             Banner = banner;
             CurrentEquipment = currentEquipment;
             PreviousSlotAmount = previousSlotAmount;

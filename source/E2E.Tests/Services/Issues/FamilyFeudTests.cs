@@ -180,7 +180,7 @@ public sealed class FamilyFeudTests : IDisposable
                 quest.QuestGiver = giver;
                 quest._targetNotable = instance.GetRegisteredObject<Hero>(notableId);
                 quest._targetNotable.Clan.SetLeader(quest._targetNotable);
-                quest._targetSettlement = instance.GetRegisteredObject<Settlement>(villageId);
+                AccessTools.Field(typeof(Quest), nameof(Quest._targetSettlement)).SetValue(quest, instance.GetRegisteredObject<Settlement>(villageId));
                 quest._culprit = culprit;
                 quest._culpritJoinedPlayerParty = joined;
                 quest._rewardGold = 1250;

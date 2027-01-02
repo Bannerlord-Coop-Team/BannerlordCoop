@@ -151,7 +151,8 @@ public class MainMenuState : ClientStateBase
     {
         try
         {
-            if (connected) return;
+            // A rejection can end this session first, and ending coop again would close its password prompt.
+            if (!shown || connected) return;
 
             Logger.Information("Player cancelled a {Intent} join attempt", joinAttempt.Intent);
 

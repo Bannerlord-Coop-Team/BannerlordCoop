@@ -1,5 +1,4 @@
-﻿using Coop.Api.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
@@ -224,22 +223,133 @@ public class IssueEndedDuringConversationTests : IDisposable
     }
 
     [Fact]
-    public void AnOwnersQuestEndedDuringTheirConversationWithTheGiverReplaysAtOnce()
+    public void ServerEndingClosesTheOwnersConversationWithAnotherNotableBeforeAReplyChangesMeaning()
     {
-        scenario.Accept(scenario.ClientA);
-        var ownerQuest = scenario.QuestOf(scenario.ClientA);
+        var otherId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var quest = StartOwnersQuest();
+
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            // No line has been spoken yet, so only the visible reply belongs to the quest.
+            conversation._currentSentence = -1;
+            QuestLines(quest)(conversation);
+            conversation.AddDialogLine(PlayerLine("unrelated", "other_options", "close_window"));
+        }, notableId: otherId);
+
+        var slot = -1;
         scenario.ClientA.Call(() =>
         {
-            using (new AllowedThread())
-            {
-                ownerQuest.StartQuest();
-            }
+            slot = Assert.Single(Conversation.CurOptions).SentenceNo;
+            Assert.Same(quest, Conversation._sentences[slot].RelatedObject);
         });
 
-        // The owner ends the quest from its dialog with the giver, the way a hand in does
-        TalkToTheNotable(scenario.ClientA, QuestToken, QuestLines(ownerQuest));
-        scenario.ClientA.Call(() => scenario.ClientA.Resolve<IMessageBroker>().Publish(this,
-            new QuestOutcomeRequested(ownerQuest, IssueOutcome.QuestCancel)));
+        scenario.Server.Call(() => Notable(scenario.Server).Issue.CompleteIssueWithStayAliveConditionsFailed());
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            // DoOption would run this other reply if the old option were still clickable.
+            Assert.Equal("unrelated", Conversation._sentences[slot].Id);
+            Assert.False(Conversation.IsConversationInProgress);
+        });
+    }
+
+    [Fact]
+    public void RemovingEarlierQuestLinesKeepsAnotherNotablesGreetingAndReply()
+    {
+        var otherId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var quest = StartOwnersQuest();
+        TalkToTheNotable(scenario.ClientA, MainOptionsToken, conversation =>
+        {
+            // The greeting shifts by one and the leave option by two.
+            conversation.AddDialogLine(NpcLine("quest_intro", "other_start", QuestToken, relatedObject: quest));
+            var greeting = conversation.AddDialogLine(NpcLine("greeting", "start", MainOptionsToken));
+            conversation.AddDialogLine(NpcLine("quest_answer", QuestManager.QuestDiscussToken, "close_window", relatedObject: quest));
+            conversation.AddDialogLine(NpcLine("farewell", "hero_leave", "close_window"));
+            conversation.AddDialogLine(PlayerLine("leave", MainOptionsToken, "hero_leave"));
+            conversation._currentSentence = conversation._sentences.IndexOf(greeting);
+        }, notableId: otherId);
+
+        scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
+            .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithTimeOut()));
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            Assert.True(Conversation.IsConversationInProgress);
+            Assert.Equal("greeting", CurrentLineId());
+            Conversation.DoOption(0);
+            Assert.Equal("farewell", CurrentLineId());
+        });
+    }
+
+    [Fact]
+    public void ServerCancellationClosesTheGiversConversationWhenTheTaskQuestionIsVisible()
+    {
+        var quest = StartOwnersQuest();
+        TalkToTheNotable(scenario.ClientA, MainOptionsToken, conversation =>
+        {
+            var greeting = conversation.AddDialogLine(NpcLine("greeting", "start", MainOptionsToken));
+            conversation.AddDialogLine(PlayerLine("ask_about_task", MainOptionsToken, QuestManager.QuestDiscussToken));
+            conversation.AddDialogLine(NpcLine("quest_answer", QuestManager.QuestDiscussToken, "close_window", relatedObject: quest));
+            conversation._currentSentence = conversation._sentences.IndexOf(greeting);
+        });
+        scenario.ClientA.Call(() => Assert.Equal("ask_about_task", Assert.Single(Conversation.CurOptions).Id));
+
+        scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
+            .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithCancel()));
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            Assert.False(Conversation.IsConversationInProgress);
+        });
+    }
+
+    [Fact]
+    public void ContinueClosesTheConversationWhenTheServerRemovesTheNextNpcLine()
+    {
+        var quest = StartOwnersQuest();
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            conversation.AddDialogLine(PlayerLine("ask", QuestToken, "first", relatedObject: quest));
+            conversation.AddDialogLine(NpcLine("first", "first", "second", relatedObject: quest));
+            conversation.AddDialogLine(NpcLine("second", "second", "close_window", relatedObject: quest));
+        });
+        scenario.ClientA.Call(() =>
+        {
+            Conversation.DoOption(0);
+            Conversation.GetPlayerSentenceOptions();
+            Assert.Empty(Conversation.CurOptions);
+            Assert.False(Conversation.IsConversationEnded());
+        });
+
+        scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
+            .RunAsOwners<UnstartedQuest>(mirror => mirror.CompleteQuestWithCancel()));
+
+        scenario.ClientA.Call(() =>
+        {
+            Assert.True(quest.IsFinalized);
+            Assert.True(Conversation.IsConversationInProgress);
+            Assert.Equal("first", Conversation.CurrentSentenceText);
+            Conversation.ContinueConversation();
+            Assert.False(Conversation.IsConversationInProgress);
+        });
+    }
+
+    [Fact]
+    public void AnEndingTheOwnerChoosesInDialogueKeepsItsFinalReplyOnScreen()
+    {
+        var ownerQuest = StartOwnersQuest();
+
+        // Run the ending from the giver's answer, the way a hand in does.
+        TalkToTheNotable(scenario.ClientA, QuestToken, conversation =>
+        {
+            conversation.AddDialogLine(PlayerLine("hand_in", QuestToken, "answer", relatedObject: ownerQuest));
+            conversation.AddDialogLine(new ConversationSentence("answer", new TextObject("done"), "answer",
+                "close_window", null, null, () => ownerQuest.CompleteQuestWithCancel(), relatedObject: ownerQuest));
+        });
+        scenario.ClientA.Call(() => Conversation.DoOption(0));
 
         var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.QuestCancel, finalized.Outcome);
@@ -247,8 +357,12 @@ public class IssueEndedDuringConversationTests : IDisposable
         {
             Assert.True(Conversation.IsConversationInProgress);
             Assert.True(ownerQuest.IsFinalized);
+            Assert.Equal("done", Conversation.CurrentSentenceText);
             Assert.Null(Notable(scenario.ClientA).Issue);
         });
+
+        scenario.ClientA.Call(ClickContinue);
+        scenario.ClientA.Call(() => Assert.False(Conversation.IsConversationInProgress));
     }
 
     [Fact]
@@ -365,6 +479,17 @@ public class IssueEndedDuringConversationTests : IDisposable
         });
     }
 
+    private QuestBase StartOwnersQuest()
+    {
+        scenario.Accept(scenario.ClientA);
+        var quest = scenario.QuestOf(scenario.ClientA);
+        scenario.ClientA.Call(() =>
+        {
+            using (new AllowedThread()) quest.StartQuest();
+        });
+        return quest;
+    }
+
     private void PlaceTheNotableInASettlement()
     {
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
@@ -392,7 +517,8 @@ public class IssueEndedDuringConversationTests : IDisposable
         Assert.True(Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver));
     }
 
-    private void TalkToTheNotable(EnvironmentInstance client, string token, Action<ConversationManager> addLines)
+    private void TalkToTheNotable(EnvironmentInstance client, string token, Action<ConversationManager> addLines,
+        string? notableId = null)
     {
         client.Call(() =>
         {
@@ -401,10 +527,11 @@ public class IssueEndedDuringConversationTests : IDisposable
             Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
 
             var character = ObjectHelper.SkipConstructor<CharacterObject>();
-            character.HeroObject = Notable(client);
+            character.HeroObject = client.GetRegisteredObject<Hero>(notableId ?? scenario.NotableId);
 
+            // ContinueConversation checks the listener against the main hero's character when no line follows.
             Conversation.SetupAndStartMapConversation(
-                null, new MapConversationAgent(character), new MapConversationAgent(CharacterObject.PlayerCharacter));
+                null, new MapConversationAgent(character), new MapConversationAgent(Hero.MainHero.CharacterObject));
             addLines(Conversation);
             Conversation.ActiveToken = Conversation.GetStateIndex(token);
             Conversation.GetPlayerSentenceOptions();

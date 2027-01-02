@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Towns;
 using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -82,7 +81,7 @@ internal sealed class FamilyFeudFinalizationProofStrategy : IFinalizationProofSt
     {
         feud.RelationshipChangeWithQuestGiver = -10;
         var town = feud.QuestGiver.CurrentSettlement.Village.Bound.Town;
-        TownProsperity.SetProsperity(town, town.Prosperity - 5f);
+        town.Prosperity -= 5f;
         town.Security -= 5f;
         feud.CompleteQuestWithFail();
     }

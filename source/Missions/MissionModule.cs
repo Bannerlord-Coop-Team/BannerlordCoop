@@ -362,6 +362,7 @@ public class MissionModule : Module
             .InstancePerDependency();
         builder.RegisterType<DeathDropTracker>().As<IDeathDropTracker>().InstancePerDependency();
         builder.RegisterType<WeaponDropClock>().As<IWeaponDropClock>().InstancePerDependency();
+        builder.RegisterType<MissionWeaponMatcher>().As<IMissionWeaponMatcher>().InstancePerDependency();
         builder.RegisterType<WeaponDropHandler>().As<IWeaponDropHandler>().InstancePerDependency();
         builder.RegisterType<WeaponPickupHandler>().As<IWeaponPickupHandler>().InstancePerDependency();
         builder.RegisterType<ShieldDamageHandler>().As<IShieldDamageHandler>().InstancePerDependency();

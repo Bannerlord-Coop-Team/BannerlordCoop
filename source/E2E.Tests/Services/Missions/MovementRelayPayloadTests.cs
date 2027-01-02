@@ -70,8 +70,8 @@ public class MovementRelayPayloadTests
         byte[] returnEnvelope = serializer.Serialize(new RelayPacket(
             DeliveryMethod.Unreliable,
             instanceId,
-            ownControllerId,
-            new byte[payloadBudget]));
+            targetControllerId,
+            new byte[payloadBudget]).ForwardedBy(ownControllerId, Guid.NewGuid()));
 
         Assert.True(payloadBudget > 0);
         Assert.True(returnEnvelope.Length <= LiteNetP2PClient.SafeSinglePacketBytes,

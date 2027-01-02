@@ -186,12 +186,14 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         // the "last synchronized battle state" the abandoned map event must retain.
         Server.Call(() =>
         {
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true));
-
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var seeds = mapEvent.DefenderSide.Parties[0].Troops.Where(element => element.Troop == troop)
+                .Select(element => element.Descriptor.UniqueSeed).ToArray();
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[0]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: false, troopSeed: seeds[1]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(defenderPartyId, troopId, wounded: true, troopSeed: seeds[2]));
+
             Assert.Equal(2, CountAvailable(mapEvent.DefenderSide.Parties[0].Troops, troop));
         });
 
