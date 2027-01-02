@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using GameInterface.Services.Towns;
+using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -31,7 +32,7 @@ internal class NotableWantsDaughterFoundProsperityPatches
             if (instruction.Calls(prosperity))
             {
                 prosperityWrites++;
-                yield return CodeInstruction.Call(typeof(NotableWantsDaughterFoundProsperityPatches), nameof(SetProsperity)).MoveLabelsFrom(instruction);
+                yield return CodeInstruction.Call(typeof(TownProsperity), nameof(TownProsperity.SetProsperity)).MoveLabelsFrom(instruction);
             }
             else if (instruction.Calls(security))
             {
@@ -44,9 +45,6 @@ internal class NotableWantsDaughterFoundProsperityPatches
         if (prosperityWrites != 1 || securityWrites != 1)
             throw new InvalidOperationException($"Expected one prosperity and one security write, found {prosperityWrites}, {securityWrites}");
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void SetProsperity(Town town, float value) => town._prosperity = Math.Max(0f, value);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void SetSecurity(Town town, float value) => town.Security = value;
