@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using GameInterface.Services.Locations.Patches;
+using GameInterface.Services.Locations;
 using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem;
@@ -31,7 +31,7 @@ internal class NotableWantsDaughterFoundFightPatches
             return false;
         }
 
-        var fight = LocationFightPatches.Current;
+        var fight = ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) ? registry.Current : null;
         if (fight == null || !ContainerProvider.TryResolve<INotableWantsDaughterFoundFight>(out var setup))
         {
             Logger.Warning("Cannot start the fight for {quest}, the location fight is unavailable", quest.StringId);

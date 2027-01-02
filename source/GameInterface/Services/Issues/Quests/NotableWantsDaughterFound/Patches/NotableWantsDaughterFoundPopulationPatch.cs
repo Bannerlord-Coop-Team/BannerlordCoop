@@ -39,7 +39,7 @@ internal class NotableWantsDaughterFoundPopulationPatch
     [HarmonyPatch(nameof(Daughter.CreateQuestLocationCharacter))]
     private static void EquipRogue(Daughter __instance, LocationCharacter __result)
     {
-        if (!ModInformation.IsClient || __result.Character != __instance._rogueHero.CharacterObject) return;
+        if (ModInformation.IsServer || __result.Character != __instance._rogueHero.CharacterObject) return;
         // This encounter spawns in battle equipment. Edit only its temporary copy.
         using var scope = new TransientEquipmentSyncScope();
         var equipment = __instance._rogueHero.BattleEquipment.Clone();

@@ -6,8 +6,8 @@ using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using TaleWorlds.CampaignSystem;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade;
 using Quest = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest;
 
@@ -95,7 +95,7 @@ internal sealed class NotableWantsDaughterFoundFight : INotableWantsDaughterFoun
 
         try
         {
-            if (!quest.IsOngoing) fight.WithdrawPending(quest.StartConversationAfterFight);
+            if (!quest.IsOngoing) fight.Cancel(quest.StartConversationAfterFight);
             foreach (var follower in followers)
             {
                 if (!IsUsable(follower.Agent)) continue;
