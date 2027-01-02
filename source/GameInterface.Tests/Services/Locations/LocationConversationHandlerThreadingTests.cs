@@ -43,7 +43,8 @@ public sealed class LocationConversationHandlerThreadingTests
                 network,
                 tracker,
                 new LocationConversationClientState(),
-                new Mock<IPlayerManager>().Object);
+                new Mock<IPlayerManager>().Object,
+                Array.Empty<ILocationConversationRestriction>());
 
             var peer = network.CreatePeer();
             Assert.True(tracker.TryBeginEngagement(peer, "location|player", "location|npc"));
@@ -101,7 +102,8 @@ public sealed class LocationConversationHandlerThreadingTests
                 network,
                 tracker,
                 new LocationConversationClientState(),
-                new Mock<IPlayerManager>().Object);
+                new Mock<IPlayerManager>().Object,
+                Array.Empty<ILocationConversationRestriction>());
 
             var peer = network.CreatePeer();
             Assert.True(tracker.TryBeginEngagement(peer, "location|player", "location|npc"));

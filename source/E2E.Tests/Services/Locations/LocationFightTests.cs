@@ -76,6 +76,66 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(LocationFightState.Won, received[2].Last().State);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void StarterLeavesBeforeNotableIsHit_RestoresHealthForHostAndLateJoiner(bool reportedBoost, bool culpritFell)
+    {
+        string[] ids = { "A", "B", "C" };
+        var (instance, _) = SetupSettlementLocation(ids);
+        var clients = Clients.ToArray();
+        var host = new List<NetworkLocationFight>();
+        var late = new List<NetworkLocationFightRoster>();
+        for (int i = 0; i < clients.Length; i++)
+        {
+            var client = clients[i];
+            string id = ids[i];
+            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
+        }
+        Record(clients[0], host);
+        Record(clients[2], late);
+        MakeLocationMissionReady(clients[0], instance);
+        MakeLocationMissionReady(clients[1], instance);
+
+        var notable = new LocationFighter(Guid.NewGuid(), false, 71, 110, isNpc: true);
+        var culprit = new LocationFighter(Guid.NewGuid(), true, 80, 100, isNpc: true);
+        var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
+        var fightId = Guid.NewGuid();
+        void Progress(LocationFighter target, LocationFighter ally) =>
+            clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
+                new NetworkLocationFight(instance, fightId, "B", new[] { player, target, ally }, LocationFightState.Progress)));
+
+        clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
+            new NetworkRequestLocationFight(instance, fightId, new[] { player, notable, culprit })));
+        Assert.Equal(notable, Assert.Single(Assert.Single(host).Fighters, f => f.AgentId == notable.AgentId));
+        var boosted = new LocationFighter(notable.AgentId, false, 350, 350, true);
+        if (reportedBoost)
+        {
+            Progress(boosted, new LocationFighter(culprit.AgentId, true, 350, 350, true));
+            Assert.Equal(boosted, Assert.Single(host.Last().Fighters, f => f.AgentId == notable.AgentId));
+        }
+        if (culpritFell)
+            Progress(boosted,
+                new LocationFighter(culprit.AgentId, true, 0, 350, true, LocationDespawnReason.Died));
+
+        DepartBattle("B", instance);
+        MakeLocationMissionReady(clients[2], instance);
+
+        void AssertCancelled(LocationFighter[] fighters)
+        {
+            Assert.Equal(notable, Assert.Single(fighters, f => f.AgentId == notable.AgentId));
+            var ally = Assert.Single(fighters, f => f.AgentId == culprit.AgentId);
+            if (culpritFell) Assert.Equal(LocationDespawnReason.Died, ally.RemovalReason);
+            else Assert.Equal(culprit, ally);
+        }
+
+        AssertCancelled(Assert.Single(host, m => m.State == LocationFightState.Cancelled).Fighters);
+        var history = Assert.Single(late).Results ?? Array.Empty<LocationFighter>();
+        if (reportedBoost) AssertCancelled(history);
+        else Assert.Empty(history);
+    }
+
     [Fact]
     public void LoadingSuccessor_GetsFinalHealth_AndRepopulatedAlleyKeepsItsCasualties()
     {
