@@ -21,10 +21,12 @@ public sealed class NetworkMangonelAmmoPickup : IEvent
     [ProtoMember(10)] public int HostEpoch { get; }
     [ProtoMember(11)] public MangonelPickupPhase Phase { get; }
     [ProtoMember(12)] public int RemainingAmmo { get; }
+    [ProtoMember(13)] public string PreviousItemId { get; }
 
     public NetworkMangonelAmmoPickup(string battleId, Guid requestId, Guid agentId, string agentOwner,
         long agentRevision, long grantRevision, int machineId, int pointId, string hostControllerId,
-        int hostEpoch, MangonelPickupPhase phase = MangonelPickupPhase.Request, int remainingAmmo = -1)
+        int hostEpoch, MangonelPickupPhase phase = MangonelPickupPhase.Request, int remainingAmmo = -1,
+        string previousItemId = null)
     {
         BattleId = battleId;
         RequestId = requestId;
@@ -38,9 +40,11 @@ public sealed class NetworkMangonelAmmoPickup : IEvent
         HostEpoch = hostEpoch;
         Phase = phase;
         RemainingAmmo = remainingAmmo;
+        PreviousItemId = previousItemId;
     }
 
     public NetworkMangonelAmmoPickup Decide(bool granted, int remainingAmmo) =>
         new(BattleId, RequestId, AgentId, AgentOwner, AgentRevision, GrantRevision, MachineId, PointId,
-            HostControllerId, HostEpoch, granted ? MangonelPickupPhase.Granted : MangonelPickupPhase.Denied, remainingAmmo);
+            HostControllerId, HostEpoch, granted ? MangonelPickupPhase.Granted : MangonelPickupPhase.Denied,
+            remainingAmmo, PreviousItemId);
 }

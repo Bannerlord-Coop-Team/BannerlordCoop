@@ -32,7 +32,7 @@ public sealed class JoinAttemptPresentation
 
     public static JoinAttemptPresentation For(JoinIntent intent) => intent switch
     {
-        JoinIntent.PlayerDirect => new JoinAttemptPresentation(intent, JoiningTitle,
+        JoinIntent.PlayerDirect or JoinIntent.AutoConnect => new JoinAttemptPresentation(intent, JoiningTitle,
             new TextObject("{=str_coop_connection_contacting_server}Contacting the server..."),
             SharedTexts.Cancel,
             PlayerCancelledNotice),

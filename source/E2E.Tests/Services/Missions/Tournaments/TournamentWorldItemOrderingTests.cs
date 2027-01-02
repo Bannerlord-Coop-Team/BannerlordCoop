@@ -750,6 +750,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -760,7 +761,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -835,6 +835,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -897,6 +898,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -1443,7 +1445,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             missiles = new MissileHandler(network, Broker, agentRegistry, new MissileOrientationCodec(), Spawner, Items,
                 new MissionObjectPath(), observer.Resolve<IAgentVisualActionAccessor>());
             drops = CreateHandler(observer, agentRegistry, Items, objectManager, Spawner, Broker);
-            pickups = new WeaponPickupHandler(agentRegistry, Items, network, Broker, objectManager);
+            pickups = new WeaponPickupHandler(agentRegistry, Items, network,
+                observer.Resolve<IMissionWeaponMatcher>(), Broker, objectManager);
         }
 
         public SpawnedItemEntity LandMissile(
@@ -1549,6 +1552,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -1639,6 +1643,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -1727,6 +1732,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -1747,7 +1753,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         default,
                         0,
@@ -1822,6 +1827,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -1910,6 +1916,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2056,6 +2063,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2135,6 +2143,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2152,7 +2161,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         default,
                         0,
@@ -2209,6 +2217,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2224,7 +2233,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         default,
                         0,
@@ -2393,6 +2401,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2663,6 +2672,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2680,7 +2690,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         Guid.Empty,
                         replacementItemId,
-                        null,
                         null,
                         currentEquipment,
                         0,
@@ -2747,6 +2756,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2854,6 +2864,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2959,6 +2970,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -2976,7 +2988,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         Guid.Empty,
                         "missing_weapon_pickup_item",
-                        null,
                         null,
                         default,
                         0,
@@ -3244,6 +3255,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     observer.Resolve<IDeathDropTracker>(),
                     observer.Resolve<IWeaponDropClock>());
 
@@ -3380,6 +3392,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -3390,7 +3403,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         expectedItemId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -3465,6 +3477,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -3475,7 +3488,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -3541,6 +3553,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -3551,7 +3564,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -3903,6 +3915,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -3921,7 +3934,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -3980,12 +3992,14 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     observer.Resolve<IDeathDropTracker>(),
                     observer.Resolve<IWeaponDropClock>());
                 using var pickupHandler = new WeaponPickupHandler(
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4004,7 +4018,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4120,6 +4133,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4130,7 +4144,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4199,6 +4212,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4209,7 +4223,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4285,6 +4298,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4295,7 +4309,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4312,7 +4325,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4371,6 +4383,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4389,7 +4402,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         EquipmentIndex.Weapon0,
                         worldItemId,
                         itemObjectId,
-                        null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         0,
@@ -4464,6 +4476,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     new NetworkWorldItemRegistry(),
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4547,6 +4560,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     new NetworkWorldItemRegistry(),
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
                 messageBroker.Publish(this, new WorldItemIdentityPending(worldItem));
@@ -4644,6 +4658,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     observer.Resolve<IBattleNetwork>(),
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager);
 
@@ -4742,6 +4757,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     worldItemRegistry,
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager,
                     observer.Resolve<GameInterface.Services.Entity.IControllerIdProvider>());
@@ -4758,7 +4774,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                             EquipmentIndex.Weapon0,
                             worldItemId,
                             itemObjectId,
-                            null,
                             null,
                             default,
                             0,
@@ -4792,7 +4807,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                             EquipmentIndex.Weapon0,
                             worldItemId,
                             itemObjectId,
-                            null,
                             null,
                             default,
                             0,
@@ -4901,7 +4915,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                             EquipmentIndex.Weapon0,
                             worldItemId,
                             itemObjectId,
-                            null,
                             null,
                             default,
                             0,
@@ -5043,6 +5056,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     agentRegistry,
                     new NetworkWorldItemRegistry(),
                     network,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     messageBroker,
                     objectManager,
                     observer.Resolve<GameInterface.Services.Entity.IControllerIdProvider>());
@@ -5059,7 +5073,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                             EquipmentIndex.Weapon0,
                             worldItemId,
                             itemObjectId,
-                            null,
                             null,
                             default,
                             0,
@@ -5313,6 +5326,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 observer.Resolve<IBattleNetwork>(),
                 observer.Resolve<IObjectManager>(),
                 new RecordingWorldItemSpawner(),
+                observer.Resolve<IMissionWeaponMatcher>(),
                 observer.Resolve<IDeathDropTracker>(),
                 observer.Resolve<IWeaponDropClock>());
             handler.ConfigureLocalHostProvider(() => true);
@@ -5414,6 +5428,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 network,
                 observer.Resolve<IObjectManager>(),
                 new RecordingWorldItemSpawner(),
+                observer.Resolve<IMissionWeaponMatcher>(),
                 observer.Resolve<IDeathDropTracker>(),
                 observer.Resolve<IWeaponDropClock>());
             handler.ConfigureLocalHostProvider(() => true);
@@ -5495,6 +5510,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                            network,
                            objectManager,
                            new RecordingWorldItemSpawner(),
+                           observer.Resolve<IMissionWeaponMatcher>(),
                            observer.Resolve<IDeathDropTracker>(),
                            observer.Resolve<IWeaponDropClock>()))
                 {
@@ -5550,6 +5566,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     joinerSpawner,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     observer.Resolve<IDeathDropTracker>(),
                     observer.Resolve<IWeaponDropClock>());
                 foreach (NetworkWeaponDropStateResponse state in catchUpStates)
@@ -5641,6 +5658,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
+                    observer.Resolve<IMissionWeaponMatcher>(),
                     observer.Resolve<IDeathDropTracker>(),
                     observer.Resolve<IWeaponDropClock>());
 
@@ -5840,6 +5858,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             objectManager,
             spawner,
             controllerIdProvider,
+            observer.Resolve<IMissionWeaponMatcher>(),
             observer.Resolve<IDeathDropTracker>(),
             observer.Resolve<IWeaponDropClock>());
 

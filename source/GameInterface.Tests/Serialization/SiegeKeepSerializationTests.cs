@@ -67,6 +67,21 @@ public class SiegeKeepSerializationTests
         Assert.Equal(original.WoundedEntryPartyId, result.WoundedEntryPartyId);
     }
 
+    [Fact]
+    public void StartSiegeMission_RoundTripPreservesLateEntryAndWalls()
+    {
+        var opening = new NetworkStartSiegeMission("map-event-1", 2, new[] { 0.5f },
+            Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(), "town_ES1",
+            woundedEntryPartyId: "party-1");
+
+        var result = RoundTrip(opening with { WoundedEntryPartyId = "party-2", IsLateJoin = true });
+
+        Assert.True(result.IsLateJoin);
+        Assert.Equal("party-2", result.WoundedEntryPartyId);
+        Assert.Equal(opening.WallHitPointRatios, result.WallHitPointRatios);
+        Assert.Equal(opening.SettlementId, result.SettlementId);
+    }
+
     private static T RoundTrip<T>(T original)
     {
         using var stream = new MemoryStream();

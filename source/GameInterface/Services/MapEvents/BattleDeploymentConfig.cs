@@ -1,3 +1,5 @@
+﻿using System;
+
 namespace GameInterface.Services.MapEvents;
 
 /// <summary>
@@ -5,6 +7,9 @@ namespace GameInterface.Services.MapEvents;
 /// </summary>
 public static class BattleDeploymentConfig
 {
+    /// <summary>How long the server reserves a place for a player loading the mission.</summary>
+    public static readonly TimeSpan JoinReservationTimeout = TimeSpan.FromMinutes(2);
+
     /// <summary>
     /// BR-025 — each player's deployment phase is limited to this many seconds, measured from the moment
     /// that player becomes MISSION-READY (finished loading the battle mission). On expiry the player's

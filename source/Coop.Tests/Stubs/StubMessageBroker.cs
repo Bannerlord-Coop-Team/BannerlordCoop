@@ -25,7 +25,7 @@ namespace Coop.Tests.Stubs
             {
                 if (subscription.Handler.IsAlive == false) continue;
 
-                subscription.Handler.Invoke(new object[] { payload });
+                subscription.Handler.Invoke(payload);
             }
         }
     }

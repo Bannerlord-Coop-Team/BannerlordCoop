@@ -167,6 +167,7 @@ public sealed class ModOptionsData
     internal const float MinimumLooterMultiplier = 0f;
     internal const int DisabledPvpResponseTimerSeconds = 0;
     internal const int UnlimitedClansPerKingdom = 0;
+    public const int UnlimitedPlayers = 0;
 
     // Give a player time to read the dialog even with a very short timer.
     internal const int MinimumPvpResponseTimerSeconds = 10;
@@ -289,6 +290,9 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(Label = "Count mercenaries toward the clan limit", AvailableSince = "0.1.8")]
     public bool? MaxClansPerKingdomCountsMercenaries { get; set; }
+
+    [ManagedConfigOption(Label = "Maximum players", AvailableSince = "0.1.10", Min = UnlimitedPlayers)]
+    public int? MaxPlayers { get; set; }
 
     /// <summary>Whether a dedicated server runs War Sails (NavalDLC) co-op. It parses the file itself; declared so the key isn't reported as unknown.</summary>
     [ManagedConfigOption(Label = "Enable War Sails", AvailableSince = "0.1.8")]

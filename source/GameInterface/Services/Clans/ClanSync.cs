@@ -21,11 +21,11 @@ internal class ClanSync : IAutoSync
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._aggressiveness)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._tributeWallet)));
         AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._home)));
-        AutoSyncRegistry.AddField(AccessTools.Field(typeof(Clan), nameof(Clan._clanDebtToKingdom)));
 
         // Properties
         //AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.Name)));
         //AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.InformalName)));
+        AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.DebtToKingdom)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.Culture)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.LastFactionChangeTime)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.AutoRecruitmentExpenses)));
@@ -45,9 +45,7 @@ internal class ClanSync : IAutoSync
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.BannerBackgroundColorPrimary)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.BannerBackgroundColorSecondary)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.BannerIconColor)));
-        // Clan.Renown is intentionally not AutoSynced here: its trivial auto-property setter gets JIT-inlined into
-        // its writers (Clan.AddRenown / ResetClanRenown), so a setter prefix never fires. Renown is replicated
-        // from those writer methods instead (ClanRenownPatch + ClanRenownHandler).
+        AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.Renown)));
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Clan), nameof(Clan.NotAttackableByPlayerUntilTime)));
     }
 }

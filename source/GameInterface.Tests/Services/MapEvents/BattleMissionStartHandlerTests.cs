@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Participation;
 using TaleWorlds.Core;
 using GameInterface.Services.SiegeEvents;
 using Moq;
@@ -26,10 +27,11 @@ public class BattleMissionStartHandlerTests
             messageBroker,
             null!,
             null!,
+            Mock.Of<IRetreatedMapEventPartyTracker>(),
             null!,
             null!,
             null!,
-            null!, null!, Mock.Of<ISiegeKeepRoster>());
+            null!, null!, Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
 
         var initial = new MissionInitializerRecord("battle_terrain_026")
         {

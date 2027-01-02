@@ -57,7 +57,7 @@ public class TournamentDebugCommand
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("town", "Town name or id."),
-            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match.", false)
+            new ExpectedArgs("winnerController", "Guarantee this entrant's team advances if present in this match.", false)
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)

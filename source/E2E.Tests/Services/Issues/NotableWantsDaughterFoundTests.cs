@@ -17,6 +17,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Tests.Services.Issues;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Helpers;
 using TaleWorlds.CampaignSystem;

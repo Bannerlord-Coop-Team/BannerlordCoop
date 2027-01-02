@@ -545,9 +545,9 @@ public class MissionManagerTests
         Assert.True(manager.TryEnterMission(target, "target", "battle", out _));
         Assert.True(manager.TryEnterMission(other, "other", "other-battle", out _));
 
-        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out var resolved, out var sourceControllerId));
+        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out var resolved, out var sender));
         Assert.Same(target, resolved);
-        Assert.Equal("source", sourceControllerId);
+        Assert.Equal("source", sender.ControllerId);
         Assert.False(manager.TryGetRelayTarget(source, "battle", "other", out _, out _));
         Assert.False(manager.TryGetRelayTarget(other, "battle", "target", out _, out _));
 

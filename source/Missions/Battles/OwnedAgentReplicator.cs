@@ -159,7 +159,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     {
         if (pendingSpawns.Count == 0) return;
 
-        var records = pendingSpawns.ConvertAll(pending => AtCurrentPosition(pending.Agent, pending.Record));
+        var records = pendingSpawns.ConvertAll(pending => CaptureBeforeSend(pending.Agent, pending.Record));
         pendingSpawns.Clear();
         IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
         foreach (NetworkSpawnBattleAgents batch in batches)
@@ -168,10 +168,19 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         LogBatchSend("Broadcast", records.Count, batches, null);
     }
 
-    // The record at its agent's current spot, since native can move a spawn before the batch goes out (an AI crew is
-    // teleported to its oars in its spawn frame); a gone agent keeps its captured spot.
-    private static BattleAgentSpawnData AtCurrentPosition(Agent agent, BattleAgentSpawnData record) =>
-        agent.IsActive() ? record.WithPosition(agent.Position) : record;
+    private BattleAgentSpawnData CaptureBeforeSend(Agent agent, BattleAgentSpawnData record)
+    {
+        if (!agent.IsActive()) return record;
+
+        // Hideout ambushes switch companions to stealth gear after SpawnAgent returns.
+        var equipment = agent.SpawnEquipment;
+        if (equipment?.IsStealth == true && !ReferenceEquals(equipment, record.SpawnEquipment))
+            return record.WithPositionAndEquipment(agent.Position, equipment,
+                PackMissionEquipmentData(agent.Equipment), new AgentEquipmentData(agent));
+
+        // Native can move a spawn before the batch goes out, e.g. seating crew at their oars.
+        return record.WithPosition(agent.Position);
+    }
 
     public void BroadcastOwnDeployedTroops()
     {

@@ -68,12 +68,14 @@ public class BattleRetreatCasualtyTests : MissionTestEnvironment
         // Mid-battle casualties reported through the real casualty pipeline: two killed, one wounded.
         Server.Call(() =>
         {
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: false));
-            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: true));
-
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var seeds = mapEvent.DefenderSide.Parties[0].Troops.Where(element => element.Troop == troop)
+                .Select(element => element.Descriptor.UniqueSeed).ToArray();
+            var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: false, troopSeed: seeds[0]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: false, troopSeed: seeds[1]));
+            broker.Publish(this, new NetworkRequestBattleCasualty(retreatPartyId, troopId, wounded: true, troopSeed: seeds[2]));
+
             Assert.Equal(2, CountAvailable(mapEvent.DefenderSide.Parties[0].Troops, troop));
         });
 
