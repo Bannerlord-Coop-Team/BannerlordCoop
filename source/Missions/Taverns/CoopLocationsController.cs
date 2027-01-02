@@ -180,11 +180,15 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
     {
         base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, blow);
-        if (IsMissionEnding()) return;
+        if (IsMissionEnding() || BattleSpawnGate.IsReplicatedDeath(affectedAgent)) return;
 
-        var reason = agentState == AgentState.Killed || agentState == AgentState.Unconscious
-            ? LocationDespawnReason.Died
-            : LocationDespawnReason.Removed;
+        var reason = agentState switch
+        {
+            AgentState.Killed => LocationDespawnReason.Died,
+            AgentState.Unconscious => LocationDespawnReason.Unconscious,
+            _ => LocationDespawnReason.Removed
+        };
+        if (reason != LocationDespawnReason.Removed) fight.RecordCasualty(affectedAgent, reason);
         if (TryDespawnOwnedCompanion(affectedAgent, reason)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, reason);
@@ -193,7 +197,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     public override void OnAgentDeleted(Agent affectedAgent)
     {
         base.OnAgentDeleted(affectedAgent);
-        if (IsMissionEnding()) return;
+        if (IsMissionEnding() || BattleSpawnGate.IsReplicatedDeath(affectedAgent)) return;
         if (TryDespawnOwnedCompanion(affectedAgent, LocationDespawnReason.Removed)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, LocationDespawnReason.Removed);
