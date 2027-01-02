@@ -322,6 +322,52 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ReturningOwner_WithNoInitialPlan_QueuesReservesWithoutAnnouncingALatePlan()
+    {
+        var harmony = new Harmony("e2e.late-deployment-plan");
+        try
+        {
+            WithReturningOwner(scenario =>
+            {
+                harmony.Patch(AccessTools.Method(typeof(DefaultTeamDeploymentPlan), nameof(DefaultTeamDeploymentPlan.MakeDeploymentPlan)),
+                    prefix: new HarmonyMethod(typeof(ReinforcementFielderMigrationReserveTests), nameof(MarkPlanMade)));
+                var shell = scenario.Mission.Shell;
+                AccessTools.Field(typeof(Mission), nameof(Mission._battleSpawnPathSelector))
+                    .SetValue(shell, ObjectHelper.SkipConstructor<BattleSpawnPathSelector>());
+                var team = scenario.Mission.DefenderTeam.Shell;
+                var plan = new DefaultMissionDeploymentPlan(shell)
+                {
+                    _formationSceneSpawnEntries = new FormationSceneSpawnEntry[2, (int)FormationClass.NumberOfAllFormations]
+                };
+                plan._teamDeploymentPlans.Add((team, new DefaultTeamDeploymentPlan(shell, team)));
+                shell.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>()._deploymentPlan = plan;
+                // The deployment views are gone by the time the returning owner needs a plan.
+                var listener = new Mock<IMissionListener>();
+                listener.Setup(l => l.OnDeploymentPlanMade(It.IsAny<Team>(), It.IsAny<bool>())).Throws<NullReferenceException>();
+                shell._listeners = new List<IMissionListener> { listener.Object };
+
+                scenario.Fielder.OnAgentReplayReceived("host");
+                Assert.Empty(ErrorsLoggedBy(scenario.Fielder.Tick));
+
+                Assert.True(plan.IsReinforcementPlanMade(team));
+                Assert.Equal(0, scenario.Phase.RemainingSpawnNumber);
+                Assert.Equal(3, scenario.Mission.Agents.Count);
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    // The real plan reads the scene, so only mark it as made.
+    private static bool MarkPlanMade(DefaultTeamDeploymentPlan __instance, bool isReinforcement)
+    {
+        (isReinforcement ? __instance._currentReinforcementPlan : __instance._initialPlan).IsPlanMade = true;
+        return false;
+    }
+
+    [Fact]
     public void BufferedReplay_HoldsASlotUntilItsDeathArrives()
     {
         WithReturningOwner(scenario =>
@@ -340,10 +386,57 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturningLeader_FieldsALateArmyPartyOnce_EvenWhenPromotedBeforeTheNextTick(bool promoted)
+    {
+        WithReturningOwner(scenario =>
+        {
+            scenario.Fielder.OnAgentReplayReceived("host");
+            Assert.Empty(ErrorsLoggedBy(scenario.Fielder.Tick));
+            Assert.Equal(0, scenario.Phase.RemainingSpawnNumber);
+
+            var handler = scenario.Mission.Shell.GetMissionBehavior<CoopBattleMissionSpawnHandler>();
+            handler._missionAgentSpawnLogic._phases[(int)BattleSideEnum.Attacker].Add(new MissionSpawnPhase());
+            var lateParty = new PartyReserve(AllyPartyId, 0, new[] { new TroopReserveEntry(6, scenario.Replay.CharacterId, 0) },
+                sideOffset: 10, playerOwnedPartiesBefore: 2);
+            void Refresh(long revision)
+            {
+                scenario.Defender.SetReserve(new[] { scenario.OwnParty, lateParty }, 11, 2, 12, revision);
+                scenario.Attacker.SetReserve(Array.Empty<PartyReserve>(), 10, 1, 12, revision);
+                handler.ReconcileRefreshedAllocation();
+            }
+
+            Refresh(1);
+            if (promoted)
+            {
+                // The late party is already known when migration snapshots the leader's reserves.
+                Mock.Get(scenario.Session).SetupGet(value => value.IsLocalHost).Returns(true);
+                Mock.Get(scenario.Session).SetupGet(value => value.HostControllerId).Returns("returner");
+                scenario.Fielder.PrepareForReserveOwnershipExpansion();
+                Refresh(2);
+            }
+
+            Assert.Equal(1, scenario.Phase.RemainingSpawnNumber);
+            foreach (var agent in scenario.Mission.Agents.Where(agent => agent.Origin.UniqueSeed != 1))
+            {
+                Assert.True(AgentMirror.TryGet(agent, out var removed));
+                removed.IsActive = false;
+            }
+            Assert.Empty(ErrorsLoggedBy(scenario.Fielder.Tick));
+            Assert.Empty(ErrorsLoggedBy(scenario.Fielder.Tick));
+            Assert.Equal(0, scenario.Phase.RemainingSpawnNumber);
+            Assert.Equal(new[] { 1, 3, 4, 5, 6 },
+                scenario.Mission.Agents.Select(agent => agent.Origin.UniqueSeed).OrderBy(seed => seed));
+        });
+    }
+
     /// <summary>A returning owner waiting for the host's last replay and room in the initial wave.</summary>
     private sealed record ReturningOwnerScenario(MockMission Mission, ReinforcementFielder Fielder,
         CoopTroopSupplier Defender, Agent Survivor, List<(BattleAgentSpawnData Spawn, bool Dead)> Pending,
-        BattleAgentSpawnData Replay, MissionSpawnPhase Phase);
+        BattleAgentSpawnData Replay, MissionSpawnPhase Phase, IBattleSession Session, PartyReserve OwnParty,
+        CoopTroopSupplier Attacker);
 
     private void WithReturningOwner(Action<ReturningOwnerScenario> verify)
     {
@@ -378,8 +471,9 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 var defender = new CoopTroopSupplier(battleId, side, client.ObjectManager, budget);
                 var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
                 // Each player owns three of the six defender slots. The ally is still placing their troops.
-                defender.SetReserve(new[] { new PartyReserve(partyId, suppliedCount: 3, entries: entries,
-                    isReceiverPlayerParty: true, playerOwnedRank: 0) }, sideTotal: 10, playerOwnedParties: 2, authoritativeBattleSize: 12);
+                var ownParty = new PartyReserve(partyId, suppliedCount: 3, entries: entries,
+                    isReceiverPlayerParty: true, playerOwnedRank: 0);
+                defender.SetReserve(new[] { ownParty }, sideTotal: 10, playerOwnedParties: 2, authoritativeBattleSize: 12);
                 attacker.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 10, playerOwnedParties: 1, authoritativeBattleSize: 12);
                 CoopTroopSupplierRegistry.Register(defender);
                 CoopTroopSupplierRegistry.Register(attacker);
@@ -415,7 +509,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                     () => pending);
                 var replay = new BattleAgentSpawnData(Guid.NewGuid(), troopId, default, side, 100f, "host", partyId, 2,
                     new Equipment(), new BodyProperties(), new MissionEquipmentData(new()));
-                verify(new ReturningOwnerScenario(mission, fielder, defender, survivor, pending, replay, phase));
+                verify(new ReturningOwnerScenario(mission, fielder, defender, survivor, pending, replay, phase,
+                    session, ownParty, attacker));
             });
         }
         finally

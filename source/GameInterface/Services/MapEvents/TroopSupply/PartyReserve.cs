@@ -67,9 +67,13 @@ public class PartyReserve
     [ProtoMember(8)]
     public bool HasPlayerOwnedPartiesBefore { get; }
 
+    /// <summary>This party entered from outside the walls, including reinforcements after an ownership change.</summary>
+    [ProtoMember(9)]
+    public bool DeployOutside { get; }
+
     public PartyReserve(string partyId, int suppliedCount, TroopReserveEntry[] entries,
         bool isReceiverPlayerParty = false, int sideOffset = 0, int playerOwnedRank = -1,
-        int playerOwnedPartiesBefore = 0)
+        int playerOwnedPartiesBefore = 0, bool deployOutside = false)
     {
         PartyId = partyId;
         SuppliedCount = suppliedCount;
@@ -79,5 +83,6 @@ public class PartyReserve
         PlayerOwnedRank = playerOwnedRank;
         PlayerOwnedPartiesBefore = playerOwnedPartiesBefore;
         HasPlayerOwnedPartiesBefore = true;
+        DeployOutside = deployOutside;
     }
 }

@@ -1,4 +1,5 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Messages;
@@ -34,46 +35,46 @@ namespace GameInterface.Services.Settlements.Handlers
         }
         private void HandleOwnerChanged(MessagePayload<ChangeSettlementComponentOwner> payload)
         {
-            if (!objectManager.TryGetObject<SettlementComponent>(payload.What.SettlementComponentId, out var obj))
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find SettlementComponent ({SettlementComponentId})", payload.What.SettlementComponentId);
-                return;
-            }
-            PartyBase owner;
-            if (objectManager.TryGetObject<Settlement>(payload.What.OwnerId, out var settlement))
-            {
-                owner = settlement.Party;
-            }
-            else if (objectManager.TryGetObject<MobileParty>(payload.What.OwnerId, out var party))
-            {
-                owner = party.Party;
-            }
-            else
-            {
-                Logger.Error("Unable to find PartyBase ({OwnerId})", payload.What.OwnerId);
-                return;
-            }
-            OwnerSettlementComponentPatch.RunSettlementComponentOwnerChanged(obj, owner);
+                if (!objectManager.TryGetObjectWithLogging<SettlementComponent>(payload.What.SettlementComponentId, out var obj)) return;
+
+                PartyBase owner;
+                if (objectManager.TryGetObject<Settlement>(payload.What.OwnerId, out var settlement))
+                {
+                    owner = settlement.Party;
+                }
+                else if (objectManager.TryGetObject<MobileParty>(payload.What.OwnerId, out var party))
+                {
+                    owner = party.Party;
+                }
+                else
+                {
+                    Logger.Error("Unable to find PartyBase ({OwnerId})", payload.What.OwnerId);
+                    return;
+                }
+                OwnerSettlementComponentPatch.RunSettlementComponentOwnerChanged(obj, owner);
+            });
         }
 
         private void HandleIsOwnerUnassignedChanged(MessagePayload<ChangeSettlementComponentIsOwnerUnassigned> payload)
         {
-            if (!objectManager.TryGetObject<SettlementComponent>(payload.What.SettlementComponentId, out var obj))
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find SettlementComponent ({SettlementComponentId})", payload.What.SettlementComponentId);
-                return;
-            }
-            IsOwnerUnassignedSettlementComponentPatch.RunSettlementComponentIsOwnerUnassignedChanged(obj, payload.What.IsOwnerUnassigned);
+                if (!objectManager.TryGetObjectWithLogging<SettlementComponent>(payload.What.SettlementComponentId, out var obj)) return;
+
+                IsOwnerUnassignedSettlementComponentPatch.RunSettlementComponentIsOwnerUnassignedChanged(obj, payload.What.IsOwnerUnassigned);
+            });
         }
 
         private void HandleGoldChanged(MessagePayload<ChangeSettlementComponentGold> payload)
         {
-            if (!objectManager.TryGetObject<SettlementComponent>(payload.What.SettlementComponentId, out var obj))
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find SettlementComponent ({SettlementComponentId})", payload.What.SettlementComponentId);
-                return;
-            }
-            GoldSettlementComponentPatch.RunSettlementComponentGoldChanged(obj, payload.What.Gold);
+                if (!objectManager.TryGetObjectWithLogging<SettlementComponent>(payload.What.SettlementComponentId, out var obj)) return;
+
+                GoldSettlementComponentPatch.RunSettlementComponentGoldChanged(obj, payload.What.Gold);
+            });
         }
     }
 }

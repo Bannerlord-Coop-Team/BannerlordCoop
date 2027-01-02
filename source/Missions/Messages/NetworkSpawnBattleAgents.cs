@@ -104,11 +104,11 @@ public class BattleAgentSpawnData
     [ProtoMember(9)]
     public readonly int TroopSeed;
     [ProtoMember(10)]
-    public readonly Equipment SpawnEquipment;
+    public Equipment SpawnEquipment { get; private set; }
     [ProtoMember(11)]
     public readonly BodyProperties BodyProperties;
     [ProtoMember(12)]
-    public readonly MissionEquipmentData MissionEquipmentData;
+    public MissionEquipmentData MissionEquipmentData { get; private set; }
     // Network id of this agent's MOUNT (Guid.Empty when unmounted). The engine spawns the horse implicitly
     // with the rider (from its equipment) on every client; carrying the owner's id for it lets the receiver
     // register its puppet's horse under the SAME identity, so mount hits/deaths sync by the horse's own id.
@@ -127,9 +127,9 @@ public class BattleAgentSpawnData
     [ProtoMember(17)]
     public readonly string OriginalOwnerControllerId;
     [ProtoMember(18)]
-    public readonly AgentEquipmentData CurrentEquipment;
+    public AgentEquipmentData CurrentEquipment { get; private set; }
     [ProtoMember(19)]
-    public readonly bool HasCurrentEquipment;
+    public bool HasCurrentEquipment { get; private set; }
     [ProtoMember(20)]
     public readonly string MovementScopeId;
     [ProtoMember(21)]
@@ -218,5 +218,16 @@ public class BattleAgentSpawnData
         var moved = (BattleAgentSpawnData)MemberwiseClone();
         moved.Position = position;
         return moved;
+    }
+
+    internal BattleAgentSpawnData WithPositionAndEquipment(Vec3 position, Equipment spawnEquipment,
+        MissionEquipmentData missionEquipmentData, AgentEquipmentData currentEquipment)
+    {
+        var copy = WithPosition(position);
+        copy.SpawnEquipment = spawnEquipment;
+        copy.MissionEquipmentData = missionEquipmentData;
+        copy.CurrentEquipment = currentEquipment;
+        copy.HasCurrentEquipment = true;
+        return copy;
     }
 }

@@ -338,6 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Contact du serveur..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Création des héros des joueurs distants..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Vous avez été déconnecté" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_duplicate_controller_id" text="Cet identifiant de compte est déjà utilisé, connectez-vous avec votre propre compte.&#xA;Les personnages ne sont pas transférés vers un nouvel identifiant." /> <!-- This account ID is already in use, so sign in with your own account.
+Characters don't transfer to a new ID. -->
     <string id="str_coop_connection_entering_campaign" text="Entrée dans la campagne..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Fin de la synchronisation..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Hébergement du serveur coop" /> <!-- Hosting Coop Server -->
@@ -358,6 +360,7 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="Chargement des données de sauvegarde de l'hôte..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="Échec de la validation des modules !&#xA;Raison : {REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_password_needed" text="Ce serveur nécessite un mot de passe. Demandez-le à son propriétaire." /> <!-- This server needs a password. Ask its owner. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="Impossible de charger {NAME} {VERSION}." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="Impossible de charger {NAME} {VERSION} depuis {LOCATION}." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop n'a pas pu appliquer ses correctifs." /> <!-- Coop could not apply its patches. -->
@@ -369,6 +372,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="Enregistrement du contrôle des joueurs..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="Le serveur a refusé la connexion." /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="Le mot de passe du serveur est incorrect." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="Le serveur est plein. Réessayez plus tard." /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="Nouvelle tentative de connexion au serveur..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="Données de sauvegarde de l'hôte reçues." /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="Envoi de votre personnage à l'hôte..." /> <!-- Sending your character to the host... -->
@@ -427,7 +431,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_bug_report_unavailable" text="Le signalement de bugs est indisponible pendant les conversations." /> <!-- Bug reporting is unavailable during conversations. -->
     <string id="str_coop_escmenu_invite_friends" text="Inviter des amis" /> <!-- Invite Friends -->
     <string id="str_coop_escmenu_unstuck" text="Je suis bloqué" /> <!-- I'm stuck -->
-    <string id="str_coop_escmenu_unstuck_confirm" text="Forcer votre groupe à sortir de toute captivité, bataille, camp de siège, colonie ou armée suivie ?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Forcer votre groupe à quitter une bataille, un camp de siège, une colonie ou une armée qu’il suit ? Si quelqu’un vous retient encore, vous resterez en captivité." /> <!-- Force your party out of a battle, siege camp, settlement or followed army? You will remain a prisoner if you still have a captor. -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="La gestion des options de campagne est désactivée sur les clients ; c'est l'hôte qui s'en charge." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
     <string id="str_coop_gold_change_disabled_in_settlements" text="Variation quotidienne d'or désactivée dans les colonies (configuration du mod)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="La bataille du repaire n'a pas fini de se synchroniser. Réessayez de la rejoindre." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
@@ -553,6 +557,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="Options coop" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="Louer un serveur" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="Signaler un bug coop" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="Veuillez redémarrer Bannerlord avant de jouer en solo. Les modifications du mode coopératif restent actives jusqu’au redémarrage et vous empêchent de sauvegarder." /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="La sauvegarde « {SAVE_NAME} » a été créée avec NavalDLC, qu'il est impossible de charger sans War Sails. Hébergez une sauvegarde créée sans NavalDLC, ou activez War Sails." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="La sauvegarde « {SAVE_NAME} » a été créée sans NavalDLC, et une campagne ne peut pas l'ajouter ensuite. Hébergez une sauvegarde créée avec NavalDLC, ou désactivez War Sails." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop peut être instable lorsqu'il est utilisé avec des modules supplémentaires. Les modules actifs suivants ne sont pas pris en charge :&#xA;&#xA;{MODULES}&#xA;&#xA;Continuez à vos risques et périls." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -680,6 +685,8 @@ Continue at your own risk. -->
     <string id="str_coop_session_starting_server" text="Démarrage du serveur coop ; vous le rejoindrez automatiquement dès qu'il sera prêt" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Impossible d'établir la connexion Steam avec l'hôte, et l'hôte n'a partagé aucune adresse publique de secours" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="Le siège a changé avant que votre infiltration n'aboutisse. {LOST} soldats ont déjà été perdus pour y parvenir." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_camp_changed" text="La situation du siège a changé. Choisissez à nouveau comment aider les défenseurs." /> <!-- The siege has changed. Choose how to help the defenders again. -->
+    <string id="str_coop_siege_camp_distance" text="Rapprochez-vous du camp des assiégeants et réessayez." /> <!-- Move closer to the siege camp and try again. -->
     <string id="str_coop_siege_keep_assault_not_started" text="L'assaut du donjon n'a pas commencé. Appuyez sur Attaquer pour réessayer." /> <!-- The keep assault did not start. Press Attack to try again. -->
     <string id="str_coop_siege_keep_assault_starting" text="L'assaut du donjon commence." /> <!-- The keep assault is starting. -->
     <string id="str_coop_siege_keep_battle_started" text="La bataille du donjon a commencé. Vous en verrez le résultat." /> <!-- The keep battle has started. You will see the result. -->
@@ -690,8 +697,12 @@ Continue at your own risk. -->
     <string id="str_coop_siege_keep_troops_ready" text="Vos troupes pour le donjon sont prêtes. En attente des autres joueurs." /> <!-- Your keep troops are ready. Waiting for the other players. -->
     <string id="str_coop_siege_keep_walls_taken_choose" text="Les murs sont pris. Les défenseurs se sont repliés dans le donjon. Attaquez pour choisir jusqu'à {TROOP_COUNT} soldats dans les {SECONDS} secondes." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
     <string id="str_coop_siege_keep_walls_taken_no_place" text="Les murs sont pris. Les défenseurs se sont repliés dans le donjon. Il n'y a plus de place pour vous dans le donjon, vous en verrez le résultat." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_no_longer_besieging" text="Votre groupe n’assiège plus la colonie." /> <!-- Your party is no longer besieging the settlement. -->
     <string id="str_coop_siege_only_leader_commands_assault" text="Seul le chef du siège peut commander l'assaut." /> <!-- Only the siege leader can command the assault. -->
-    <string id="str_coop_siege_player_involved" text="Indisponible tant qu'un joueur participe à ce siège." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_siege_relief_busy" text="Attendez la fin de la bataille de siège en cours." /> <!-- Wait for the current siege battle to finish. -->
+    <string id="str_coop_siege_relief_join" text="La bataille a commencé. Attaquez le camp des assiégeants pour rejoindre les défenseurs hors des murs." /> <!-- The battle has started. Assault the siege camp to join the defenders outside. -->
+    <string id="str_coop_siege_relief_no_exterior" text="Aucune position sûre trouvée hors des murs. Retour à la carte de campagne." /> <!-- No safe position was found outside the walls. Returning to the campaign map. -->
+    <string id="str_coop_siege_relief_replay_timeout" text="Délai d’attente des autres joueurs dépassé. Retour à la carte de campagne." /> <!-- Timed out waiting for the other players. Returning to the campaign map. -->
     <string id="str_coop_succession_appoint_button" text="Nommer le chef de clan" /> <!-- Appoint Clan Leader -->
     <string id="str_coop_succession_appoint_description" text="Votre lignée n'a aucun héritier éligible. {HERO} conservera son personnage et prendra la tête de votre clan. Votre aventure prendra fin, et vous créerez un nouveau personnage en revenant." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
     <string id="str_coop_succession_appoint_title" text="Nommer un nouveau chef de clan" /> <!-- Appoint a New Clan Leader -->
@@ -709,12 +720,13 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_paused" text="En pause" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Heure de la carte : {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_trade_or_peace_request" text="Parlons de commerce ou de paix." /> <!-- Let us discuss trade or peace. -->
-    <string id="str_coop_unstuck_awaiting_captivity_release" text="En attente de la libération de captivité par le serveur ; l'état local sera restauré par cette procédure." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_captivity_repair_failed" text="Échec du rétablissement du statut de captivité : {ERROR}" /> <!-- Failed to restore captivity status: {ERROR} -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="État local de colonie/rencontre réinitialisé." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Échec de la réinitialisation de la rencontre locale : {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Sortie du menu de jeu bloqué." /> <!-- Exited the stuck game menu. -->
     <string id="str_coop_unstuck_menu_exit_failed" text="Échec de la sortie du menu de jeu : {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Déblocage] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_unstuck_still_captive" text="Vous êtes toujours en captivité." /> <!-- You are still a prisoner. -->
     <string id="str_coop_village_denied_cooldown" text="Impossible d'entreprendre une action hostile : le village se remet d'une action hostile récente." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Impossible d'entreprendre une action hostile." /> <!-- Unable to start hostile action. -->
     <string id="str_coop_village_denied_hearth_too_low" text="Impossible de forcer des volontaires : le nombre de foyers du village est trop bas." /> <!-- Unable to force volunteers: the village hearth is too low. -->

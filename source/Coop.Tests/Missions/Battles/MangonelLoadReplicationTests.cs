@@ -35,6 +35,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     private static readonly Dictionary<Agent, int> Actions = new();
     private static readonly Dictionary<Agent, int> Removals = new();
     private static readonly Dictionary<UsableMissionObject, Agent> Users = new();
+    private static readonly List<Agent.StopUsingGameObjectFlags> StopFlags = new();
     private static readonly Dictionary<Agent, ActionIndexCache> CurrentActions = new();
     private static bool changeActionOnUse;
     private static int nativeBaseTicks;
@@ -545,7 +546,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         var item = missile;
         objects.Setup(o => o.TryGetObjectWithLogging("boulder-id", out item)).Returns(true);
         using var pickups = new WeaponPickupHandler(registry.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            simulator.Network.Object, Mock.Of<IMessageBroker>(), objects.Object);
+            simulator.Network.Object, new MissionWeaponMatcher(), Mock.Of<IMessageBroker>(), objects.Object);
         Stub(typeof(Agent), nameof(Agent.EquipWeaponToExtraSlotAndWield), nameof(PickupEquip));
         Stub(typeof(AgentEquipmentData), nameof(AgentEquipmentData.Apply), nameof(Skip));
         var grant = new NetworkLadderForkGranted(grantId, agentId, "loader", 7, "boulder-id", 1,
@@ -765,7 +766,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         NativeLoadTick(sut, machine);
     }
 
-    private static void Complete(SiegeMachineStateReplicator sut, Mangonel machine, Agent agent) =>
+    private static void Complete(SiegeMachineStateReplicator sut, RangedSiegeWeapon machine, Agent agent) =>
         AccessTools.Method(typeof(SiegeMachineStateReplicator), "HandleMangonelAmmoConsumed").Invoke(sut,
             new object[] { new MessagePayload<MangonelAmmoConsumed>(machine, new MangonelAmmoConsumed(machine, agent)) });
     private static NetworkMangonelLoad Sent(Mock<IBattleNetwork> network, MangonelLoadPhase phase)
@@ -783,7 +784,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     }
     private static T Field<T>(object target, string name) => (T)AccessTools.Field(target.GetType(), name).GetValue(target);
     private static StandingPoint Point(Mangonel machine) => Field<StandingPoint>(machine, "LoadAmmoStandingPoint");
-    private static void SetState(Mangonel machine, RangedSiegeWeapon.WeaponState state) =>
+    private static void SetState(RangedSiegeWeapon machine, RangedSiegeWeapon.WeaponState state) =>
         AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(machine, state);
     private void Stub(Type type, string name, string prefix) => harmony.Patch(AccessTools.Method(type, name),
         prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), prefix));
@@ -828,8 +829,9 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         if (changeActionOnUse) CurrentActions[__instance] = default;
         return false;
     }
-    private static bool Stop(Agent __instance)
+    private static bool Stop(Agent __instance, Agent.StopUsingGameObjectFlags __1 = default)
     {
+        StopFlags.Add(__1);
         if (__instance.CurrentlyUsedGameObject is StandingPoint point)
             Users.Remove(point);
         AccessTools.Property(typeof(Agent), "CurrentlyUsedGameObject").SetValue(__instance, null);
@@ -871,6 +873,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         Actions.Clear();
         Removals.Clear();
         Users.Clear();
+        StopFlags.Clear();
         CurrentActions.Clear();
     }
 }

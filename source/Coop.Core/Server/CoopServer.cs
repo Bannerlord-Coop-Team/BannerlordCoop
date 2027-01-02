@@ -15,6 +15,7 @@ using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -60,6 +61,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
     // already has NatPunchEnabled; the MissionManager answers the introduction requests.
     private readonly IMissionManager missionManager;
     private readonly IUdpBindDiagnostics bindDiagnostics;
+    private readonly IModConfig modConfig;
 
     public CoopServer(
         INetworkConfig configuration,
@@ -79,6 +81,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         ICommonSerializer serializer,
         IReliableMessageBatcher<NetPeer> reliableMessageBatcher,
         CancellationTokenSource sessionCancellation,
+        IModConfig modConfig,
         // Optional so the tests that build this server directly don't need a recorder.
         IBattleBenchmarkRecorder battleBenchmark = null)
         : base(configuration, serializer, reliableMessageBatcher, sessionCancellation, battleBenchmark)
@@ -96,6 +99,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         this.unresponsiveBattleHostManager = unresponsiveBattleHostManager;
         this.coalescer = coalescer;
         this.bindDiagnostics = bindDiagnostics;
+        this.modConfig = modConfig;
 
         // Netmanager initialization
         netManager.NatPunchEnabled = true;
@@ -146,6 +150,15 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         {
             Logger.Information("Client connection rejected for {Endpoint}: the server is restarting", request.RemoteEndPoint);
             Reject(request, ConnectionRejectCode.ServerRestarting);
+            return;
+        }
+
+        // Accept counts the peer at once, so requests answered in the same poll can't overshoot the limit.
+        int maxPlayers = modConfig.Data.ModOptions?.MaxPlayers ?? ModOptionsData.UnlimitedPlayers;
+        if (maxPlayers > ModOptionsData.UnlimitedPlayers && netManager.ConnectedPeersCount >= maxPlayers)
+        {
+            Logger.Information("Client connection rejected for {Endpoint}: the server is full ({MaxPlayers} players)", request.RemoteEndPoint, maxPlayers);
+            Reject(request, ConnectionRejectCode.ServerFull);
             return;
         }
 
