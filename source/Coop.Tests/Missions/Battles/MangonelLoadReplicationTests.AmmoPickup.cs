@@ -143,7 +143,7 @@ public sealed partial class MangonelLoadReplicationTests
             new List<StandingPoint> { pilot, support });
         AccessTools.Field(typeof(UsableMachine), "_userFormations").SetValue(weapon,
             new TaleWorlds.Library.MBList<Formation> { formation });
-        AccessTools.Property(typeof(SiegeWeapon), "ForcedUse").SetValue(weapon, true);
+        Assert.False(weapon.ForcedUse);
         StubCrewAssignment(nameof(DistantSoldier));
         Stub(typeof(SiegeWeapon), "get_IsDeactivated", nameof(NotAi));
         Stub(typeof(Agent), "get_IsMine", nameof(Active));

@@ -681,13 +681,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 continue;
             }
 
-            // A formation containing puppets can count as manning the engine before any local AI
-            // gets a slot. The human pilot also keeps this machine out of the empty-crew grant below.
+            // A small assault clears ForcedUse for the whole side. The pilot still needs a loader
+            // and keeps this machine out of the empty-crew grant below.
             if (machine is RangedSiegeWeapon weapon && weapon is Trebuchet or Mangonel
                 && GetAuthorityRevision(machineId) > 0 && weapon.PilotAgent?.IsMine == true)
             {
                 ClearGrantStreak(machineId);
-                if (hostSupport.Loader == null && weapon.ForcedUse && weapon.HasAmmo
+                if (hostSupport.Loader == null && weapon.HasAmmo
                     && weapon.ReloaderAgent == null && !weapon.IsDisabledForBattleSideAI(weapon.Side))
                     TrySeatOwnCrew(weapon, loaderOnly: true);
                 continue;
