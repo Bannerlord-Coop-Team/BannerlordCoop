@@ -52,7 +52,7 @@ public class NetworkSiegeMachineState : IEvent
     /// </summary>
     [ProtoMember(11)]
     public readonly int HostEpoch;
-    /// <summary>StonePile.AmmoCount; -1 for non-stone-pile machines.</summary>
+    /// <summary>Simulator-owned reserve for a stone pile or ballista, -1 when absent.</summary>
     public int StoneAmmo => stoneAmmoWire - 1;
     [ProtoMember(12)]
     private readonly int stoneAmmoWire;

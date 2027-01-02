@@ -20,6 +20,7 @@ using System.Reflection.Emit;
 using System.Runtime.Serialization;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Coop.Tests.Missions.Battles;
 
@@ -49,6 +50,7 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     private static bool SkipScriptComponentCache() => false;
+    private static bool ReturnFalse(ref bool __result) { __result = false; return false; }
 
     public void Dispose()
     {
@@ -315,7 +317,7 @@ public class SiegeMachineSimulationTests : IDisposable
             var pending = ReadField<Dictionary<int, NetworkSiegeMachineState>>(replicator, "pendingByMachineId");
             Assert.Single(pending);
             Assert.False(SiegeMissionAuthorityGate.TryGetRemoteAim(id, out _, out _));
-            var animations = ReadField<Dictionary<int, int>>(replicator, "peerWeaponState");
+            var animations = ReadField<Dictionary<int, int>>(replicator, "remoteWeaponState");
             Assert.Empty(animations);
 
             ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = machine;
@@ -344,6 +346,220 @@ public class SiegeMachineSimulationTests : IDisposable
         finally
         {
             SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Fact]
+    public void HostPromotion_ResumesSpentBallistaWithoutApplyingOldQueuedIdle()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        var messages = new List<IMessage>();
+        using var successor = CreateReplica("us", false, 5, broker, messages,
+            weaponPresentation: new RangedSiegeWeaponPresentation());
+        var weapon = AddWeapon<Ballista>(mission);
+        Stub(AccessTools.Method(typeof(Ballista), "UpdateAmmoMesh"), nameof(SkipScriptComponentCache));
+        AccessTools.Field(typeof(Ballista), "_changeToState").SetValue(weapon, WeaponState.Idle);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        bool wasKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+        try
+        {
+            SiegeMissionAuthorityGate.IsAuthorityKnown = true;
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineState(22, -1f, -1, -1, -1, -1f, false,
+                (int)WeaponState.Shooting, -1000f, -1000f, hostEpoch: 5, stoneAmmo: 2, senderControllerId: "host"));
+            GameThread.Run(() => { }, blocking: true);
+            var session = Mock.Get(ReadField<IBattleSession>(successor, "session"));
+            session.SetupGet(s => s.IsLocalHost).Returns(true);
+            session.SetupGet(s => s.HostEpoch).Returns(6);
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            GameThread.Run(() => successor.Tick(0.01f), blocking: true);
+
+            Assert.Equal(WeaponState.WaitingAfterShooting, weapon.State);
+            Assert.Equal(WeaponState.Invalid, AccessTools.Field(typeof(Ballista), "_changeToState").GetValue(weapon));
+            Assert.Equal(2, Assert.Single(messages.OfType<NetworkSiegeMachineAuthority>()).StoneAmmo);
+            Assert.Equal((int)WeaponState.WaitingAfterShooting, Assert.Single(messages.OfType<NetworkSiegeMachineState>()).WeaponState);
+            Assert.False(weapon.Shoot());
+            weapon.ManualReload();
+            Assert.Equal(WeaponState.WaitingBeforeReloading, weapon.State);
+            Assert.Equal(2, weapon.AmmoCount);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsAuthorityKnown = wasKnown;
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Theory]
+    [InlineData(WeaponState.Idle)]
+    [InlineData(WeaponState.WaitingBeforeIdle)]
+    public void BallistaGrant_KeepsTheLoadedBoltAndTheReserve(WeaponState state)
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        using var crew = CreateReplica("crew", false, 5, broker, new List<IMessage>(),
+            weaponPresentation: new RangedSiegeWeaponPresentation());
+        var weapon = AddWeapon<Ballista>(mission);
+        int id = weapon.Id.Id;
+        Stub(AccessTools.Method(typeof(Ballista), "UpdateAmmoMesh"), nameof(SkipScriptComponentCache));
+        AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(weapon, WeaponState.Reloading);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineAuthority(id, "crew", 5, 1, "host",
+                stoneAmmo: 2, weaponState: (int)state));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+            Assert.Equal(state, weapon.State);
+            Assert.Equal(2, weapon.AmmoCount);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private T AddWeapon<T>(MissionCurrentScope mission) where T : RangedSiegeWeapon
+    {
+        var weapon = Uninitialized<T>();
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(weapon, new MissionObjectId(22, false));
+        AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints))
+            .SetValue(weapon, new TaleWorlds.Library.MBList<StandingPoint>());
+        if (weapon is Trebuchet)
+            AccessTools.Field(typeof(Trebuchet), "_ammoLoadPoints").SetValue(weapon, new List<StandingPointWithWeaponRequirement>());
+        // The crew scan otherwise reads visibility from a native game entity.
+        Stub(AccessTools.PropertyGetter(typeof(SiegeWeapon), nameof(SiegeWeapon.IsDeactivated)), nameof(ReturnFalse));
+        ((ICollection<MissionObject>)mission.Instance.MissionObjects).Add(weapon);
+        return weapon;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("other")]
+    public void RemoteCrewShot_FollowsTheWeaponToItsNextSimulator(string? next)
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        var messages = new List<IMessage>();
+        using var host = CreateReplica("host", true, 5, broker, messages,
+            weaponPresentation: new RangedSiegeWeaponPresentation());
+        var weapon = AddWeapon<Trebuchet>(mission);
+        int id = weapon.Id.Id;
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineClaim(id, "crew"));
+            GameThread.Run(() => { }, blocking: true);
+            var grant = Assert.Single(messages.OfType<NetworkSiegeMachineAuthority>());
+            Assert.Equal("crew", grant.ControllerId);
+            messages.Clear();
+
+            broker.Publish(this, new NetworkSiegeMachineState(id, -1f, -1, -1, -1, -1f, false,
+                (int)WeaponState.Shooting, -1000f, -1000f, hostEpoch: grant.HostEpoch,
+                senderControllerId: "crew", authorityRevision: grant.AuthorityRevision));
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(WeaponState.Idle, weapon.State);
+
+            // A mounted player can take over from a proximity crew, but not from another mounted player.
+            if (next != null) ReadField<HashSet<int>>(host, "proximityGrants").Add(id);
+            broker.Publish(this, next == null
+                ? NetworkSiegeMachineClaim.Release(id, "crew", grant.HostEpoch, grant.AuthorityRevision)
+                : new NetworkSiegeMachineClaim(id, next));
+            GameThread.Run(() => { }, blocking: true);
+
+            var handoff = Assert.Single(messages.OfType<NetworkSiegeMachineAuthority>());
+            Assert.Equal(next ?? string.Empty, handoff.ControllerId);
+            Assert.Equal((int)WeaponState.Shooting, handoff.WeaponState);
+            if (next == null) Assert.Equal(WeaponState.WaitingBeforeReloading, weapon.State);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Fact]
+    public void LocalShot_IsSentOnceBeforeTheNextPoll()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        var messages = new List<IMessage>();
+        using var host = CreateReplica("host", true, 5, broker, messages);
+        var weapon = AddWeapon<Ballista>(mission);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        bool wasKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            SiegeMissionAuthorityGate.IsAuthorityKnown = true;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            GameThread.Run(() => host.Tick(0.25f), blocking: true);
+            Assert.Equal((int)WeaponState.Idle, Assert.Single(messages.OfType<NetworkSiegeMachineState>()).WeaponState);
+            messages.Clear();
+
+            GameThread.Run(() =>
+            {
+                AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(weapon, WeaponState.Shooting);
+                host.Tick(0.01f);
+                host.Tick(0.01f);
+            }, blocking: true);
+            Assert.Equal((int)WeaponState.Shooting, Assert.Single(messages.OfType<NetworkSiegeMachineState>()).WeaponState);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsAuthorityKnown = wasKnown;
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Fact]
+    public void NewHostReannouncingOurClaim_DoesNotRestartTheReload()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        using var crew = CreateReplica("crew", false, 5, broker, new List<IMessage>(),
+            weaponPresentation: new RangedSiegeWeaponPresentation());
+        var weapon = AddWeapon<Trebuchet>(mission);
+        int id = weapon.Id.Id;
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineAuthority(id, "crew", 5, 1, "host",
+                weaponState: (int)WeaponState.Shooting));
+            GameThread.Run(() => { }, blocking: true);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+            Assert.Equal(WeaponState.WaitingBeforeReloading, weapon.State);
+
+            AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(weapon, WeaponState.Reloading);
+            var session = Mock.Get(ReadField<IBattleSession>(crew, "session"));
+            session.SetupGet(s => s.HostEpoch).Returns(6);
+            session.Setup(s => s.IsHostController("successor")).Returns(true);
+            WeaponState? atGrant = null;
+            crew.AuthorityChanged += _ => atGrant = weapon.State;
+            broker.Publish(this, new NetworkSiegeMachineAuthority(id, "crew", 6, 0, "successor",
+                weaponState: (int)WeaponState.Reloading));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.Equal(WeaponState.Reloading, atGrant);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
     }
@@ -703,7 +919,6 @@ public class SiegeMachineSimulationTests : IDisposable
 
     private static Vec3 ramPlayerPosition;
     private static bool ReturnTrue(ref bool __result) { __result = true; return false; }
-    private static bool ReturnFalse(ref bool __result) { __result = false; return false; }
     private static bool SkipOriginal() => false;
     private static bool RamUserPosition(ref Vec3 __result) { __result = new(5f, 8f, 1f); return false; }
     private static bool RamPlayerPosition(ref Vec3 __result) { __result = ramPlayerPosition; return false; }

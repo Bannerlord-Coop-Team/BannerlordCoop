@@ -16,6 +16,7 @@ using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Coop.Tests.Missions.Battles;
 
@@ -72,6 +73,57 @@ public sealed partial class MangonelLoadReplicationTests
 
     private static StandingPoint PickupPoint(RangedSiegeWeapon machine) =>
         ((List<StandingPoint>)AccessTools.Property(typeof(UsableMachine), "AmmoPickUpPoints").GetValue(machine))[0];
+
+    [Theory]
+    [InlineData(WeaponState.LoadingAmmo, 1, WeaponState.LoadingAmmo)]
+    [InlineData(WeaponState.Shooting, 0, WeaponState.WaitingBeforeReloading)]
+    [InlineData(WeaponState.WaitingBeforeIdle, 0, WeaponState.Idle)]
+    [InlineData(WeaponState.Idle, 0, WeaponState.Idle)]
+    public void TrebuchetGrant_TransfersTheRoundSeparatelyFromThePile(WeaponState phase, int loose, WeaponState expected)
+    {
+        var host = SupplyReplica("host", trebuchet: true);
+        var peer = SupplyReplica("crew", trebuchet: true);
+        int id = host.Machine.Id.Id;
+        SetState(host.Machine, phase);
+        SetState(peer.Machine, expected == WeaponState.Idle ? WeaponState.LoadingAmmo : WeaponState.Idle);
+        host.Machine.SetAmmo(loose);
+        var point = Field<StandingPointWithWeaponRequirement>(peer.Machine, "LoadAmmoStandingPoint");
+        AccessTools.Field(typeof(Trebuchet), "_ammoLoadPoints").SetValue(peer.Machine,
+            new List<StandingPointWithWeaponRequirement> { point });
+        // Start the load point in the opposite state, so the grant has to switch it.
+        AccessTools.Field(typeof(UsableMissionObject), "_isDeactivated").SetValue(point, expected == WeaponState.LoadingAmmo);
+        Field<Dictionary<int, string>>(host.Sut, "claimedMachines").Clear();
+        Field<Dictionary<int, string>>(host.Sut, "authorityHostControllers")[id] = "host";
+        Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
+
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "SetMachineAuthority").Invoke(host.Sut,
+                new object[] { id, "crew", null });
+            var grant = Serializer.DeepClone(Assert.Single(host.Network.Invocations.SelectMany(i => i.Arguments)
+                .OfType<NetworkSiegeMachineAuthority>()));
+
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            WeaponState? atGrant = null;
+            peer.Sut.AuthorityChanged += _ => atGrant = peer.Machine.State;
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineAuthority").Invoke(peer.Sut,
+                new object[] { new MessagePayload<NetworkSiegeMachineAuthority>(this, grant) });
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(expected, atGrant);
+            Assert.Equal(expected != WeaponState.LoadingAmmo, point.IsDeactivated);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+            Assert.Equal(loose, peer.Machine.AmmoCount);
+            if (expected != WeaponState.Idle) Assert.False(peer.Machine.Shoot());
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
 
     [Fact]
     public void CrewGrant_SeatsPilotAndReloaderWithoutSendingSpareTroopsToThePile()

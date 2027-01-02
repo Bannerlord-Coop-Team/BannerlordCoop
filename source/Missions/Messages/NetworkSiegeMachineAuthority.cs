@@ -29,6 +29,7 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(5)]
     public readonly string SenderControllerId;
 
+    /// <summary>Simulator-owned reserve for a stone pile or ballista.</summary>
     [ProtoMember(6)]
     public readonly int StoneAmmo;
     [ProtoMember(7)]
@@ -45,6 +46,11 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(9)]
     private readonly int boulderAmmoWire;
 
+    /// <summary>Last simulator state, independent of the loose ammunition count. Absent on older grants.</summary>
+    public int WeaponState => weaponStateWire - 1;
+    [ProtoMember(10)]
+    private readonly int weaponStateWire;
+
     public NetworkSiegeMachineAuthority(
         int machineId,
         string controllerId,
@@ -53,7 +59,8 @@ public class NetworkSiegeMachineAuthority : IEvent
         string senderControllerId = null,
         int stoneAmmo = -1,
         SiegeLadderPose ladderPose = null,
-        int boulderAmmo = -1)
+        int boulderAmmo = -1,
+        int weaponState = -1)
     {
         MachineId = machineId;
         ControllerId = controllerId;
@@ -64,5 +71,6 @@ public class NetworkSiegeMachineAuthority : IEvent
         HasStoneAmmo = stoneAmmo >= 0;
         LadderPose = ladderPose;
         boulderAmmoWire = boulderAmmo + 1;
+        weaponStateWire = weaponState + 1;
     }
 }
