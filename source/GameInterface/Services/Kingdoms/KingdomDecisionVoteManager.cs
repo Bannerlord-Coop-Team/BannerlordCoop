@@ -1130,12 +1130,10 @@ namespace GameInterface.Services.Kingdoms
             state.Election.ChangeChooser(currentRuler);
             if (!state.Decision.IsKingsVoteAllowed) return;
             if (!TryGetClanId(currentRuler, out string rulerClanId)) return;
-            if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote) || rulerVote.VoteData.IsAbstain) return;
-            if (!outcomeResolver.TryGetOutcome(rulerVote.VoteData, state.Election, objectManager, out DecisionOutcome rulerOutcome)) return;
+            if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote)) return;
 
             // The support vote becomes the ruler's pick, so it no longer counts as paid support.
-            ResetClanSupport(state.Election, currentRuler);
-            state.Election._chosenOutcome = rulerOutcome;
+            ApplyVoteToElection(state.Election, currentRuler, rulerVote.VoteData);
         }
 
         // Vanilla only resolves a decision without the player when an AI rules (NeedsPlayerResolution), so an
@@ -1160,7 +1158,7 @@ namespace GameInterface.Services.Kingdoms
             state.IsResolved = true;
             RefreshChooser(state);
             DecisionOutcome chosenOutcome = ChooseRoundOutcome(state);
-            // Both the notification and vanilla's ApplyChosenOutcome classify the result by WinChance.
+            // A ruler's pick adds no support points, so an uncontested pick would otherwise count as a minority decision.
             if (state.Election._possibleOutcomes.All(outcome => outcome.TotalSupportPoints == 0f))
             {
                 chosenOutcome.WinChance = 1f;
@@ -1434,6 +1432,12 @@ namespace GameInterface.Services.Kingdoms
         {
             if (!TryGetSupportWeight(voteData.SupportWeight, out Supporter.SupportWeights supportWeight)) return false;
 
+            DecisionOutcome selectedOutcome = null;
+            if (!voteData.IsAbstain && !outcomeResolver.TryGetOutcome(voteData, election, objectManager, out selectedOutcome))
+            {
+                return false;
+            }
+
             if (resetExisting)
             {
                 ResetClanSupport(election, clan);
@@ -1447,11 +1451,6 @@ namespace GameInterface.Services.Kingdoms
                 }
                 election.DetermineOfficialSupport();
                 return true;
-            }
-
-            if (!outcomeResolver.TryGetOutcome(voteData, election, objectManager, out DecisionOutcome selectedOutcome))
-            {
-                return false;
             }
 
             if (election._chooser == clan && election._decision.IsKingsVoteAllowed)

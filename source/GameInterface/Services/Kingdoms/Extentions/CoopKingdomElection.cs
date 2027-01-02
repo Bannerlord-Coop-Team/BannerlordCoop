@@ -14,7 +14,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
         private float? randomFloat;
 
         // AI rulers pay vanilla's price (null). Player rulers start at zero until they confirm an override price.
-        internal int? OverrideCostLimit { get; private set; }
+        private int? OverrideCostLimit { get; set; }
 
         public static readonly HashSet<KingdomDecision> _opponentProposedAllianceDecisions = new();
         public float RandomFloat
@@ -57,8 +57,16 @@ namespace GameInterface.Services.Kingdoms.Extentions
                 return;
             }
 
+            DetermineOfficialSupport();
             var popular = TaleWorlds.Core.Extensions.MaxBy(_possibleOutcomes, outcome => outcome.TotalSupportPoints);
             OverrideCostLimit = GetInfluenceRequiredToOverrideDecision(popular, _chosenOutcome);
+        }
+
+        internal int LimitOverrideCost(int finalCost)
+        {
+            return OverrideCostLimit is int limit
+                ? LimitOverrideCost(finalCost, limit, _chooser.Influence)
+                : finalCost;
         }
 
         internal static int LimitOverrideCost(int finalCost, int confirmedCost, float influence)

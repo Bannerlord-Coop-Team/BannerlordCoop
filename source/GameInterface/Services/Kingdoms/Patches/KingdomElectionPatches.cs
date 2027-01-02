@@ -36,9 +36,7 @@ internal class KingdomElectionPatches
 
     private static int LimitOverrideCost(int finalCost, KingdomElection election)
     {
-        if (election is not CoopKingdomElection { OverrideCostLimit: int limit }) return finalCost;
-
-        return CoopKingdomElection.LimitOverrideCost(finalCost, limit, election._chooser.Influence);
+        return election is CoopKingdomElection coop ? coop.LimitOverrideCost(finalCost) : finalCost;
     }
 
     [HarmonyPatch(typeof(KingdomElection), nameof(KingdomElection.OnPlayerSupport))]
