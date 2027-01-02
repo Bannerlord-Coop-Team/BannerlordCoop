@@ -8,15 +8,16 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
 
-/// <summary>Exercise the starter's pending callback and the server's release in the same network tick.</summary>
+/// <summary>Exercises the location controllers on both sides of a fight grant.</summary>
 public class LocationFightWithdrawalTests : SettlementTestEnvironment
 {
     public LocationFightWithdrawalTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GrantedFight_ReturnsSurvivingNpcToHostOnWinOrDisconnect(bool disconnect)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void GrantedFight_ReturnsSurvivingNpcToHost(bool disconnect, bool cancel)
     {
         var (instance, _) = CreateSettlement("A", "B");
         var clients = Clients.ToArray();
@@ -58,8 +59,14 @@ public class LocationFightWithdrawalTests : SettlementTestEnvironment
         }
         else
         {
-            starter.Instance.Call(() => complete(true));
-            Assert.True(Assert.Single(results));
+            starter.Instance.Call(() =>
+            {
+                if (cancel) starter.Controller.Fight.Cancel(results.Add);
+                // A late native finish must not turn an explicit cancellation into a win.
+                complete(true);
+            });
+            if (cancel) Assert.Empty(results);
+            else Assert.True(Assert.Single(results));
             Assert.Equal("A", GetAgentInfo(starter, id).CurrentAuthority);
         }
 
