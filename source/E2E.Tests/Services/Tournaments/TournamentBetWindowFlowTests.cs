@@ -36,12 +36,44 @@ public class TournamentBetWindowFlowTests : SyncTestBase
     {
     }
 
+    [Theory]
+    [InlineData(SessionId, 3, true)]
+    [InlineData(SessionId, 1, false)]
+    [InlineData("another-session", 3, false)]
+    public void LoadingDuringLiveMatch_ShowsCachedBallotOnlyForNewerRevisionOfSameSession(
+        string cachedSessionId, long cachedRevision, bool expectBallot)
+    {
+        EnvironmentInstance competitor = Clients.First();
+        string prizeId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+
+        competitor.Call(() =>
+        {
+            competitor.Resolve<IControllerIdProvider>().SetControllerId(CompetitorControllerId);
+            BannerManager.Initialize();
+            var controller = competitor.Resolve<TournamentUIController>();
+            var live = CreateSnapshot(TournamentSessionPhase.LiveMatch, 2);
+            var ballot = CreateSnapshot(TournamentSessionPhase.AwaitingChoices, cachedRevision, cachedSessionId);
+            Assert.True(controller.CacheSnapshot(ballot));
+
+            var viewModel = new CoopTournamentVM(
+                () => { },
+                CreateTournamentBehavior(competitor, prizeId, settlementId),
+                live,
+                controller);
+
+            Assert.Equal(expectBallot, viewModel.CanJoin);
+            Assert.Equal(!expectBallot, viewModel.IsCoopMatchActive);
+            viewModel.OnFinalize();
+        });
+    }
+
     [Fact]
     public void SpectatorReadyStartsMatch_ClosesCompetitorOpenBetWindow()
     {
         EnvironmentInstance competitor = Clients.First();
         EnvironmentInstance spectator = Clients.Skip(1).First();
-        TournamentSessionSnapshot waiting = CreateWaitingSnapshot();
+        TournamentSessionSnapshot waiting = CreateSnapshot(TournamentSessionPhase.AwaitingChoices, 1);
         RegisterSession(competitor, spectator, waiting);
         string prizeId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
@@ -143,7 +175,10 @@ public class TournamentBetWindowFlowTests : SyncTestBase
         return round;
     }
 
-    private static TournamentSessionSnapshot CreateWaitingSnapshot()
+    private static TournamentSessionSnapshot CreateSnapshot(
+        TournamentSessionPhase phase,
+        long revision,
+        string sessionId = SessionId)
     {
         TournamentContestantData[] contestants =
         {
@@ -182,13 +217,13 @@ public class TournamentBetWindowFlowTests : SyncTestBase
             Array.Empty<string>());
 
         return new TournamentSessionSnapshot(
-            SessionId,
+            sessionId,
             "bet-window-mission",
             "bet-window-town",
             "arena",
             "bet-window-prize",
-            TournamentSessionPhase.AwaitingChoices,
-            1,
+            phase,
+            revision,
             1,
             MatchId,
             CompetitorControllerId,
