@@ -66,6 +66,40 @@ public class TournamentBettingFlowTests : SyncTestBase
         Server.PumpGameThread();
     }
 
+    [Theory]
+    [InlineData(TournamentSessionPhase.LiveMatch, MatchId)]
+    [InlineData(TournamentSessionPhase.AwaitingChoices, "next-match")]
+    public void BetArrivingAfterBettingCloses_KeepsGoldAndPreviousWager(
+        TournamentSessionPhase phase,
+        string currentMatchId)
+    {
+        TournamentFixture fixture = CreateFixture();
+        NetworkTournamentBetResult first = PlaceBet(fixture, 40, 1);
+        TournamentSessionSnapshot current = CreateSnapshot(
+            fixture.TownId,
+            fixture.PrizeItemId,
+            fixture.BettorCharacterId,
+            fixture.OpponentCharacterId,
+            fixture.HumanOpponent,
+            phase,
+            fixture.WaitingSnapshot.Revision + 1,
+            currentMatchId);
+        Server.Call(() => Assert.True(Server.Resolve<ITournamentSessionRegistry>().ApplySnapshot(current)));
+
+        Server.NetworkSentMessages.Clear();
+        SendBet(fixture, 60, 2);
+
+        NetworkTournamentBetResult refused = Assert.Single(
+            Server.NetworkSentMessages.GetMessages<NetworkTournamentBetResult>());
+        Assert.False(refused.Accepted);
+        Assert.Equal(MatchId, refused.MatchId);
+        Assert.Equal(first.BettedDenars, refused.BettedDenars);
+        Assert.Equal(first.ExpectedPayout, refused.ExpectedPayout);
+        AssertGold(fixture, InitialGold - 40);
+
+        Server.PumpGameThread();
+    }
+
     [Fact]
     public void LosingLiveMatch_ForfeitsHeldBetWithoutRefund()
     {
@@ -356,7 +390,8 @@ public class TournamentBettingFlowTests : SyncTestBase
         string opponentCharacterId,
         bool humanOpponent,
         TournamentSessionPhase phase,
-        long revision)
+        long revision,
+        string matchId = MatchId)
     {
         TournamentContestantData[] contestants =
         {
@@ -382,7 +417,7 @@ public class TournamentBettingFlowTests : SyncTestBase
                 null)
         };
         var match = new TournamentMatchData(
-            MatchId,
+            matchId,
             RoundId,
             (int)TournamentMatch.MatchState.Started,
             1,
@@ -417,7 +452,7 @@ public class TournamentBettingFlowTests : SyncTestBase
             phase,
             revision,
             1,
-            MatchId,
+            matchId,
             BettorControllerId,
             humanOpponent ? new[] { OtherControllerId } : Array.Empty<string>(),
             contestants,
