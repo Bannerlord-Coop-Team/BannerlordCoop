@@ -18,10 +18,10 @@ using Missions.Data;
 using Missions.Agents.Packets;
 using Missions.Locations;
 using Missions.Services.Network;
+using SandBox;
 using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
@@ -46,12 +46,14 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly ILocationHostRegistry hostRegistry;
     private readonly ILocationOwnedAgentReplicator npcReplicator;
     private readonly ILocationPuppetSpawner npcPuppetSpawner;
+    private readonly ILocationControllerWithdrawalState withdrawalState;
     private readonly ILocationPopulationDirector populationDirector;
     private readonly ILocationAuthorityMigrator authorityMigrator;
     private readonly ILocationPartyAgentMap partyAgentMap;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
     private readonly ILocationConversationAgentGuard conversationAgentGuard;
     private readonly ILocationPartyPuppetRegistrar partyPuppetRegistrar;
+    private readonly LocationMissionCharacterDirector missionCharacters;
     private readonly ILocationNpcAuthorityState authorityState;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
@@ -73,6 +75,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IBattleAgentBudget agentBudget,
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationPartyPuppetRegistrar partyPuppetRegistrar,
+        ILocationMissionCharacters missionCharacters,
+        ILocationMissionCharacterSpawner missionCharacterSpawner,
         ILocationControllerWithdrawalState withdrawalState,
         IMissionContext missionContext,
         IMissionWeaponDataMapper missionWeaponDataMapper,
@@ -99,6 +103,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.conversationAgentGuard = conversationAgentGuard;
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
+        this.withdrawalState = withdrawalState;
+        withdrawalState.Withdrawn += DiscardPendingJoins;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single
@@ -108,6 +114,10 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             () => session.IsLocalHost);
         var bindingMap = new LocationAgentBindingMap();
         partyAgentMap = new LocationPartyAgentMap();
+        this.missionCharacters = new LocationMissionCharacterDirector(
+            missionCharacters, missionCharacterSpawner, session, hostRegistry, objectManager,
+            agent => TryRegisterOwnedAgent(session.OwnControllerId, agent, "mission character"),
+            agent => TryDespawnOwnedAgent(agent, LocationDespawnReason.Removed));
 
         npcReplicator = new LocationOwnedAgentReplicator(
             network, messageBroker, objectManager, coopMissionComponent, session, bindingMap, rosterBinder, spawnBatchCodec);
@@ -136,6 +146,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         if (fightRegistry.Current == fight) fightRegistry.Current = null;
         Cleanup(
             () => messageBroker.Unsubscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation),
+            () => withdrawalState.Withdrawn -= DiscardPendingJoins,
             fight.Dispose,
             npcReplicator.Dispose,
             npcPuppetSpawner.Dispose,
@@ -152,6 +163,9 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         npcReplicator.FlushPendingSpawns();
         npcReplicator.PollPointUsage();
         base.OnMissionTick(dt);
+
+        if (_localAgentRegistered && missionCharacters.Tick())
+            network.SendAll(BuildJoinInfo());
 
         // Mission.OnAgentCreated fires before the engine assigns Agent.Origin. Re-scan after the native tick so
         // companions spawned dynamically (for example by a passage transition) are registered once their
@@ -180,7 +194,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             _ => LocationDespawnReason.Removed
         };
         if (reason.IsCasualty()) fight.RecordCasualty(affectedAgent, reason);
-        if (TryDespawnOwnedCompanion(affectedAgent, reason)) return;
+        if (TryDespawnOwnedAgent(affectedAgent, reason)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, reason);
     }
@@ -189,7 +203,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         base.OnAgentDeleted(affectedAgent);
         if (IsMissionEnding() || BattleSpawnGate.IsReplicatedDeath(affectedAgent)) return;
-        if (TryDespawnOwnedCompanion(affectedAgent, LocationDespawnReason.Removed)) return;
+        if (TryDespawnOwnedAgent(affectedAgent, LocationDespawnReason.Removed)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, LocationDespawnReason.Removed);
     }
@@ -202,21 +216,19 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             || mission.CurrentState == Mission.State.Over;
     }
 
-    // Read on the network thread (HandleJoinInfo gate) and written on the main thread
-    // (TryRegisterLocalPartyAgents), so volatile to ensure the gate sees the flip promptly.
+    // Network callers use this to avoid blocking during loading. The game thread decides when to spawn.
     private volatile bool _localAgentRegistered;
     private bool _instanceRequested;
     private bool _spawningOwnedCompanions;
     // AgentDeathHandler may remove a killed agent from the shared registry before Mission.OnAgentRemoved.
-    // Retain companion ids here so passage exits and deaths can still be announced exactly once.
-    private readonly Dictionary<Agent, Guid> _ownedCompanionIds = new Dictionary<Agent, Guid>();
+    // Retain owned agent ids here so passage exits and deaths can still be announced exactly once.
+    private readonly Dictionary<Agent, Guid> _ownedAgentIds = new Dictionary<Agent, Guid>();
 
     // Join info can arrive before the local interior mission has finished setting up (teams/player
     // agent) — notably on a rejoin, where the kept-alive socket reconnects and delivers the peer's
     // join info almost immediately. Spawning a remote agent into a not-yet-initialized mission corrupts
     // team setup, so buffer early join info and drain it once we are ready (see TryRegisterLocalPartyAgents).
-    private readonly ConcurrentQueue<(NetPeer peer, NetworkMissionJoinInfo info)> _pendingJoinInfos
-        = new ConcurrentQueue<(NetPeer, NetworkMissionJoinInfo)>();
+    private readonly List<NetworkMissionJoinInfo> pendingJoinInfos = new();
 
     public override void OnRenderingStarted()
     {
@@ -369,7 +381,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         if (agentRegistry.TryGetAgentInfo(agent, out var existingInfo))
         {
             partyAgentMap.Record(existingInfo.AgentId);
-            RememberOwnedCompanion(agent, existingInfo.AgentId);
+            RememberOwnedAgent(agent, existingInfo.AgentId);
             return false;
         }
 
@@ -377,36 +389,36 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         if (!agentRegistry.TryRegisterAgent(controllerId, agentId, agent)) return false;
 
         partyAgentMap.Record(agentId);
-        RememberOwnedCompanion(agent, agentId);
+        RememberOwnedAgent(agent, agentId);
         Logger.Information("[LocationSync] Registered local {AgentType} {AgentId} for {ControllerId}",
             agentType, agentId, controllerId);
         return true;
     }
 
-    private void RememberOwnedCompanion(Agent agent, Guid agentId)
+    private void RememberOwnedAgent(Agent agent, Guid agentId)
     {
         if (!ReferenceEquals(agent, Agent.Main))
-            _ownedCompanionIds[agent] = agentId;
+            _ownedAgentIds[agent] = agentId;
     }
 
-    private bool TryDespawnOwnedCompanion(Agent agent, LocationDespawnReason reason)
+    private bool TryDespawnOwnedAgent(Agent agent, LocationDespawnReason reason)
     {
-        if (agent == null || !_ownedCompanionIds.TryGetValue(agent, out Guid agentId)) return false;
+        if (agent == null || !_ownedAgentIds.TryGetValue(agent, out Guid agentId)) return false;
 
         conversationAgentGuard.EndConversationWithAgent(agent);
-        _ownedCompanionIds.Remove(agent);
+        _ownedAgentIds.Remove(agent);
         coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
         network.SendAll(new NetworkDespawnLocationAgents(
             new[] { agentId },
             new[] { (byte)reason },
             new[] { string.Empty }));
-        Logger.Information("[LocationSync] Despawned local companion {AgentId} ({Reason})", agentId, reason);
+        Logger.Information("[LocationSync] Despawned local agent {AgentId} ({Reason})", agentId, reason);
         return true;
     }
 
     private bool IsKnownPartyAgent(Agent agent)
     {
-        if (IsOwnPartyAgent(agent)) return true;
+        if (IsOwnPartyAgent(agent) || missionCharacters.Contains(agent)) return true;
 
         return coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info) &&
                partyAgentMap.Contains(info.AgentId);
@@ -420,14 +432,14 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         return agent.Origin is PartyAgentOrigin origin && origin.Party == PartyBase.MainParty;
     }
 
+    private void DiscardPendingJoins(string controllerId)
+        => pendingJoinInfos.RemoveAll(join => join.ControllerId == controllerId);
+
     private void DrainPendingJoinInfos()
     {
-        if (_localAgentRegistered == false) return;
-
-        while (_pendingJoinInfos.TryDequeue(out var pending))
-        {
-            ProcessJoinInfo(pending.peer, pending.info);
-        }
+        foreach (var join in pendingJoinInfos)
+            GameThread.RunSafe(() => ProcessJoinInfo(join), context: nameof(DrainPendingJoinInfos));
+        pendingJoinInfos.Clear();
     }
 
     // The interior mission was opened locally. This controller is attached to the mission by the
@@ -485,7 +497,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             Agent agent = agentInfo.Agent;
             // The local controller may also be the elected ambient-NPC host. Those agents have their own
             // NetworkSpawnLocationAgents catch-up path with roster bindings; never leak them into party join info.
-            if (agent == null || !IsOwnPartyAgent(agent) || !(agent.Character is CharacterObject character)) continue;
+            bool isMissionCharacter = missionCharacters.Contains(agent);
+            if (agent == null || (!isMissionCharacter && !IsOwnPartyAgent(agent)) || !(agent.Character is CharacterObject character)) continue;
             if (!ReferenceEquals(agent, mainAgent) && (!agent.IsActive() || agent.Health <= 0)) continue;
             if (!objectManager.TryGetIdWithLogging(character, out var characterObjectId)) continue;
 
@@ -497,7 +510,9 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
                 isPlayer: ReferenceEquals(agent, mainAgent),
                 hasMount: agent.HasMount,
                 missionEquipmentData: PackMissionEquipmentData(agent.Equipment),
-                currentEquipment: new AgentEquipmentData(agent)));
+                currentEquipment: new AgentEquipmentData(agent),
+                locationEquipment: isMissionCharacter ? agent.SpawnEquipment : null,
+                isMissionCharacter: isMissionCharacter));
         }
 
         return new NetworkMissionJoinInfo(
@@ -532,6 +547,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     protected override void OnLeaving()
     {
+        missionCharacters.Clear();
         authorityState.EndMission();
         relayNetwork.SendAll(new NetworkMissionLeft(controllerIdProvider.ControllerId, instanceId));
         // Stop first: PlayerLeftLocation clears the peer mappings and stream marks the socket still uses.
@@ -541,21 +557,16 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     protected override void HandleJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
     {
-        // Spawning needs the interior mission fully set up (player agent + teams). On a rejoin the join
-        // info beats the mission setup, so buffer it and drain once we are ready (TryRegisterLocalPartyAgents).
-        // Re-check readiness after enqueuing to close the race with the main thread flipping it.
-        if (_localAgentRegistered == false)
+        // Queue and discard on the same game-thread FIFO as departure and re-entry. Do not block loading.
+        GameThread.RunSafe(() =>
         {
-            _pendingJoinInfos.Enqueue((netPeer, joinInfo));
-            Logger.Information("[LocationSync] Mission not ready — buffered join info for {ControllerId}", joinInfo.ControllerId);
-            DrainPendingJoinInfos();
-            return;
-        }
-
-        ProcessJoinInfo(netPeer, joinInfo);
+            if (withdrawalState.IsWithdrawn(joinInfo.ControllerId, out _)) return;
+            if (_localAgentRegistered) ProcessJoinInfo(joinInfo);
+            else pendingJoinInfos.Add(joinInfo);
+        }, blocking: _localAgentRegistered, context: nameof(HandleJoinInfo));
     }
 
-    private void ProcessJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
+    private void ProcessJoinInfo(NetworkMissionJoinInfo joinInfo)
     {
         foreach (var agentData in joinInfo.AiAgentData ?? Array.Empty<CoopAgentSpawnData>())
         {
@@ -576,16 +587,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         // player/companion instead of adopting it as settlement population.
         partyAgentMap.Record(agentData.AgentId);
 
-        // Keep spawn and registration in one queued action. A host-authority population replay can be in
-        // the same game-thread drain and must not see the spawned puppet before the registry can identify it.
-        GameThread.RunSafe(
-            () => ProcessAgentOnGameThread(controllerId, agentData),
-            blocking: true,
-            context: nameof(ProcessAgent));
-    }
-
-    private void ProcessAgentOnGameThread(string controllerId, CoopAgentSpawnData agentData)
-    {
         var agentRegistry = coopMissionComponent.AgentRegistry;
 
         // Dedupe across all peers: NAT punch can yield more than one connection to the same remote
@@ -607,13 +608,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             characterObject?.Name?.ToString() ?? "<unresolved>", agentData.AgentId, controllerId);
 
         bool registered = partyPuppetRegistrar.TrySpawnAndRegister(
-            () => SpawnAgentOnGameThread(
-                agentData.Position,
-                characterObject,
-                agentData.HasMount,
-                agentData.Health,
-                agentData.MissionEquipmentData,
-                agentData.HasCurrentEquipment ? agentData.CurrentEquipment : (AgentEquipmentData?)null),
+            () => SpawnAgentOnGameThread(agentData, characterObject),
             agentRegistry,
             controllerId,
             agentData.AgentId,
@@ -638,13 +633,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             agentData.AgentId, newAgent.Position, Mission.Current?.SceneName);
     }
 
-    private Agent SpawnAgentOnGameThread(
-        Vec3 startingPos,
-        CharacterObject character,
-        bool hasMount = false,
-        float health = -1f,
-        MissionEquipmentData missionEquipmentData = null,
-        AgentEquipmentData? currentEquipment = null)
+    private Agent SpawnAgentOnGameThread(CoopAgentSpawnData data, CharacterObject character)
     {
         // Skip this spawn if the remote hero hasn't fully synced. Building the agent
         // requires a usable character for body properties and equipment.
@@ -668,20 +657,24 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
             AgentBuildData agentBuildData = new AgentBuildData(character);
             agentBuildData.BodyProperties(character.GetBodyPropertiesMax());
-            agentBuildData.InitialPosition(startingPos);
-            agentBuildData.Team(Mission.Current.PlayerAllyTeam);
+            agentBuildData.InitialPosition(data.Position);
+            // Mission characters can fight the player. They start neutral and need a navigator for scripted AI.
+            agentBuildData.Team(data.IsMissionCharacter ? Team.Invalid : Mission.Current.PlayerAllyTeam);
             agentBuildData.InitialDirection(Vec2.Forward);
-            agentBuildData.NoHorses(ShouldDisableHorses(hasMount));
-            agentBuildData.Equipment(useBattleEquipment
+            agentBuildData.NoHorses(ShouldDisableHorses(data.HasMount));
+            agentBuildData.Equipment(data.LocationEquipment ?? (useBattleEquipment
                 ? character.FirstBattleEquipment
-                : character.FirstCivilianEquipment);
-            MissionEquipment missionEquipment = ResolveMissionEquipment(missionEquipmentData);
+                : character.FirstCivilianEquipment));
+            MissionEquipment missionEquipment = ResolveMissionEquipment(data.MissionEquipmentData);
             if (missionEquipment != null)
                 agentBuildData.MissionEquipment(missionEquipment);
             agentBuildData.TroopOrigin(new SimpleAgentOrigin(character, -1, null, default));
             agentBuildData.Controller(AgentControllerType.None);
-            agentBuildData.ClothingColor1(character.HeroObject.MapFaction.Color);
-            agentBuildData.ClothingColor2(character.HeroObject.MapFaction.Color2);
+            if (character.HeroObject?.MapFaction != null)
+            {
+                agentBuildData.ClothingColor1(character.HeroObject.MapFaction.Color);
+                agentBuildData.ClothingColor2(character.HeroObject.MapFaction.Color2);
+            }
 
             Agent agent;
             // Remote party puppets are not host-owned NPCs and must not be captured for replication.
@@ -690,10 +683,15 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
                 agent = Mission.Current.SpawnAgent(agentBuildData);
             }
 
-            if (health > 0)
-                agent.Health = health;
-            if (currentEquipment.HasValue)
-                currentEquipment.Value.Apply(agent);
+            if (data.IsMissionCharacter)
+            {
+                var component = agent.GetComponent<CampaignAgentComponent>();
+                if (component != null && component.AgentNavigator == null) component.CreateAgentNavigator();
+            }
+            if (data.Health > 0)
+                agent.Health = data.Health;
+            if (data.HasCurrentEquipment)
+                data.CurrentEquipment.Apply(agent);
             agent.FadeIn();
             return agent;
         }

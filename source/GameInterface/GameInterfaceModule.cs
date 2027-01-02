@@ -353,6 +353,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<LiveTestCommandDispatcher>().As<ILiveTestCommandDispatcher>().InstancePerDependency();
         builder.RegisterType<CoopModulePathResolver>().As<ICoopModulePathResolver>().InstancePerDependency();
         builder.RegisterType<FixedTownNpcService>().AsSelf().SingleInstance();
+        builder.RegisterType<LocationMissionCharacters>().As<ILocationMissionCharacters>().SingleInstance();
         builder.RegisterType<LocationNpcAuthorityState>().As<ILocationNpcAuthorityState>().SingleInstance();
         builder.RegisterType<LocationConversationClientState>()
             .As<ILocationConversationClientState>()

@@ -11,8 +11,8 @@ namespace GameInterface.Services.Locations.Patches;
 /// <see cref="ILocationNpcAuthorityState.ShouldSuppressNativeSpawns"/> holds (SR-012/SR-013): a coop location
 /// mission is active and this client is not (yet) the confirmed NPC host. The host's assignment
 /// lifts the suppression and the population director runs the pass explicitly; non-hosts receive the
-/// host's agents as replicated puppets instead. The sole exception is the local player's companion
-/// roster entries: their owning client spawns those natively and replicates them as party puppets.
+/// host's agents as replicated puppets instead. The player's own companions and
+/// mission characters spawn locally and replicate as party puppets.
 /// <para>
 /// Seam inventory is decompile-verified (doc/SettlementRequirements.md V1–V3, R2). Every target is
 /// void or null-tolerated at its call sites; <c>SpawnWanderingAgentWithInitialFrame</c> is
@@ -36,8 +36,9 @@ internal class LocationNativeSpawnSuppressionPatches
     [HarmonyPriority(Priority.High)]
     private static bool SkipSpawnDefaultLocationCharacter(LocationCharacter locationCharacter)
         => ShouldAllowDefaultLocationSpawn(
-            LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter),
-            !IsNativeSpawnAllowed());
+               LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter),
+               !IsNativeSpawnAllowed()) ||
+           (ContainerProvider.TryResolve<ILocationMissionCharacters>(out var missionCharacters) && missionCharacters.IsSpawning(locationCharacter));
 
     internal static bool ShouldAllowDefaultLocationSpawn(bool isOwnedCompanion, bool suppressNativeSpawns)
         => isOwnedCompanion || !suppressNativeSpawns;

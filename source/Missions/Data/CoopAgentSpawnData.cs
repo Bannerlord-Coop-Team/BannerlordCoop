@@ -1,6 +1,7 @@
 ﻿using ProtoBuf;
 using Missions.Agents.Packets;
 using System;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 
 namespace Missions.Data;
@@ -29,6 +30,11 @@ public class CoopAgentSpawnData
     public readonly AgentEquipmentData CurrentEquipment;
     [ProtoMember(9)]
     public readonly bool HasCurrentEquipment;
+    // Temporary characters share their owner's lifecycle. Their battle/civilian choice can differ from the party's.
+    [ProtoMember(10)]
+    public readonly Equipment LocationEquipment;
+    [ProtoMember(11)]
+    public readonly bool IsMissionCharacter;
 
     public CoopAgentSpawnData(
         Guid agentId,
@@ -38,7 +44,9 @@ public class CoopAgentSpawnData
         bool isPlayer,
         bool hasMount = false,
         MissionEquipmentData missionEquipmentData = null,
-        AgentEquipmentData? currentEquipment = null)
+        AgentEquipmentData? currentEquipment = null,
+        Equipment locationEquipment = null,
+        bool isMissionCharacter = false)
     {
         AgentId = agentId;
         CharacterObjectId = characterObjectId;
@@ -49,5 +57,7 @@ public class CoopAgentSpawnData
         MissionEquipmentData = missionEquipmentData;
         CurrentEquipment = currentEquipment.GetValueOrDefault();
         HasCurrentEquipment = currentEquipment.HasValue;
+        LocationEquipment = locationEquipment;
+        IsMissionCharacter = isMissionCharacter;
     }
 }
