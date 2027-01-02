@@ -40,14 +40,15 @@ internal sealed class FamilyFeudFight
     public static void Cancel(Quest quest)
     {
         if (!Attempts.TryGetValue(quest, out var attempt)) return;
+        attempt.Unsubscribe();
         try
         {
-            attempt.fight.Cancel(attempt.Finished);
+            // Cancel hands the NPC back to the host. The starter won't receive the server's snapshot.
+            if (Mission.Current != null) attempt.Restore();
         }
         finally
         {
-            attempt.Unsubscribe();
-            if (Mission.Current != null) attempt.Restore();
+            attempt.fight.Cancel(attempt.Finished);
         }
     }
 
