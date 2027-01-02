@@ -349,7 +349,7 @@ public class LocationOwnedAgentReplicator : ILocationOwnedAgentReplicator
                 agentId,
                 movementId,
                 agent,
-                Math.Max(0, session.HostEpoch - 1L)))
+                session.AuthorityRevision))
             return;
 
         bindingMap.Record(agentId, binding);

@@ -176,7 +176,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         if (disposed || active == null || payload.What.InstanceId != session.InstanceId) return;
         foreach (var fighter in active.Fighters)
             if (fighter.IsNpc && registry.TryGetAgentInfo(fighter.AgentId, out var info) && info.Agent?.IsActive() == true)
-                SetAuthority(info, active.StarterId);
+                migrator.TransferNpc(info, active.StarterId);
     }
 
     public void Request(List<Agent> allies, List<Agent> enemies,
@@ -283,8 +283,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 oldTeams[agent] = (agent.Team, fighter.AgentId);
                 spawner.SetFighting(info.AgentId, true);
                 Prepare(agent);
-                if (fighter.IsNpc) SetAuthority(info, message.StarterId);
-                // Vanilla ForceAgentForFight assumes the group exists, including on former puppets.
+                if (fighter.IsNpc) migrator.TransferNpc(info, message.StarterId);
+                // Revive settlement AI first. A pre-existing alarmed group would skip adding the settlement behaviors.
                 agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
             }
 
@@ -448,7 +448,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         {
             oldTeams.Add(agent, (agent.Team, fighter.AgentId));
             Prepare(agent);
-            if (fighter.IsNpc) SetAuthority(info, active.StarterId);
+            if (fighter.IsNpc) migrator.TransferNpc(info, active.StarterId);
             agent.SetTeam(fighter.PlayerSide ? Mission.Current.PlayerTeam : Mission.Current.PlayerEnemyTeam, sync: false);
         }
         agent.HealthLimit = fighter.HealthLimit;
@@ -467,20 +467,9 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             if (!session.IsOwn(active.StarterId))
                 agent.SetTeam(pair.Value.Team, sync: false);
             if (!party.Contains(info.AgentId) && session.HostControllerId != null)
-                SetAuthority(info, session.HostControllerId);
+                migrator.TransferNpc(info, session.HostControllerId);
         }
         oldTeams.Clear();
         active = null;
-    }
-
-    private void SetAuthority(CoopAgentInfo info, string controllerId)
-    {
-        // A borrowed fighter can keep its controller across migration. Advance its epoch even then.
-        bool changed = info.CurrentAuthority != controllerId;
-        if (!registry.TryTransferAuthority(controllerId, info.AgentId, session.HostEpoch - 1L) || !changed) return;
-        if (session.IsOwn(controllerId))
-            migrator.ReviveSettlementAi(info.Agent, info.AgentId, reconnectPointUse: false);
-        else
-            info.Agent.Controller = AgentControllerType.None;
     }
 }
