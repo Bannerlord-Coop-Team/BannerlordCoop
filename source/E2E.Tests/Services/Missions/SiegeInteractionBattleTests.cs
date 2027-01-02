@@ -9,6 +9,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
 using GameInterface;
+using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
@@ -16,8 +17,10 @@ using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
+using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Patches;
@@ -121,9 +124,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         });
     }
 
-    private InteractionContext StartWalls(bool defenderInside, bool defenderOffline = false)
+    private InteractionContext StartWalls(bool defenderInside, bool defenderOffline = false, bool includeAiParties = true)
     {
-        var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: true);
+        var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: includeAiParties);
         const string engineId = "e2e_walls_engine";
         foreach (var instance in Clients.Append(Server))
             instance.Call(() => EnsureRangedEngineType(engineId));
@@ -132,9 +135,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
             SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(engineId));
             var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
-            var garrison = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
             defender._currentSettlement = defenderInside ? mapEvent.MapEventSettlement : null;
-            garrison._currentSettlement = mapEvent.MapEventSettlement;
+            if (battle.DefenderAiPartyId != null)
+                Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId)._currentSettlement = mapEvent.MapEventSettlement;
             if (defenderOffline) Server.Resolve<IPlayerManager>().ClearPeer(Clients.ElementAt(1).NetPeer);
         }, MapEventDisabledMethods);
         RequestSiegeMission(battle, expectedStarts: defenderOffline ? 1 : 2);
@@ -224,7 +227,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void Walls_AnotherPartyStartsAfterRetreat_TheReturningDefendersReserveMovesOutside()
+    public void Walls_AnotherPartyStartsAfterRetreat_DefenderStaysOutAndReservesDeployOutside()
     {
         var battle = StartWalls(defenderInside: true);
         var clients = Clients.ToArray();
@@ -234,6 +237,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("outsider", out var other));
         AddReinforcement(battle.MapEventId, BattleSideEnum.Attacker, 3, other.MobilePartyId);
         clients[1].InternalMessages.Clear();
+        clients[2].InternalMessages.Clear();
         Server.Call(() =>
         {
             Server.SimulateMessage(clients[2].NetPeer, new NetworkBattleStartRequest(
@@ -246,7 +250,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var inherited = builder.GetOwnedReserves(mapEvent, "attacker", isHost: true, absentControllers: new[] { "defender" });
             Assert.True(Assert.Single(inherited.SelectMany(side => side.Parties), p => p.PartyId == party.PartyId).DeployOutside);
         }, MapEventDisabledMethods);
-        Assert.True(Assert.Single(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
+        Assert.Empty(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        Assert.True(Assert.Single(clients[2].InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
     }
 
     [Fact]
@@ -562,6 +567,225 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartAttackMission>());
     }
 
+    private InteractionContext RetreatBothPlayersFromSiege()
+    {
+        var battle = StartWalls(defenderInside: true, includeAiParties: false);
+        var attacker = Clients.First();
+        var defender = Clients.ElementAt(1);
+        Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 0));
+        Server.SimulateMessage(defender.NetPeer, new NetworkMissionEntered("defender", battle.MapEventId, 0));
+        Server.SimulateMessage(defender.NetPeer, new NetworkBattleRetreated(battle.MapEventId));
+        Server.SimulateMessage(defender.NetPeer, new NetworkMissionLeft("defender", battle.MapEventId));
+        Server.SimulateMessage(attacker.NetPeer, new NetworkBattleRetreated(battle.MapEventId));
+        Server.SimulateMessage(attacker.NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
+
+        return battle;
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_RetryBeforeEntryResendsOnlyToTheRequester()
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        RequestSiegeMission(battle, expectedStarts: 1);
+
+        var retry = Assert.Single(RequestSiegeMission(battle, expectedStarts: 1));
+
+        Assert.False(retry.IsLateJoin);
+        Assert.Single(Clients.First().InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        Assert.Empty(Clients.ElementAt(1).InternalMessages.GetMessages<NetworkStartSiegeMission>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_OnlyReadmitsTheRetreatedPlayerWhoRequestsEntry()
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        var defender = Clients.ElementAt(1);
+        Server.InternalMessages.Clear();
+        RequestSiegeMission(battle, expectedStarts: 1);
+
+        Assert.Equal("attacker", Assert.Single(Server.InternalMessages.GetMessages<BattleJoinAccepted>()).ControllerId);
+        Assert.False(Assert.Single(attacker.InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
+        Assert.Empty(defender.InternalMessages.GetMessages<NetworkAddBattleParty>());
+        Assert.Empty(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        var mode = Assert.Single(defender.InternalMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.Equal((int)BattleStartMode.Mission, mode.Mode);
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_HostFieldsTheMenuPlayersTroops_AndTheReturningPlayerTakesOnlyTheRemainder()
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        var defender = Clients.ElementAt(1);
+        RequestSiegeMission(battle, expectedStarts: 1);
+
+        var previousOptions = ModConfigProvider.ModOptions;
+        try
+        {
+            ModConfigProvider.LoadModConfig(new ModOptionsData { PreferredBattleHosts = new List<string> { "defender" } });
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+            AssertHost(Server, battle.MapEventId, "attacker");
+
+            // The only defenders belong to the player still at the menu.
+            var reserves = LatestReserveSnapshot(attacker, battle.MapEventId);
+            var defenders = Assert.Single(reserves, reserve => reserve.Side == (int)BattleSideEnum.Defender);
+            var adopted = Assert.Single(defenders.Parties);
+            Assert.Equal(DefenderPlayerTroops, adopted.Entries.Length - adopted.SuppliedCount);
+            Assert.False(adopted.IsReceiverPlayerParty);
+            Assert.True(adopted.DeployOutside);
+
+            const int supplied = 2;
+            Server.SimulateMessage(attacker.NetPeer, new NetworkBattleSupplyProgress(battle.MapEventId,
+                new[] { new SupplyProgressEntry(adopted.PartyId, supplied) }));
+            var casualty = adopted.Entries[0];
+            Server.SimulateMessage(attacker.NetPeer, new NetworkRequestBattleCasualty(
+                adopted.PartyId, casualty.CharacterId, wounded: false, troopSeed: casualty.Seed));
+
+            defender.Call(() => defender.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId,
+                battle.DefenderPlayerPartyId)), MapEventDisabledMethods);
+            Assert.True(Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>()).IsLateJoin);
+            Server.Call(() =>
+            {
+                var tracker = Server.Resolve<IRetreatedMapEventPartyTracker>();
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var party = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId).Party;
+                Assert.True(tracker.RequiresExplicitEntry(mapEvent, party));
+                Server.SimulateMessage(defender.NetPeer, new NetworkMissionEntered("defender", battle.MapEventId, 1));
+                Assert.False(tracker.RequiresExplicitEntry(mapEvent, party));
+            });
+            EnterBattle(defender, battle.MapEventId);
+
+            var refreshed = LatestReserveSnapshot(attacker, battle.MapEventId);
+            Assert.Empty(Assert.Single(refreshed, reserve => reserve.Side == (int)BattleSideEnum.Defender).Parties);
+            var returned = LatestReserveSnapshot(defender, battle.MapEventId);
+            AssertReserveParty(returned, adopted.PartyId, BattleSideEnum.Defender, DefenderPlayerTroops - supplied);
+            Assert.True(Assert.Single(returned.SelectMany(side => side.Parties), p => p.IsReceiverPlayerParty).DeployOutside);
+            Server.Call(() => Assert.Equal(DefenderPlayerTroops - 1,
+                Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId).MemberRoster.TotalManCount));
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
+    }
+
+    [Theory]
+    [InlineData(BattleState.DefenderVictory, "attacker", "defender")]
+    [InlineData(BattleState.AttackerVictory, "defender", "attacker")]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_DefendersFightWithoutTheirPlayer_WinnerCapturesTheLoser(
+        BattleState result, string loserId, string winnerId)
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        Server.Call(() =>
+        {
+            // SeedParty clears both leaders. Trait XP needs each party's leader before capture runs.
+            var players = Server.Resolve<IPlayerManager>();
+            foreach (var controllerId in new[] { loserId, winnerId })
+            {
+                Assert.True(players.TryGetPlayer(controllerId, out var player));
+                var hero = Server.GetRegisteredObject<Hero>(player.HeroId);
+                var party = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                using (new AllowedThread())
+                {
+                    party.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+                    hero.PartyBelongedTo = party;
+                    party.ChangePartyLeader(hero);
+                }
+            }
+        }, MapEventDisabledMethods);
+
+        try
+        {
+            RequestSiegeMission(battle, expectedStarts: 1);
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+
+            Server.Call(() =>
+            {
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
+                Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().RequiresExplicitEntry(mapEvent, defender.Party));
+                var players = Server.Resolve<IPlayerManager>();
+                Assert.True(players.TryGetPlayer(loserId, out var loser));
+                Assert.True(players.TryGetPlayer(winnerId, out var winner));
+                var prisoner = Server.GetRegisteredObject<Hero>(loser.HeroId);
+                var captor = Server.GetRegisteredObject<MobileParty>(winner.MobilePartyId);
+
+                mapEvent.BattleState = result;
+
+                Assert.True(prisoner.IsPrisoner);
+                Assert.Same(captor.Party, prisoner.PartyBelongedToAsPrisoner);
+            }, VictoryConclusionDisabledMethods());
+
+            var victory = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>(),
+                message => message.PlayerSide == message.WinningSide);
+            Assert.Equal(victory.PlayerMapEventPartyId, Assert.Single(victory.PlayerLootData.LootedItems.Keys));
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-054")]
+    public void SiegeReassault_LastPlayerLeaves_OnlyAReportedResultKeepsTheMenuPartyInTheFight(bool reported)
+    {
+        var battle = RetreatBothPlayersFromSiege();
+        var attacker = Clients.First();
+        try
+        {
+            RequestSiegeMission(battle, expectedStarts: 1);
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+
+            Server.Call(() =>
+            {
+                var tracker = Server.Resolve<IRetreatedMapEventPartyTracker>();
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var party = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId).Party;
+                Assert.False(tracker.IsRetreated(mapEvent, party));
+
+                if (reported)
+                {
+                    // A pending join keeps the host's report from concluding before the mission empties.
+                    var defender = Clients.ElementAt(1);
+                    Server.SimulateMessage(defender.NetPeer, new NetworkBattleStartRequest(
+                        "pending", (int)BattleStartMode.Mission, battle.MapEventId, battle.DefenderPlayerPartyId));
+                    Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+                    Assert.True(Server.Resolve<IBattleHostRegistry>().TryGet(battle.MapEventId, out var host));
+                    Server.SimulateMessage(attacker.NetPeer, new NetworkBattleResultReady(
+                        battle.MapEventId, BattleState.AttackerVictory, host.Epoch));
+                    Assert.Single(Server.InternalMessages.GetMessages<BattleResolvedStateRecorded>());
+                }
+                else
+                {
+                    Server.SimulateMessage(attacker.NetPeer, new NetworkBattleRetreated(battle.MapEventId));
+                }
+
+                Server.SimulateMessage(attacker.NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
+                Assert.True(tracker.RequiresExplicitEntry(mapEvent, party));
+                Assert.Equal(!reported, tracker.IsRetreated(mapEvent, party));
+            }, MapEventDisabledMethods);
+            AssertNoHost(Server, battle.MapEventId);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
+    }
+
     private NetworkStartSiegeMission[] RequestSiegeMission(InteractionContext battle, int expectedStarts = 2)
     {
         Server.NetworkSentMessages.Clear();
@@ -826,6 +1050,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 broker,
                 client.ObjectManager,
                 client.Resolve<IPlayerManager>(),
+                client.Resolve<IRetreatedMapEventPartyTracker>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 client.Resolve<IBattleMissionInitializerResolver>(),
@@ -1099,6 +1324,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 broker,
                 client.ObjectManager,
                 client.Resolve<IPlayerManager>(),
+                client.Resolve<IRetreatedMapEventPartyTracker>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 resolver,

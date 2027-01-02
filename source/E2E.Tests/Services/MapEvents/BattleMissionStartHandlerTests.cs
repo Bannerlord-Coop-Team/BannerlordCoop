@@ -11,6 +11,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
@@ -354,6 +355,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     private BattleMissionStartHandler CreateStartHandler(IMessageBroker broker, IBattleTroopReserveBuilder reserveBuilder)
     {
         return new BattleMissionStartHandler(broker, Server.ObjectManager, Server.Resolve<IPlayerManager>(),
+            Server.Resolve<IRetreatedMapEventPartyTracker>(),
             Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
             reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<ISiegeDeploymentRoster>());
     }
@@ -440,6 +442,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 messageBroker,
                 client.ObjectManager,
                 client.Resolve<IPlayerManager>(),
+                client.Resolve<IRetreatedMapEventPartyTracker>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 missionInitializerResolver,
@@ -572,7 +575,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
                 using var messageBroker = new MessageBroker();
                 using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
-                    client.Resolve<IPlayerManager>(), client.Resolve<INetwork>(),
+                    client.Resolve<IPlayerManager>(), client.Resolve<IRetreatedMapEventPartyTracker>(), client.Resolve<INetwork>(),
                     client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<ISiegeDeploymentRoster>());
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
@@ -653,6 +656,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     messageBroker,
                     client.ObjectManager,
                     client.Resolve<IPlayerManager>(),
+                    client.Resolve<IRetreatedMapEventPartyTracker>(),
                     client.Resolve<INetwork>(),
                     client.Resolve<IMapEventLogger>(),
                     missionInitializerResolver,

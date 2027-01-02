@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Participation;
 using TaleWorlds.Core;
 using GameInterface.Services.SiegeEvents;
 using Moq;
@@ -26,6 +27,7 @@ public class BattleMissionStartHandlerTests
             messageBroker,
             null!,
             null!,
+            Mock.Of<IRetreatedMapEventPartyTracker>(),
             null!,
             null!,
             null!,

@@ -20,6 +20,7 @@ using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
@@ -1002,6 +1003,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
+                Server.Resolve<IRetreatedMapEventPartyTracker>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
@@ -1063,6 +1065,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
+                Server.Resolve<IRetreatedMapEventPartyTracker>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),

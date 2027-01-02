@@ -10,6 +10,7 @@ using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEventSides.Messages;
@@ -57,6 +58,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly INetwork network;
     private readonly IMapEventLogger mapEventLogger;
     private readonly IBattleMissionInitializerResolver missionInitializerResolver;
@@ -83,6 +85,7 @@ internal class BattleMissionStartHandler : IHandler
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         IPlayerManager playerManager,
+        IRetreatedMapEventPartyTracker retreatedPartyTracker,
         INetwork network,
         IMapEventLogger mapEventLogger,
         IBattleMissionInitializerResolver missionInitializerResolver,
@@ -95,6 +98,7 @@ internal class BattleMissionStartHandler : IHandler
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.retreatedPartyTracker = retreatedPartyTracker;
         this.network = network;
         this.mapEventLogger = mapEventLogger;
         this.missionInitializerResolver = missionInitializerResolver;
@@ -374,7 +378,7 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 operation = "snapshot mission participants";
-                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
+                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent, controllerId);
 
                 if (!isLateJoin && missionStartMessage is NetworkStartSiegeMission)
                     siegeDeployment.RecordStart(payload.What.MapEventId, mapEvent,
@@ -429,7 +433,8 @@ internal class BattleMissionStartHandler : IHandler
 
         // A client still on the walls scoreboard drops the first keep start. Refresh only
         // its membership and reservation, without preparing either side's troops again.
-        var retry = GetMissionParticipants(request.MapEventId, mapEvent).Where(p => p.Peer == requester).ToList();
+        var retry = GetMissionParticipants(request.MapEventId, mapEvent, controllerId)
+            .Where(p => p.Peer == requester).ToList();
         if (retry.Count != 1)
         {
             Logger.Warning("Cannot resend siege start for {MapEventId}: missing participant {Controller}", request.MapEventId, controllerId);
@@ -468,7 +473,8 @@ internal class BattleMissionStartHandler : IHandler
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
     // and a ship-less player in a naval battle is left out.
-    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
+    private IReadOnlyList<MissionParticipant> GetMissionParticipants(
+        string mapEventId, MapEvent mapEvent, string requestingControllerId)
     {
         var participants = new List<MissionParticipant>();
         foreach (var player in playerManager.Players)
@@ -483,6 +489,10 @@ internal class BattleMissionStartHandler : IHandler
             {
                 continue;
             }
+
+            // Retreat leaves the party in the map event so it can choose to fight again.
+            if (player.ControllerId != requestingControllerId && retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
+                continue;
 
             if (mapEvent.EventType == MapEvent.BattleTypes.Hideout &&
                 hideoutRaids?.IsAdmitted(mapEvent, party) != true)

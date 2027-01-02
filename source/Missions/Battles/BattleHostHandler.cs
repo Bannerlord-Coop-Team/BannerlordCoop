@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
@@ -68,6 +69,7 @@ internal class BattleHostHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
@@ -101,8 +103,7 @@ internal class BattleHostHandler : IHandler
         // Mission-ready players of a hideout battle waiting for its assault leader to be elected host, in arrival order
         public readonly List<HostEndpoint> HideoutHostCandidates = new List<HostEndpoint>();
         public DateTime HideoutLeaderWaitStartedUtc;
-        // Left this battle and have not entered it again, however they left; only the hideout leader wait and the
-        // preferred host hold read it, since a graceful hideout leaver is neither withdrawn nor absent
+        // Includes graceful hideout leavers who count as neither withdrawn nor absent.
         public readonly HashSet<string> DepartedControllers = new HashSet<string>();
     }
 
@@ -241,6 +242,7 @@ internal class BattleHostHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IPlayerManager playerManager,
+        IRetreatedMapEventPartyTracker retreatedPartyTracker,
         IBattleHostRegistry hostRegistry,
         IControllerIdProvider controllerIdProvider,
         IBattleTroopReserveBuilder reserveBuilder,
@@ -256,6 +258,7 @@ internal class BattleHostHandler : IHandler
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.retreatedPartyTracker = retreatedPartyTracker;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.reserveBuilder = reserveBuilder;
@@ -402,7 +405,7 @@ internal class BattleHostHandler : IHandler
                 return;
             }
 
-            MarkPresent(mapEventId, requesterId);
+            MarkPresent(mapEventId, mapEvent, requesterId);
 
             var decision = preferredHostHold.Request(mapEventId, requesterId, requester,
                 payload.What.HideoutStateReady, player => IsLoadingPreferredHost(mapEventId, mapEvent, player));
@@ -575,7 +578,7 @@ internal class BattleHostHandler : IHandler
                 return;
             }
 
-            MarkPresent(mapEventId, requesterId);
+            MarkPresent(mapEventId, mapEvent, requesterId);
 
             // A request from a member that had DROPPED is its re-entry (BR-033): take its parties back out
             // of the host's reserve scope BEFORE computing the reply — the returner's grant below must carry
@@ -688,6 +691,8 @@ internal class BattleHostHandler : IHandler
         if (mapEvent.IsHideoutBattle) return;
         var state = GetOrCreateRuntimeState(mapEventId);
         if (!state.WithdrawnControllers.Add(controllerId)) return;
+        // A retreated player starts the next assault absent. Withdrawing now takes their party back from the host.
+        state.AbsentControllers.Remove(controllerId);
         if (state.HealthWithdrawals.Any(value => value.ControllerId == controllerId)) return;
         var pending = new PendingHealthWithdrawal { ControllerId = controllerId };
         foreach (var party in mapEvent.AttackerSide.Parties.Concat(mapEvent.DefenderSide.Parties))
@@ -785,9 +790,26 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
+
         // A deferred return can grant host reserves before the promoted player requests them.
-        RememberHostPeer(mapEventId, requesterId, requester);
-        SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
+        bool isHost = hostRegistry.TryGet(mapEventId, out var assignment) && assignment.HostControllerId == requesterId;
+        if (isHost)
+            GetOrCreateRuntimeState(mapEventId).HostEndpoint = new HostEndpoint { ControllerId = requesterId, Peer = requester };
+
+        var reserves = BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides);
+        if (isHost)
+        {
+            foreach (var party in reserves.SelectMany(side => side.Parties))
+            {
+                if (party.IsReceiverPlayerParty) continue;
+                if (party.Entries.Length == 0) continue;
+                if (!objectManager.TryGetObjectWithLogging<MapEventParty>(party.PartyId, out var eventParty)) continue;
+
+                retreatedPartyTracker.MarkFieldedByHost(mapEvent, eventParty.Party);
+            }
+        }
+
+        SendSideReserves(requester, mapEventId, reserves);
     }
 
     // [Server, game thread] The per-side reserve messages a requester's grant/refresh consists of, at the
@@ -877,19 +899,6 @@ internal class BattleHostHandler : IHandler
 
             SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: true);
         }
-    }
-
-    /// <summary>[Server, game thread] Record the current host's live peer when granting its reserves.</summary>
-    private void RememberHostPeer(string mapEventId, string requesterId, NetPeer requester)
-    {
-        if (!hostRegistry.TryGet(mapEventId, out var assignment) || assignment.HostControllerId != requesterId)
-            return;
-
-        GetOrCreateRuntimeState(mapEventId).HostEndpoint = new HostEndpoint
-        {
-            ControllerId = requesterId,
-            Peer = requester,
-        };
     }
 
     /// <summary>
@@ -1187,14 +1196,15 @@ internal class BattleHostHandler : IHandler
                 // SAME map event re-flattens every party (the AI/enemy parties the host had been fielding
                 // included). Otherwise their supplied pointers stay at the end and only the re-flattened
                 // rejoiner's party re-spawns.
-                if (!leavingWalls && objectManager.TryGetObject<MapEvent>(mapEventId, out var abandonedEvent))
+                MapEvent abandonedEvent = null;
+                if (!leavingWalls && objectManager.TryGetObject(mapEventId, out abandonedEvent))
                 {
                     if (TryFinalizeAbandonedHideout(mapEventId, abandonedEvent)) return;
                     reserveBuilder.ForgetMapEvent(abandonedEvent, preserveHealth: true);
                 }
 
                 // Battle over as far as this instance is concerned — drop its scope bookkeeping with it.
-                ClearBattleRecords(mapEventId);
+                ClearBattleRecords(mapEventId, abandonedEvent);
                 return;
             }
 
@@ -1465,10 +1475,26 @@ internal class BattleHostHandler : IHandler
         return true;
     }
 
+    // On a fresh assault the host fields the parties of players who stayed at the encounter menu.
+    private void MarkRetreatedPlayersAbsent(MapEvent mapEvent, BattleRuntimeState state)
+    {
+        foreach (var player in playerManager.Players)
+        {
+            if (state.WithdrawnControllers.Contains(player.ControllerId)) continue;
+            if (state.DepartedControllers.Contains(player.ControllerId)) continue;
+            if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party)) continue;
+            if (retreatedPartyTracker.RequiresExplicitEntry(mapEvent, party.Party))
+                state.AbsentControllers.Add(player.ControllerId);
+        }
+    }
+
     // A controller entering the battle is present again, which also ends an earlier withdrawal.
-    private void MarkPresent(string mapEventId, string controllerId)
+    private void MarkPresent(string mapEventId, MapEvent mapEvent, string controllerId)
     {
         var runtimeState = GetOrCreateRuntimeState(mapEventId);
+        if (runtimeState.PresentControllers.Count == 0)
+            MarkRetreatedPlayersAbsent(mapEvent, runtimeState);
+
         runtimeState.PresentControllers.Add(controllerId);
         runtimeState.WithdrawnControllers.Remove(controllerId);
         runtimeState.DepartedControllers.Remove(controllerId);
@@ -1517,10 +1543,15 @@ internal class BattleHostHandler : IHandler
 
     // [Server, game thread] The battle instance ended (empty, or a hideout abandoned without a host): drop its per-battle
     // bookkeeping and the host's result with it. Pending returns die too; the succession keeps the epoch watermark.
-    private void ClearBattleRecords(string mapEventId)
+    private void ClearBattleRecords(string mapEventId, MapEvent mapEvent)
     {
-        battleRuntimeStates.Remove(mapEventId);
+        bool hadInstance = battleRuntimeStates.Remove(mapEventId);
         preferredHostHold.Clear(mapEventId);
+
+        // An empty mission can still conclude from the host's report after the last player leaves.
+        if (hadInstance && mapEvent != null && !succession.TryGetReportedResult(mapEventId, out _))
+            retreatedPartyTracker.ResetHostFieldedParties(mapEvent);
+
         succession.ForgetResult(mapEventId);
     }
 
@@ -1544,7 +1575,7 @@ internal class BattleHostHandler : IHandler
         hostRegistry.Remove(mapEventId);
         if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
-        ClearBattleRecords(mapEventId);
+        ClearBattleRecords(mapEventId, mapEvent);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;
     }

@@ -1072,6 +1072,50 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    [Trait("Requirement", "BR-054")]
+    public void NavalDisconnect_PlayerAtTheMenuWithdrawsTheirPartyFromTheNewHost()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("host-ctrl", "returner-ctrl");
+        var host = Clients.First();
+        var returner = Clients.ElementAt(1);
+        var players = Server.Resolve<IPlayerManager>();
+        Server.Call(() =>
+        {
+            Server.GetRegisteredObject<MapEvent>(mapEventId).Position =
+                new CampaignVec2(TaleWorlds.Library.Vec2.Zero, isOnLand: false);
+            players.BindRegisteredPeer("host-ctrl", host.NetPeer);
+            players.BindRegisteredPeer("returner-ctrl", returner.NetPeer);
+        });
+        GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
+        var partyId = GetMapEventPartyId(mapEventId, partyIds[1]);
+
+        try
+        {
+            EnterBattle(returner, mapEventId);
+            DepartBattle("returner-ctrl", mapEventId, wasRetreat: true, isInstanceEmpty: true);
+            int baseline = FeedBaseline(host, mapEventId);
+            EnterBattle(host, mapEventId);
+            Assert.Contains(partyId, LatestSideParties(FeedsSince(host, mapEventId, baseline), BattleSideEnum.Defender));
+
+            DisconnectFromMapEvent("returner-ctrl", mapEventId);
+            Server.Call(() => players.ClearPeer(returner.NetPeer));
+            var snapshot = Assert.Single(host.InternalMessages.GetMessages<NetworkRequestBattleTroopHealth>());
+            Assert.Equal(partyId, Assert.Single(snapshot.PartyIds));
+            Server.SimulateMessage(host.NetPeer, new NetworkBattleTroopHealth(
+                mapEventId, partyId, survivors: null, suppliedCount: 0, snapshotId: snapshot.SnapshotId));
+
+            baseline = FeedBaseline(host, mapEventId);
+            RequestOwnedReserves(host, mapEventId, "host-ctrl");
+            var defenders = Assert.Single(FeedsSince(host, mapEventId, baseline), feed => feed.Side == (int)BattleSideEnum.Defender);
+            Assert.Empty(defenders.Parties);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        }
+    }
+
     // Both connected players enter, the returner fields part of its reserve, departs and goes offline; the host is never
     // handed its party, and the returner's re-entry grant after it reconnects carries its whole party from a reset pointer.
     private void AssertDepartureKeepsThePartyFromTheHost(string mapEventId, string[] partyIds, Action departure)
