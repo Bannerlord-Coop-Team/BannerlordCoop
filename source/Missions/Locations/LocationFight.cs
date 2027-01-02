@@ -270,22 +270,11 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         active = message;
         try
         {
-            foreach (var fighter in message.Fighters)
+            if (!TryBorrowFighters(message))
             {
-                if (!registry.TryGetAgentInfo(fighter.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive())
-                {
-                    End(LocationFightState.Cancelled);
-                    StartRefused?.Invoke(callback);
-                    return;
-                }
-
-                var agent = info.Agent;
-                oldTeams[agent] = (agent.Team, fighter.AgentId);
-                spawner.SetFighting(info.AgentId, true);
-                Prepare(agent);
-                if (fighter.IsNpc) migrator.TransferNpc(info, message.StarterId);
-                // Revive settlement AI first. A pre-existing alarmed group would skip adding the settlement behaviors.
-                agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
+                End(LocationFightState.Cancelled);
+                StartRefused?.Invoke(callback);
+                return;
             }
 
             Starting = true;
@@ -295,32 +284,20 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 End(won ? LocationFightState.Won : LocationFightState.Lost);
                 callback?.Invoke(won);
             });
-            Starting = false;
             openingHit?.Invoke();
         }
-        catch
+        catch (Exception error)
         {
-            if (active != null)
+            Logger.Error(error, "[LocationFight] Failed to start {FightId} in {InstanceId}", message.FightId, session.InstanceId);
+            if (active?.FightId != message.FightId) throw;
+            try
             {
-                try
-                {
-                    if (handler.IsThereActiveFight())
-                    {
-                        // Startup can fail halfway through caching teams, or while replaying the first hit.
-                        // End only the initialized participants, without a loss callback or a second timer.
-                        MissionFightHandler._onFightEnd = null;
-                        handler._finishTimer = null;
-                        handler._oldMissionMode = previousMode;
-                        handler._playerSideAgents.RemoveAll(a => !handler._playerSideAgentsOldTeamData.ContainsKey(a));
-                        handler._opponentSideAgents.RemoveAll(a => !handler._opponentSideAgentsOldTeamData.ContainsKey(a));
-                        handler.EndFight();
-                    }
-                }
-                finally
-                {
-                    End(LocationFightState.Cancelled);
-                    StartRefused?.Invoke(callback);
-                }
+                AbortNativeFight(handler, previousMode);
+            }
+            finally
+            {
+                End(LocationFightState.Cancelled);
+                StartRefused?.Invoke(callback);
             }
             throw;
         }
@@ -328,6 +305,36 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         {
             Starting = false;
         }
+    }
+
+    private bool TryBorrowFighters(NetworkLocationFight message)
+    {
+        foreach (var fighter in message.Fighters)
+        {
+            if (!registry.TryGetAgentInfo(fighter.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive())
+                return false;
+
+            var agent = info.Agent;
+            oldTeams[agent] = (agent.Team, fighter.AgentId);
+            spawner.SetFighting(info.AgentId, true);
+            Prepare(agent);
+            if (fighter.IsNpc) migrator.TransferNpc(info, message.StarterId);
+            // Revive settlement AI first. A pre-existing alarmed group would skip adding the settlement behaviors.
+            agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
+        }
+        return true;
+    }
+
+    private static void AbortNativeFight(MissionFightHandler handler, MissionMode previousMode)
+    {
+        if (!handler.IsThereActiveFight()) return;
+        // Startup can fail halfway through caching teams. End only the initialized participants.
+        MissionFightHandler._onFightEnd = null;
+        handler._finishTimer = null;
+        handler._oldMissionMode = previousMode;
+        handler._playerSideAgents.RemoveAll(a => !handler._playerSideAgentsOldTeamData.ContainsKey(a));
+        handler._opponentSideAgents.RemoveAll(a => !handler._opponentSideAgentsOldTeamData.ContainsKey(a));
+        handler.EndFight();
     }
 
     public void WithdrawPending(MissionFightHandler.OnFightEndDelegate endFight)
