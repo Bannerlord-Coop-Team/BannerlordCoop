@@ -39,6 +39,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private NetworkLocationFight active;
     private Action<MissionFightHandler.OnFightEndDelegate> start;
     private MissionFightHandler.OnFightEndDelegate finish;
+    private MissionFightHandler.OnFightEndDelegate activeFinish;
     private Alley waitingAlley;
     private Action opener;
     private float deadline;
@@ -267,6 +268,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
         var previousMode = Mission.Current.Mode;
         ClearRequest();
+        activeFinish = callback;
         active = message;
         try
         {
@@ -341,6 +343,25 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     {
         // A late grant is cancelled by Handle_Fight using its original fight id.
         if (pending != null && endFight != null && finish == endFight) ClearRequest();
+    }
+
+    public void Cancel(MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        if (disposed || endFight == null) return;
+        WithdrawPending(endFight);
+        if (activeFinish != endFight) return;
+
+        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
+        try
+        {
+            // The server cancels from the last progress it saw, including any hits since the last tick.
+            Report(LocationFightState.Progress);
+            if (handler.IsThereActiveFight()) AbortNativeFight(handler, handler._oldMissionMode);
+        }
+        finally
+        {
+            End(LocationFightState.Cancelled);
+        }
     }
 
     private void RefusePending(string reason)
@@ -499,6 +520,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 migrator.TransferNpc(info, session.HostControllerId);
         }
         oldTeams.Clear();
+        activeFinish = null;
         active = null;
     }
 }
