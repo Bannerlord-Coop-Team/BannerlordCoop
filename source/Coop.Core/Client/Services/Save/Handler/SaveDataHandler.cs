@@ -57,6 +57,7 @@ internal class SaveDataHandler : IHandler
         // The loading screen is intentionally NOT ended here: save data has only just
         // arrived and the server world has not loaded yet. It is ended once the campaign
         // is ready (see LoadingState.Handle_CampaignLoaded).
+
         // Not kept in a field, because this handler outlives the join and would hold the whole save.
         var saveDataMessage = obj.What;
 

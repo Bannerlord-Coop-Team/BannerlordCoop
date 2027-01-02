@@ -12,7 +12,6 @@ namespace GameInterface.Services.Hideouts
         {
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Hideout), nameof(Hideout._nextPossibleAttackTime)));
 
-            // Queue after AutoSync's setter patch so the compiled method cannot inline the unpatched IsVisible setter.
             BanditHideoutRevealPatch.AddPatches(collector);
         }
     }

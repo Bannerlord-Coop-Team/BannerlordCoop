@@ -68,7 +68,6 @@ find_ilspy() {
 run_ilspy() {
     local file="$1" dll="$2"
     shift 2
-    [ -d "${file%/*}" ] || mkdir -p "${file%/*}"
     tmp="$file.$$.tmp"
     if "$ILSPY" "$NATIVE_ROOT${dll#"$ROOT"}" "$@" "${ref_args[@]}" > "$tmp" &&
         [ -s "$tmp" ] && mv -f "$tmp" "$file"; then
@@ -85,6 +84,7 @@ load_types() {
     entry="$CACHE_DIR/${dlls[$1]//[^A-Za-z0-9._-]/_}/${mtimes[$1]}"
     [ -s "$entry/types" ] && return 0
     [ -n "$ILSPY" ] || find_ilspy
+    [ -d "$entry" ] || mkdir -p "$entry" || die "cannot create cache folder $entry"
     run_ilspy "$entry/types" "${dlls[$1]}" -l cise 2>/dev/null
 }
 
@@ -108,8 +108,10 @@ if [ "$list_mode" = 1 ]; then
 fi
 
 # -l prints "<Kind> <Full.Name>" (possibly CRLF), with Outer.Inner in 10.1 and Outer+Inner in 11.3.
-# Dots in the input denote namespaces. Use / or + to mark nesting for -t when the list is ambiguous.
+# Dots always mean namespaces, so nested types need / or +.
+# The Outer+Inner form -t takes.
 fqn="${1//\//+}"
+# The Outer.Inner form 10.1 lists.
 listed="${fqn//+/.}"
 
 # DLLs named after the type's namespace first, longest name first, then the rest in order.

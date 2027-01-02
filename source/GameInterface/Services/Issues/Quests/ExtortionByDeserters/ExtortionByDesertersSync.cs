@@ -11,7 +11,6 @@ internal sealed class ExtortionByDesertersSync : IAutoSync
     {
         if (!questFeatureFlag.IsEnabled) return;
 
-        // Queue these prefixes after AutoSync's setter patches so the patched bodies cannot inline unsynced setters.
         ExtortionByDesertersServerMethodsPatch.AddPatches(collector);
     }
 }
