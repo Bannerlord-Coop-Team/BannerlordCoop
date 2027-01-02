@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Network;
 using System.Collections.Generic;
 using Coop.Api.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using Missions.Messages;
 using SandBox;
@@ -40,6 +41,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
     private readonly ILocationSession session;
     private readonly ILocationAgentBindingMap bindingMap;
     private readonly ILocationPuppetSpawner puppetSpawner;
+    private readonly IMissionAlleyHandlerInterface alleys;
     private readonly ILocationNpcAuthorityState authorityState;
     private readonly INetwork network;
     private readonly INetworkAgentRegistry registry;
@@ -50,6 +52,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
         ILocationSession session,
         ILocationAgentBindingMap bindingMap,
         ILocationPuppetSpawner puppetSpawner,
+        IMissionAlleyHandlerInterface alleys,
         ILocationNpcAuthorityState authorityState,
         INetwork network,
         INetworkAgentRegistry registry)
@@ -58,6 +61,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
         this.session = session;
         this.bindingMap = bindingMap;
         this.puppetSpawner = puppetSpawner;
+        this.alleys = alleys;
         this.authorityState = authorityState;
         this.network = network;
         this.registry = registry;
@@ -135,8 +139,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
             using (authorityState.ReplayNativePopulation())
             {
                 agentHandler.SpawnLocationCharacters();
-                var alleys = Mission.Current.GetMissionBehavior<MissionAlleyHandler>();
-                if (alleys != null) alleys._agentCachesInitialized = false;
+                alleys.RefreshThugs();
             }
 
             SendFightRoster();

@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Util;
 using Coop.Api.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
@@ -69,6 +70,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private readonly ILocationAgentSpawnBatchCodec spawnBatchCodec;
     private readonly ILocationAuthorityMigrator authorityMigrator;
     private readonly ILocationControllerWithdrawalState withdrawalState;
+    private readonly IMissionAlleyHandlerInterface alleys;
     private readonly ILocationNpcAuthorityState authorityState;
 
     private readonly object pendingPuppetLock = new object();
@@ -101,6 +103,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationAuthorityMigrator authorityMigrator,
         ILocationControllerWithdrawalState withdrawalState,
+        IMissionAlleyHandlerInterface alleys,
         ILocationNpcAuthorityState authorityState)
     {
         this.messageBroker = messageBroker;
@@ -116,6 +119,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         this.spawnBatchCodec = spawnBatchCodec;
         this.authorityMigrator = authorityMigrator;
         this.withdrawalState = withdrawalState;
+        this.alleys = alleys;
         this.authorityState = authorityState;
 
         messageBroker.Subscribe<NetworkSpawnLocationAgents>(Handle_NetworkSpawnLocationAgents);
@@ -428,11 +432,11 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         // carry prefabs and special item through the native bookkeeping (SR-023), which adoption's
         // CreateAgentNavigator null-guard then reuses instead of stacking a second attach.
         if (data.Kind == LocationAgentKind.Human)
-            EnsurePuppetNavigator(agent, rosterBoundEntry);
-
-        // Mid-performance catch-up / a use that beat the spawn: have the puppet use its local point.
-        if (data.Kind == LocationAgentKind.Human)
         {
+            EnsurePuppetNavigator(agent, rosterBoundEntry);
+            alleys.AddRivalThug(agent);
+
+            // Mid-performance catch-up or a use that beat the spawn.
             if (pendingPointUses.TryGetValue(data.AgentId, out var pendingPointId))
             {
                 pendingPointUses.Remove(data.AgentId);
@@ -566,17 +570,6 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
 
         if (entry != null) component.CreateAgentNavigator(entry);
         else component.CreateAgentNavigator();
-
-        // Vanilla's first tick often runs before the host's spawn batch.
-        var alley = component.AgentNavigator?.MemberOfAlley;
-        if (alley == null || alley.Owner == Hero.MainHero) return;
-        var handler = Mission.Current.GetMissionBehavior<MissionAlleyHandler>();
-        if (handler?._agentCachesInitialized == true)
-        {
-            handler._rivalThugAgentsAndAgentNavigators[agent] = component.AgentNavigator;
-            if (!handler._conversationTriggeredAlleys.ContainsKey(alley))
-                handler._conversationTriggeredAlleys.Add(alley, false);
-        }
     }
 
     // Native teams a settlement NPC by its roster entry's relation (MissionAgentHandler): Neutral →

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
@@ -81,6 +82,7 @@ public class LocationControllerWithdrawalStateTests
             Mock.Of<ILocationAgentSpawnBatchCodec>(),
             Mock.Of<ILocationAuthorityMigrator>(),
             state,
+            Mock.Of<IMissionAlleyHandlerInterface>(),
             Mock.Of<ILocationNpcAuthorityState>());
 
         int previousGameThreadId = GameThread.Instance.GameThreadId;

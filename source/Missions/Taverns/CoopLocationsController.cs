@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Missions.Messages;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.Locations.Hosting;
@@ -64,6 +65,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
         ILocationFightRegistry fightRegistry,
+        IMissionAlleyHandlerInterface alleys,
         ILocationPuppetRosterBinder rosterBinder,
         ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
@@ -115,11 +117,12 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
             bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
-            withdrawalState, authorityState);
+            withdrawalState, alleys, authorityState);
         fight = new LocationFight(session, relayNetwork, messageBroker, coopMissionComponent.AgentRegistry,
             partyAgentMap, authorityMigrator, npcPuppetSpawner, bindingMap, conversationAgentGuard);
         populationDirector = new LocationPopulationDirector(
-            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, relayNetwork, coopMissionComponent.AgentRegistry);
+            messageBroker, session, bindingMap, npcPuppetSpawner, alleys, authorityState, relayNetwork,
+            coopMissionComponent.AgentRegistry);
 
         this.fightRegistry = fightRegistry;
         fightRegistry.Current = fight;
