@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using GameInterface.Services.Locations.Conversations.Handlers;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Conversation;
 using GameInterface.Services.Issues.Framework.Dismissal;
@@ -15,6 +16,7 @@ using GameInterface.Services.Issues.Quests.LadysKnightOut;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
+using GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
@@ -66,12 +68,15 @@ internal class IssuesModule : Module
         builder.RegisterType<IssueConversationTracker>().As<IIssueConversationTracker>().SingleInstance();
         builder.RegisterType<IssueConversationGuard>().As<IIssueConversationGuard>().SingleInstance();
         builder.RegisterType<MerchantOutlawsProgress>().As<IMerchantOutlawsProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<NotableWantsDaughterFoundConversationRestriction>().As<ILocationConversationRestriction>().InstancePerDependency();
+        builder.RegisterType<NotableWantsDaughterFoundFight>().As<INotableWantsDaughterFoundFight>().InstancePerLifetimeScope();
         builder.RegisterType<RaidAnEnemyTerritoryProgress>().As<IRaidAnEnemyTerritoryProgress>().InstancePerDependency();
         builder.RegisterType<ExtortionByDesertersProgress>().As<IExtortionByDesertersProgress>().InstancePerLifetimeScope();
         builder.RegisterType<ExtortionByDesertersWorldEventService>().As<IExtortionByDesertersWorldEventService>().InstancePerLifetimeScope();
         builder.RegisterType<MerchantOutlawsHourlyTick>().As<IMerchantOutlawsHourlyTick>().InstancePerDependency();
         builder.Register(context => context.Resolve<LordSolutionCoordinator>()).As<ILordSolutionCoordinator>();
         builder.Register(context => context.Resolve<FinalizationCoordinator>()).As<IIssueFinalizationReplay>();
+        builder.RegisterType<QuestHeroAcceptCoordinator>().As<IQuestHeroAcceptCoordinator>().SingleInstance();
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
@@ -94,6 +99,7 @@ internal class IssuesModule : Module
         builder.RegisterType<LordsNeedsTutorService>().As<ILordsNeedsTutorService>().InstancePerDependency();
         builder.RegisterType<LordsNeedsTutorProgress>().As<ILordsNeedsTutorProgress>().InstancePerDependency();
         builder.RegisterType<TutorFarewellConversation>().As<ITutorFarewellConversation>().InstancePerDependency();
+        builder.RegisterType<QuestHeroCleanup>().As<IQuestHeroCleanup>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<IssueJournalCloser>().As<IIssueJournalCloser>().InstancePerDependency();
         builder.RegisterType<OwnerQuestJournalReplayer>().As<IOwnerQuestJournalReplayer>().InstancePerDependency();

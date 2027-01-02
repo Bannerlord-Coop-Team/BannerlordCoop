@@ -14,11 +14,19 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.Conversations.Handlers;
+
+/// <summary>Checked on the server before either participant is reserved for a conversation.</summary>
+internal interface ILocationConversationRestriction
+{
+    bool Allows(Hero target, string controllerId);
+}
 
 /// <summary>
 /// Bridges the client-side location-conversation acquire/release to the server-authoritative
@@ -41,6 +49,7 @@ internal class LocationConversationHandler : IHandler
     private readonly ILocationConversationTracker tracker;
     private readonly ILocationConversationClientState clientState;
     private readonly IPlayerManager playerManager;
+    private readonly IEnumerable<ILocationConversationRestriction> restrictions;
     private readonly ConcurrentDictionary<NetPeer, string> waitingPartyByInitiator = new ConcurrentDictionary<NetPeer, string>();
 
     private DateTime lastBlockedMessageUtc = DateTime.MinValue;
@@ -50,13 +59,15 @@ internal class LocationConversationHandler : IHandler
         INetwork network,
         ILocationConversationTracker tracker,
         ILocationConversationClientState clientState,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IEnumerable<ILocationConversationRestriction> restrictions)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.tracker = tracker;
         this.clientState = clientState;
         this.playerManager = playerManager;
+        this.restrictions = restrictions;
 
         messageBroker.Subscribe<LocationConversationRequested>(Handle_LocationConversationRequested);
         messageBroker.Subscribe<LocationConversationEnded>(Handle_LocationConversationEnded);
@@ -103,10 +114,27 @@ internal class LocationConversationHandler : IHandler
             return;
         }
 
-        var request = payload.What;
+        GameThread.RunSafe(() => BeginConversation(peer, payload.What), context: nameof(LocationConversationHandler));
+    }
+
+    private void BeginConversation(NetPeer peer, NetworkRequestLocationConversation request)
+    {
         if (!playerManager.TryGetPlayer(peer, out var player) || string.IsNullOrEmpty(player.CharacterObjectId))
         {
             Logger.Error("Could not resolve the player character for {Message}", nameof(NetworkRequestLocationConversation));
+            network.Send(peer, new NetworkLocationConversationDenied(request.Generation));
+            return;
+        }
+
+        if (!tracker.ObjectManager.TryGetObjectWithLogging<CharacterObject>(request.CharacterId, out var character))
+        {
+            network.Send(peer, new NetworkLocationConversationDenied(request.Generation));
+            return;
+        }
+
+        var target = character.HeroObject;
+        if (target != null && restrictions.Any(rule => !rule.Allows(target, player.ControllerId)))
+        {
             network.Send(peer, new NetworkLocationConversationDenied(request.Generation));
             return;
         }
@@ -120,7 +148,7 @@ internal class LocationConversationHandler : IHandler
         if (tracker.TryBeginEngagement(peer, responderPeer, engagerNpcKey, targetNpcKey))
         {
             network.Send(peer, new NetworkAllowLocationConversation(request.Generation));
-            StartPlayerWaitingInteraction(peer, request.CharacterId);
+            StartPlayerWaitingInteraction(peer, target);
 
             // SR-040: tell the NPC host to hold the reserved NPC still, so the initiating client's
             // conversation anchors to a stationary puppet.
@@ -237,11 +265,8 @@ internal class LocationConversationHandler : IHandler
         return null;
     }
 
-    private void StartPlayerWaitingInteraction(NetPeer initiatorPeer, string characterId)
+    private void StartPlayerWaitingInteraction(NetPeer initiatorPeer, Hero targetHero)
     {
-        if (!tracker.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character)) return;
-
-        var targetHero = character.HeroObject;
         if (targetHero?.IsPlayerHero() != true) return;
 
         var targetParty = targetHero.PartyBelongedTo?.Party;
