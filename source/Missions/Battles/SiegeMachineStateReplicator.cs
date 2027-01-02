@@ -120,6 +120,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // machine instead of re-walking Mission.Agents per machine.
     private readonly List<CrewCandidate> crewCandidates = new List<CrewCandidate>();
     private bool crewSnapshotValid;
+    // The local player can pilot only one weapon. Remember only the assignment we made.
+    private (RangedSiegeWeapon Weapon, Agent Agent, Formation Joined) hostLoader;
     private Mission trackedMission;
     private int trackedObjectCount;
     private float pollTimer;
@@ -195,6 +197,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             ReactivateIfPromoted();
             RevokeDestroyedMachineClaims();
             EvaluateProximityCrewGrants(elapsed);
+            AssignHostLoader();
         }
         else
         {
@@ -202,6 +205,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             ScanMachineClaims(elapsed);
         }
 
+        ReleaseHostLoaderIfUnused();
         RefreshMachineGates();
         TickMangonelPickups();
         TickMangonelLoads();
@@ -247,6 +251,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         pendingMachineHandoffs.Clear();
         releasingLadders.Clear();
         ResetLadderReplication();
+        hostLoader = default;
         peerWeaponState.Clear();
         claimedMachines.Clear();
         authorityEpochs.Clear();
@@ -872,7 +877,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 // Vanilla's crewing pipeline cold-starts after a grant (detachment score warm-up,
                 // navmesh filters) and can run out the release clock without seating anyone; seat
                 // our own nearest troops through vanilla's own assignment call instead.
-                if (machine is RangedSiegeWeapon) TrySeatOwnCrew(machine);
+                if (machine is RangedSiegeWeapon weapon) TrySeatOwnCrew(weapon);
 
                 // A fresh crew grant gets a grace window for our troops to walk over.
                 if (grantGrace.TryGetValue(machineId, out var grace))
@@ -935,44 +940,118 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         PushClaimsToGate();
     }
 
-    // [Grantee, game thread] Seat our own nearest eligible troops on the granted machine's empty
-    // standing points, using vanilla's own assignment call. The vanilla pipeline needs its
-    // detachment score table warmed up and passes navmesh/detachment filters that can starve a
-    // freshly-granted machine past the release clock.
-    private void TrySeatOwnCrew(UsableMachine machine)
+    // Direct mounts on a peer skip crew assignment too. Promotion starts a new epoch with no hand-back yet.
+    private bool WasHandedBackToHost(int machineId)
+        => !claimedMachines.ContainsKey(machineId) && GetAuthorityRevision(machineId) > 0;
+
+    // A small assault can clear ForcedUse for the whole side while a player is still piloting.
+    private bool NeedsHostLoader(RangedSiegeWeapon weapon)
+        => session.IsLocalHost && weapon.PilotAgent?.IsMine == true
+            && SiegeMissionAuthorityGate.IsMachineSimulatedLocally(weapon.Id.Id)
+            && !weapon.IsDisabledForBattleSideAI(weapon.Side);
+
+    internal static bool CanServeAsLoader(Agent agent)
+        => !agent.IsRunningAway && agent.Formation != null
+            && agent.Formation.GetReadonlyMovementOrderReference().OrderEnum != MovementOrder.MovementOrderEnum.Retreat;
+
+    private void AssignHostLoader()
     {
-        var mission = Mission.Current;
-        for (int slotIndex = 0; slotIndex < machine.StandingPoints.Count; slotIndex++)
+        if (hostLoader.Agent != null) return;
+        foreach (var machine in machines)
         {
-            var standingPoint = machine.StandingPoints[slotIndex];
-            // Vanilla sends a seated reloader to the pile when the weapon needs ammo.
-            if (machine.AmmoPickUpPoints.Contains(standingPoint)) continue;
-            if (standingPoint.HasUser || standingPoint.HasAIMovingTo || standingPoint.IsDeactivated) continue;
-
-            Agent best = null;
-            float bestDistance = CrewSearchRadius * CrewSearchRadius;
-            foreach (var agent in mission.Agents)
-            {
-                if (!agent.IsHuman || !agent.IsActive() || !agent.IsAIControlled || agent.IsRunningAway) continue;
-                if (agent.Detachment != null || !agentRegistry.IsLocallyControlled(agent)) continue;
-                if (!agent.CanBeAssignedForScriptedMovement()) continue;
-                if (standingPoint.IsDisabledForAgent(agent)) continue;
-
-                float distance = (agent.Position - standingPoint.GameEntity.GlobalPosition).LengthSquared;
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    best = agent;
-                }
-            }
-
-            if (best == null) continue;
-
-            // The assignment's detachment bookkeeping indexes the team's JOINED detachments and
-            // throws when the agent's formation never joined the machine; join it first.
-            best.Formation?.JoinDetachment(machine);
-            machine.AddAgentAtSlotIndex(best, slotIndex);
+            if (machine is not RangedSiegeWeapon weapon || weapon is not (Trebuchet or Mangonel)) continue;
+            if (!NeedsHostLoader(weapon) || !WasHandedBackToHost(weapon.Id.Id)) continue;
+            if (weapon.HasAmmo && weapon.ReloaderAgent == null) TrySeatHostLoader(weapon);
+            // The player pilots only this weapon, so there is nothing else to check.
+            return;
         }
+    }
+
+    private void TrySeatHostLoader(RangedSiegeWeapon weapon)
+    {
+        foreach (var point in weapon.StandingPoints)
+        {
+            if (point != weapon.PilotStandingPoint && (point.HasUser || point.HasAIMovingTo)) return;
+        }
+
+        for (int i = 0; i < weapon.StandingPoints.Count; i++)
+        {
+            var point = weapon.StandingPoints[i];
+            if (!IsFreeCrewPoint(weapon, point) || point.HasDefendingAgent
+                || !weapon.CanPickUpAmmoStandingPoints.Contains(point)) continue;
+
+            // By takeover the pilot's formation may have advanced beyond the crew grant radius.
+            var loader = FindNearestCrewMember(point, float.MaxValue, agent =>
+                agent.Team == weapon.PilotAgent.Team && CanServeAsLoader(agent)
+                && agent.IsDetachableFromFormation && !weapon.IsAgentOnInconvenientNavmesh(agent, point));
+            if (loader == null) continue;
+
+            var joined = SeatCrewMember(weapon, i, loader);
+            hostLoader = (weapon, loader, joined);
+            return;
+        }
+    }
+
+    private void ReleaseHostLoaderIfUnused()
+    {
+        var (weapon, loader, joined) = hostLoader;
+        if (loader == null) return;
+
+        bool assigned = IsLocalAi(loader) && loader.Detachment == weapon;
+        if (assigned && NeedsHostLoader(weapon) && CanServeAsLoader(loader)) return;
+
+        hostLoader = default;
+        if (assigned) loader.TryAttachToFormation();
+        if (joined != null && weapon.IsUsedByFormation(joined)) joined.LeaveDetachment(weapon);
+    }
+
+    // Vanilla's detachment score table may not warm up before an empty crew grant expires.
+    private void TrySeatOwnCrew(RangedSiegeWeapon machine)
+    {
+        for (int i = 0; i < machine.StandingPoints.Count; i++)
+        {
+            var point = machine.StandingPoints[i];
+            if (!IsFreeCrewPoint(machine, point)) continue;
+
+            var crew = FindNearestCrewMember(point, CrewSearchRadius * CrewSearchRadius, agent => !agent.IsRunningAway);
+            if (crew != null) SeatCrewMember(machine, i, crew);
+        }
+    }
+
+    // Vanilla sends a seated reloader to the pile when the weapon needs ammo.
+    private static bool IsFreeCrewPoint(RangedSiegeWeapon machine, StandingPoint point)
+        => !machine.AmmoPickUpPoints.Contains(point) && !point.HasUser && !point.HasAIMovingTo && !point.IsDeactivated;
+
+    private bool IsLocalAi(Agent agent)
+        => agent.IsActive() && agent.IsAIControlled && agentRegistry.IsLocallyControlled(agent);
+
+    private Agent FindNearestCrewMember(StandingPoint point, float bestDistanceSquared, Func<Agent, bool> canServe)
+    {
+        Agent best = null;
+        foreach (var agent in Mission.Current.Agents)
+        {
+            if (!agent.IsHuman || !IsLocalAi(agent) || agent.Detachment != null) continue;
+            if (!agent.CanBeAssignedForScriptedMovement() || point.IsDisabledForAgent(agent) || !canServe(agent)) continue;
+
+            float distance = (agent.Position - point.GameEntity.GlobalPosition).LengthSquared;
+            if (distance < bestDistanceSquared)
+            {
+                bestDistanceSquared = distance;
+                best = agent;
+            }
+        }
+        return best;
+    }
+
+    // AddAgentAtSlotIndex indexes the team's joined detachments, so join first.
+    // Returns the formation only if this call joined it, so the caller can undo that.
+    private static Formation SeatCrewMember(RangedSiegeWeapon machine, int slotIndex, Agent agent)
+    {
+        var formation = agent.Formation;
+        bool joinsNow = formation != null && !machine.IsUsedByFormation(formation);
+        if (joinsNow) formation.JoinDetachment(machine);
+        machine.AddAgentAtSlotIndex(agent, slotIndex);
+        return joinsNow ? formation : null;
     }
 
     private static bool HasLocalPlayerUser(UsableMachine machine)
