@@ -57,9 +57,10 @@ internal class AllianceCampaignBehaviorPatches
     }
     [HarmonyPatch(typeof(AllianceCampaignBehavior), nameof(AllianceCampaignBehavior.EndAlliance))]
     [HarmonyPostfix]
-    private static void EndAlliancePostfix(AllianceCampaignBehavior __instance, Kingdom kingdom1, Kingdom kingdom2)
+    private static void EndAlliancePostfix(AllianceCampaignBehavior __instance, Kingdom kingdom1, Kingdom kingdom2, bool __runOriginal)
     {
-        if (ModInformation.IsClient) return;
+        // Another mod's prefix can keep the alliance; then there is nothing to replicate.
+        if (!__runOriginal || ModInformation.IsClient) return;
         MessageBroker.Instance.Publish(__instance, new AllianceEnded(kingdom1, kingdom2));
     }
 

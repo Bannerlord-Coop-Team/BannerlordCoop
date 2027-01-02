@@ -47,7 +47,8 @@ namespace Coop.IntegrationTests.Stances
                     kingdom2,
                     dailyTributeFrom1To2: 50,
                     dailyTributeDuration: 30,
-                    detail: MakePeaceAction.MakePeaceDetail.ByKingdomDecision);
+                    detail: MakePeaceAction.MakePeaceDetail.ByKingdomDecision,
+                    __runOriginal: true);
             }, disabledMethods);
 
             // Assert
@@ -66,6 +67,34 @@ namespace Coop.IntegrationTests.Stances
                                && message.DailyTribute == 50
                                && message.DailyTributeDuration == 30
                                && message.Detail == (int)MakePeaceAction.MakePeaceDetail.ByKingdomDecision);
+            }
+        }
+
+        [Fact]
+        public void ServerFaction_PeaceRefusedByAnotherPrefix_PublishesNothing()
+        {
+            // Arrange
+            var server = TestEnvironment.Server;
+            var kingdom1 = server.CreateRegisteredObject<Kingdom>("kingdom1");
+            var kingdom2 = server.CreateRegisteredObject<Kingdom>("kingdom2");
+
+            // Act: another mod's prefix returned false, so Harmony skipped the original but still runs the postfix.
+            server.Call(() =>
+            {
+                MakePeaceActionPatch.Postfix(
+                    kingdom1,
+                    kingdom2,
+                    dailyTributeFrom1To2: 50,
+                    dailyTributeDuration: 30,
+                    detail: MakePeaceAction.MakePeaceDetail.ByKingdomDecision,
+                    __runOriginal: false);
+            });
+
+            // Assert
+            Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+            foreach (EnvironmentInstance client in TestEnvironment.Clients)
+            {
+                Assert.Empty(client.InternalMessages.GetMessages<MakePeaceChanged>());
             }
         }
     }
