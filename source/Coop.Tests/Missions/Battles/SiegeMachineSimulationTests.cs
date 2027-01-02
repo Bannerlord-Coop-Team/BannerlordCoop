@@ -394,6 +394,39 @@ public class SiegeMachineSimulationTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(WeaponState.Idle)]
+    [InlineData(WeaponState.WaitingBeforeIdle)]
+    public void BallistaGrant_KeepsTheLoadedBoltAndTheReserve(WeaponState state)
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        using var crew = CreateReplica("crew", false, 5, broker, new List<IMessage>(),
+            weaponPresentation: new RangedSiegeWeaponPresentation());
+        var weapon = AddWeapon<Ballista>(mission);
+        int id = weapon.Id.Id;
+        Stub(AccessTools.Method(typeof(Ballista), "UpdateAmmoMesh"), nameof(SkipScriptComponentCache));
+        AccessTools.Field(typeof(RangedSiegeWeapon), "_state").SetValue(weapon, WeaponState.Reloading);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineAuthority(id, "crew", 5, 1, "host",
+                stoneAmmo: 2, weaponState: (int)state));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+            Assert.Equal(state, weapon.State);
+            Assert.Equal(2, weapon.AmmoCount);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
     private T AddWeapon<T>(MissionCurrentScope mission) where T : RangedSiegeWeapon
     {
         var weapon = Uninitialized<T>();

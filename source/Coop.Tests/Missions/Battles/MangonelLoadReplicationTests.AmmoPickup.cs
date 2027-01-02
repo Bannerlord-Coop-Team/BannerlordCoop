@@ -90,7 +90,8 @@ public sealed partial class MangonelLoadReplicationTests
         var point = Field<StandingPointWithWeaponRequirement>(peer.Machine, "LoadAmmoStandingPoint");
         AccessTools.Field(typeof(Trebuchet), "_ammoLoadPoints").SetValue(peer.Machine,
             new List<StandingPointWithWeaponRequirement> { point });
-        Stub(typeof(UsableMissionObject), nameof(UsableMissionObject.SetIsDeactivatedSynched), nameof(Skip));
+        // Start the load point in the opposite state, so the grant has to switch it.
+        AccessTools.Field(typeof(UsableMissionObject), "_isDeactivated").SetValue(point, expected == WeaponState.LoadingAmmo);
         Field<Dictionary<int, string>>(host.Sut, "claimedMachines").Clear();
         Field<Dictionary<int, string>>(host.Sut, "authorityHostControllers")[id] = "host";
         Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
@@ -112,6 +113,7 @@ public sealed partial class MangonelLoadReplicationTests
                 new object[] { new MessagePayload<NetworkSiegeMachineAuthority>(this, grant) });
             GameThread.Run(() => { }, blocking: true);
             Assert.Equal(expected, atGrant);
+            Assert.Equal(expected != WeaponState.LoadingAmmo, point.IsDeactivated);
             Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
             Assert.Equal(loose, peer.Machine.AmmoCount);
             if (expected != WeaponState.Idle) Assert.False(peer.Machine.Shoot());
