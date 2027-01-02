@@ -250,7 +250,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             }
 
             active = message;
-            bool ended = message.State != LocationFightState.Start && message.State != LocationFightState.Progress;
+            bool ended = message.IsOver;
             foreach (var fighter in message.Fighters)
             {
                 if (!ended) spawner.SetFighting(fighter.AgentId, true);
@@ -415,7 +415,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         active = new NetworkLocationFight(session.InstanceId, active.FightId, session.OwnControllerId,
             changed ?? fighters, state);
         network.SendAll(active);
-        if (state != LocationFightState.Progress) Release();
+        if (active.IsOver) Release();
     }
 
     private void Prepare(Agent agent)

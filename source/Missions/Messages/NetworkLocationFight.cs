@@ -62,6 +62,8 @@ public sealed class NetworkLocationFight : IEvent
         State = state;
     }
 
+    public bool IsOver => State != LocationFightState.Start && State != LocationFightState.Progress;
+
     public NetworkLocationFight WithState(LocationFightState state)
         => new NetworkLocationFight(InstanceId, FightId, StarterId, Fighters, state);
 }

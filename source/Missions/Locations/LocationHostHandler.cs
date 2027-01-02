@@ -147,7 +147,7 @@ internal class LocationHostHandler : IHandler
                 return;
             }
 
-            if (fight.State == LocationFightState.Start || fight.State == LocationFightState.Progress)
+            if (!fight.IsOver)
                 fights[instanceId] = fight;
             else
                 fights.Remove(instanceId);
