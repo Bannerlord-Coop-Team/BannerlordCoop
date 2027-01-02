@@ -34,6 +34,7 @@ internal class TownSync : IAutoSync
         AutoSyncRegistry.AddProperty(AccessTools.Property(typeof(Town), nameof(Town.Workshops)));
 
         //// Target Methods
+        AutoSyncRegistry.AddTargetMethod(typeof(Town), AccessTools.Method(typeof(TownProsperity), nameof(TownProsperity.SetProsperity)));
         AutoSyncRegistry.AddTargetMethod(typeof(Town), AccessTools.Method(typeof(BuildingHelper), nameof(BuildingHelper.ChangeCurrentBuildingQueue)));
         AutoSyncRegistry.AddTargetMethod(typeof(Town), AccessTools.Method(typeof(BuildingHelper), nameof(BuildingHelper.CheckIfBuildingIsComplete)));
         AutoSyncRegistry.AddTargetMethod(typeof(Town), AccessTools.Method(typeof(BuildingHelper), nameof(BuildingHelper.BoostBuildingProcessWithGold)));

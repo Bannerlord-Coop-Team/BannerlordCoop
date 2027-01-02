@@ -1,10 +1,8 @@
-﻿using HarmonyLib;
-using System;
-using GameInterface.Services.Heroes.Patches;
+﻿using GameInterface.Services.Issues.Framework;
+using GameInterface.Services.Towns;
+using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Emit;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using Issue = TaleWorlds.CampaignSystem.Issues.HeadmanNeedsGrainIssueBehavior.HeadmanNeedsGrainIssue;
 using Quest = TaleWorlds.CampaignSystem.Issues.HeadmanNeedsGrainIssueBehavior.HeadmanNeedsGrainIssueQuest;
@@ -24,25 +22,8 @@ public class HeadmanNeedsGrainProsperityPatches
     }
 
     [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var setter = AccessTools.PropertySetter(typeof(Town), nameof(Town.Prosperity));
-        var replacements = 0;
-        foreach (var instruction in instructions)
-        {
-            if (instruction.Calls(setter))
-            {
-                replacements++;
-                yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(HeadmanNeedsGrainProsperityPatches),
-                    nameof(SetProsperity))).MoveLabelsFrom(instruction);
-            }
-            else yield return instruction;
-        }
-
-        if (replacements != 1)
-            throw new InvalidOperationException($"Expected one prosperity setter in the grain quest method, found {replacements}");
-    }
-
-    // Native callers can inline the small setter; AutoSync instruments this field write explicitly.
-    public static void SetProsperity(Town town, float value) => town._prosperity = Math.Max(0f, value);
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+        IssueTranspilerHelper.ReplaceSingleCall(instructions,
+            AccessTools.PropertySetter(typeof(Town), nameof(Town.Prosperity)),
+            AccessTools.Method(typeof(TownProsperity), nameof(TownProsperity.SetProsperity)));
 }
