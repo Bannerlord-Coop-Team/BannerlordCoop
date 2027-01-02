@@ -127,6 +127,14 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(LocationDespawnReason.Unconscious, casualty.RemovalReason);
         Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
         Assert.Equal(2, updated.Results.Length);
+
+        snapshots.Clear();
+        DepartBattle("B", instance, isInstanceEmpty: true);
+        MakeLocationMissionReady(clients[1], instance);
+        Populate(1, Guid.NewGuid(), Guid.NewGuid());
+        var nextVisit = Assert.Single(snapshots);
+        Assert.Equal(2, nextVisit.Members.Length);
+        Assert.Empty(nextVisit.Results ?? Array.Empty<LocationFighter>());
     }
 
     private void Record<T>(EnvironmentInstance client, List<T> inbox) where T : IMessage

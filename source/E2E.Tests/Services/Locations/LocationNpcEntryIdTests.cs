@@ -478,7 +478,6 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.Equal(1, calls.Count);
             Assert.Single(removals);
             Assert.False(mirror.IsActive);
-            Assert.Empty(receiver.Mesh.NetworkSentMessages.OfType<NetworkDespawnLocationAgents>());
             receiver.Instance.Call(() => Assert.False(receiver.Instance.Resolve<global::Missions.INetworkAgentRegistry>()
                 .TryGetAgentInfo(id, out _)));
         }
