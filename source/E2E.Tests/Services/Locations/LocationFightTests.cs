@@ -93,20 +93,21 @@ public class LocationFightTests : LocationHostTestEnvironment
         var culprit = new LocationFighter(Guid.NewGuid(), true, 80, 100, isNpc: true);
         var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
         var fightId = Guid.NewGuid();
-        void Send(LocationFightState state, LocationFighter target, LocationFighter ally) =>
+        void Progress(LocationFighter target, LocationFighter ally) =>
             clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
-                new NetworkLocationFight(instance, fightId, "B", new[] { player, target, ally }, state)));
+                new NetworkLocationFight(instance, fightId, "B", new[] { player, target, ally }, LocationFightState.Progress)));
 
-        Send(LocationFightState.Start, notable, culprit);
+        clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
+            new NetworkRequestLocationFight(instance, fightId, new[] { player, notable, culprit })));
         Assert.Equal(notable, Assert.Single(Assert.Single(host).Fighters, f => f.AgentId == notable.AgentId));
         var boosted = new LocationFighter(notable.AgentId, false, 350, 350, true);
         if (reportedBoost)
         {
-            Send(LocationFightState.Progress, boosted, new LocationFighter(culprit.AgentId, true, 350, 350, true));
+            Progress(boosted, new LocationFighter(culprit.AgentId, true, 350, 350, true));
             Assert.Equal(boosted, Assert.Single(host.Last().Fighters, f => f.AgentId == notable.AgentId));
         }
         if (culpritFell)
-            Send(LocationFightState.Progress, boosted,
+            Progress(boosted,
                 new LocationFighter(culprit.AgentId, true, 0, 350, true, LocationDespawnReason.Died));
 
         DepartBattle("B", instance);
