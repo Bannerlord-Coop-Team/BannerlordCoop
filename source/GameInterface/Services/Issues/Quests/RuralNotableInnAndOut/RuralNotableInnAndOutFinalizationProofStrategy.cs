@@ -8,8 +8,7 @@ using Quest = SandBox.Issues.RuralNotableInnAndOutIssueBehavior.RuralNotableInnA
 namespace GameInterface.Services.Issues.Quests.RuralNotableInnAndOut;
 
 /// <summary>
-/// Runs the owner's ending with the Game Host on the server. The board game is played on the owner's client only,
-/// so the server takes their word for who won and checks the rest itself.
+/// Runs the owner's ending with the Game Host on the server, which takes their word for who won and checks the rest itself.
 /// </summary>
 internal class RuralNotableInnAndOutFinalizationProofStrategy : IFinalizationProofStrategy
 {
