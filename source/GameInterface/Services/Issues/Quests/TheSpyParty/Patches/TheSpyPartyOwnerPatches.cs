@@ -1,5 +1,7 @@
 ﻿using Common;
+using GameInterface.Services.Locations;
 using HarmonyLib;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
@@ -46,14 +48,21 @@ internal class TheSpyPartyOwnerPatches
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnMissionStarted))]
-    private static bool PopulateCenter(Quest __instance)
+    private static bool PopulateCenter(Quest __instance, out IDisposable __state)
     {
+        __state = null;
         if (!__instance.IsOngoing || MobileParty.MainParty == null ||
             Settlement.CurrentSettlement != __instance._selectedSettlement ||
             CampaignMission.Current?.Location?.StringId != "center") return false;
 
         // CurrentSettlement can sync before the local encounter and skip the settlement entry event.
         __instance._addSpyNpcsToSettlement = true;
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters))
+            __state = characters.Capture(__instance, () => __instance.IsOngoing);
         return true;
     }
+
+    [HarmonyFinalizer]
+    [HarmonyPatch(typeof(Quest), nameof(Quest.OnMissionStarted))]
+    private static void FinishPopulation(IDisposable __state) => __state?.Dispose();
 }
