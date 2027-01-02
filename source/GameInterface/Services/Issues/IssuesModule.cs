@@ -16,6 +16,7 @@ using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
+using GameInterface.Services.Issues.Quests.RuralNotableInnAndOut;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
 using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
@@ -87,6 +88,7 @@ internal class IssuesModule : Module
         builder.RegisterType<LandLordCompanyOfTroubleMercenaries>()
             .As<ILandLordCompanyOfTroubleMercenaries>()
             .InstancePerDependency();
+        builder.RegisterType<RuralNotableInnAndOutStake>().As<IRuralNotableInnAndOutStake>().InstancePerDependency();
         builder.RegisterType<EscortProgress>().As<IEscortProgress>().InstancePerDependency();
         builder.RegisterType<QuestEventRelay>().As<IQuestEventRelay>().InstancePerDependency();
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();

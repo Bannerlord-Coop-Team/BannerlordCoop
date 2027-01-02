@@ -32,6 +32,8 @@ Extortion by Deserters supports the owner's village ambush, battle, reward branc
 
 Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
 
+Inn and Out lets the owner win back or buy the deed from the Game Host on their own client and has the server move the wager and settle the ending. See [the verification recipe](../../../../doc/automated-testing/quests/inn-and-out.md).
+
 ## Trying it in game
 
 Use a server and a client. All commands are `coop.debug.issues.*`.
