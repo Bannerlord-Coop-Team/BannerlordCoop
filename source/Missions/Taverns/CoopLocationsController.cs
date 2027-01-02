@@ -119,7 +119,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         fight = new LocationFight(session, relayNetwork, messageBroker, coopMissionComponent.AgentRegistry,
             partyAgentMap, authorityMigrator, npcPuppetSpawner, bindingMap, conversationAgentGuard);
         populationDirector = new LocationPopulationDirector(
-            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, fight.PopulationReady);
+            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, relayNetwork, coopMissionComponent.AgentRegistry);
 
         this.fightRegistry = fightRegistry;
         fightRegistry.Current = fight;

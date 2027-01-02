@@ -88,31 +88,6 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             oldTeams.ContainsKey(victim) && (attacker == null || oldTeams.ContainsKey(attacker));
     }
 
-    // Capture the complete native pass, before any guest can challenge a subset of a spawn batch.
-    public void PopulationReady()
-    {
-        var population = new List<LocationFightMember>();
-        var slots = new Dictionary<string, int>();
-        foreach (var agent in Mission.Current.Agents)
-        {
-            if (!agent.IsHuman || !registry.TryGetAgentInfo(agent, out var info) ||
-                !bindings.TryGet(info.AgentId, out var binding) || binding.RosterEntry == null) continue;
-
-            var entry = binding.RosterEntry;
-            string key = null;
-            if (entry.AlleyId != null)
-            {
-                slots.TryGetValue(entry.AlleyId, out int index);
-                slots[entry.AlleyId] = index + 1;
-                key = $"alley/{entry.AlleyId}/{index}";
-            }
-            else if (agent.Character.IsHero) key = "hero/" + entry.CharacterId;
-            else if (entry.EntryId != null) key = "entry/" + entry.EntryId;
-            if (key != null) population.Add(new LocationFightMember(info.AgentId, key, entry.AlleyId));
-        }
-        network.SendAll(new NetworkLocationFightRoster(session.InstanceId, population.ToArray()));
-    }
-
     private void Handle_Roster(MessagePayload<NetworkLocationFightRoster> payload)
     {
         var roster = payload.What;

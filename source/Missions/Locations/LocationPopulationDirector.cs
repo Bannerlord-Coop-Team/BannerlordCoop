@@ -1,5 +1,7 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Network;
+using System.Collections.Generic;
 using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using Missions.Messages;
@@ -39,7 +41,8 @@ public class LocationPopulationDirector : ILocationPopulationDirector
     private readonly ILocationAgentBindingMap bindingMap;
     private readonly ILocationPuppetSpawner puppetSpawner;
     private readonly ILocationNpcAuthorityState authorityState;
-    private readonly Action populationReady;
+    private readonly INetwork network;
+    private readonly INetworkAgentRegistry registry;
     private bool populated;
 
     public LocationPopulationDirector(
@@ -48,16 +51,41 @@ public class LocationPopulationDirector : ILocationPopulationDirector
         ILocationAgentBindingMap bindingMap,
         ILocationPuppetSpawner puppetSpawner,
         ILocationNpcAuthorityState authorityState,
-        Action populationReady = null)
+        INetwork network,
+        INetworkAgentRegistry registry)
     {
         this.messageBroker = messageBroker;
         this.session = session;
         this.bindingMap = bindingMap;
         this.puppetSpawner = puppetSpawner;
         this.authorityState = authorityState;
-        this.populationReady = populationReady;
+        this.network = network;
+        this.registry = registry;
 
         messageBroker.Subscribe<LocationHostAuthorityAcquired>(Handle_LocationHostAuthorityAcquired);
+    }
+
+    // Capture the complete native pass, before any guest can challenge a subset of a spawn batch.
+    private void SendFightRoster()
+    {
+        var population = new List<LocationFightMember>();
+        var slots = new Dictionary<string, int>();
+        foreach (var agent in Mission.Current.Agents)
+        {
+            if (!agent.IsHuman || !registry.TryGetAgentInfo(agent, out var info) ||
+                !bindingMap.TryGet(info.AgentId, out var binding) || binding.RosterEntry == null) continue;
+
+            var entry = binding.RosterEntry;
+            int index = 0;
+            if (entry.AlleyId != null)
+            {
+                slots.TryGetValue(entry.AlleyId, out index);
+                slots[entry.AlleyId] = index + 1;
+            }
+            var key = LocationFightHistory.SlotKey(entry.AlleyId, index, agent.Character.IsHero, entry.CharacterId, entry.EntryId);
+            if (key != null) population.Add(new LocationFightMember(info.AgentId, key, entry.AlleyId));
+        }
+        network.SendAll(new NetworkLocationFightRoster(session.InstanceId, population.ToArray()));
     }
 
     public void Dispose()
@@ -111,7 +139,7 @@ public class LocationPopulationDirector : ILocationPopulationDirector
                 if (alleys != null) alleys._agentCachesInitialized = false;
             }
 
-            populationReady?.Invoke();
+            SendFightRoster();
             SandBoxHelpers.MissionHelper.SpawnHorses();
             if (!Campaign.Current.IsNight)
             {

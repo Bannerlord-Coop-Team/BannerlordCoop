@@ -61,6 +61,13 @@ internal sealed class LocationFightHistory
             fighter.IsNpc, fighter.RemovalReason);
     }
 
+    public static string SlotKey(string alleyId, int index, bool isHero, string characterId, string entryId)
+    {
+        if (alleyId != null) return $"alley/{alleyId}/{index}";
+        if (isHero) return "hero/" + characterId;
+        return entryId == null ? null : "entry/" + entryId;
+    }
+
     public void Populate(LocationFightMember[] population)
     {
         // A fresh population replaces the previous mission ids. Preserve the slot outcomes.

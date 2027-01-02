@@ -98,8 +98,8 @@ public class LocationFightTests : LocationHostTestEnvironment
         {
             var members = new[]
             {
-                new LocationFightMember(first, "alley/1/0", "1"),
-                new LocationFightMember(second, "alley/1/1", "1")
+                new LocationFightMember(first, LocationFightHistory.SlotKey("1", 0, false, "thug", null), "1"),
+                new LocationFightMember(second, LocationFightHistory.SlotKey("1", 1, false, "thug", null), "1")
             };
             clients[host].Call(() => clients[host].Resolve<INetwork>().SendAll(new NetworkLocationFightRoster(instance, members)));
         }
