@@ -14,8 +14,8 @@ public interface IIssueJournalCloser
     // Ends the issue's open journal row with its own lines, the issue's lines and the given ending
     void CloseJournal(IssueBase issue, IssueBase.IssueUpdateDetails ending);
 
-    // Writes vanilla's cancel entries to the owner's open journal row before finalizing a quest whose player is gone
-    void CancelOwnerJournal(IssueBase issue);
+    // Cancels the owner's open row before dismissal, using its saved owner at startup
+    void CancelOwnerJournal(IssueBase issue, bool atStartup);
 
     // Drops the issue's unfinished journal rows, ended history stays
     void DropUnfinishedJournal(IssueBase issue);

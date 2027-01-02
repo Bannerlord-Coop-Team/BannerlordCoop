@@ -57,22 +57,19 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         this.outcomes = outcomes;
     }
 
-    public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome)
+    public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool atStartup = false)
     {
         // The daily retry finishes an issue whose ending threw, ending the issue again would rerun that ending with another outcome
         if (failedEndings.ContainsKey(issue)) return;
         RunOnce(issue, () =>
         {
-            if (issue.IsSolvingWithAlternative)
-            {
-                AddTroopsReturnedLog(issue);
-                FinishWithoutOwner(issue, outcome, () => DismissTroops(issue));
-            }
-            else
-            {
-                Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue));
-                FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
-            }
+            var sentTroops = issue.IsSolvingWithAlternative;
+            // A dismissal at startup frees the companions, but the soldiers don't come back
+            if (sentTroops && !atStartup) AddTroopsReturnedLog(issue);
+            if (atStartup || !sentTroops)
+                Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue, atStartup));
+
+            FinishWithoutOwner(issue, outcome, sentTroops ? () => DismissTroops(issue) : () => DismissQuest(issue));
         });
     }
 
@@ -162,7 +159,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
     }
 
-    // No owner hero is left to end the issue's unfinished journal rows, so they are dropped instead of closed
+    // Drop only the rows left open after the owner's cancellation.
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending)
     {
         var issueOwnerId = RunEnding(issue, ending);

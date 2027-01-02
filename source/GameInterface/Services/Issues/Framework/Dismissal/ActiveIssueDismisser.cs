@@ -60,7 +60,7 @@ internal class ActiveIssueDismisser : IHandler
 
         try
         {
-            EndIssuesWhere(IsOfAGonePlayer);
+            EndIssuesWhere(IsOfAGonePlayer, atStartup: true);
         }
         catch (Exception e)
         {
@@ -92,7 +92,7 @@ internal class ActiveIssueDismisser : IHandler
             context: nameof(ActiveIssueDismisser));
     }
 
-    private void EndIssuesWhere(Func<IssueBase, bool> playerIsGone)
+    private void EndIssuesWhere(Func<IssueBase, bool> playerIsGone, bool atStartup = false)
     {
         var dismissed = 0;
         foreach (var issue in issues.RegisteredIssues())
@@ -101,7 +101,7 @@ internal class ActiveIssueDismisser : IHandler
             if (!beingSolved || !playerIsGone(issue)) continue;
 
             var outcome = issue.IsSolvingWithAlternative ? IssueOutcome.AlternativeSolution : IssueOutcome.QuestCancel;
-            endings.EndWithoutOwner(issue, outcome);
+            endings.EndWithoutOwner(issue, outcome, atStartup);
             dismissed++;
         }
 

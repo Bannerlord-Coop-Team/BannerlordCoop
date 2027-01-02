@@ -17,9 +17,9 @@ public enum TroopReturnDecision
 /// <summary>Server: tracks troop returns and endings, and finishes issues whose normal outcome cannot complete.</summary>
 public interface IIssueEndingCoordinator
 {
-    // Ends the issue of a player who is gone without any vanilla outcome and drops its unfinished journal rows.
+    // Ends the issue without a vanilla outcome. At startup a saved journal owner can still receive the cancellation.
     // Each step runs even when one before it threw.
-    void EndWithoutOwner(IssueBase issue, IssueOutcome outcome);
+    void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool atStartup = false);
 
     // Runs ending inside the owner scope the caller opened, then disposes it. Sent troops whose return or ending
     // never ran come back and the owner's open row ends as a cancel. Each step runs even when one before it threw.
