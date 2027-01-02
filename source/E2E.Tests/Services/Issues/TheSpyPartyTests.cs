@@ -187,6 +187,11 @@ public class TheSpyPartyTests : IDisposable
         var mirror = Assert.IsType<Quest>(scenario.QuestOf(Server));
         Assert.Equal(quest._suspectList.IndexOf(quest._selectedSpy), mirror._suspectList.IndexOf(mirror._selectedSpy));
         scenario.ClientB.Call(() => Assert.Null(scenario.ClientB.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IssueQuest));
+        Server.Call(() =>
+        {
+            using var allowed = new AllowedThread();
+            Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).PartyBelongedTo.CurrentSettlement = null;
+        });
         Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
         Owner.Call(() =>
         {
@@ -208,9 +213,30 @@ public class TheSpyPartyTests : IDisposable
         });
         environment.PumpAndFlush();
 
-        var success = foundSpy && won;
+        IssueOutcome outcome;
+        float prosperity, security, loyalty, renown;
+        int gold, relation;
+        if (foundSpy && won)
+        {
+            outcome = IssueOutcome.QuestSuccess;
+            prosperity = 1005f;
+            security = loyalty = 50f;
+            gold = 1000 + quest.RewardGold;
+            renown = 1f;
+            relation = 5;
+        }
+        else
+        {
+            outcome = IssueOutcome.QuestFail;
+            prosperity = 1000f;
+            security = loyalty = 40f;
+            gold = 1000;
+            renown = 0f;
+            relation = -5;
+        }
+
         Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
-        Assert.Equal(success ? IssueOutcome.QuestSuccess : IssueOutcome.QuestFail,
+        Assert.Equal(outcome,
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Owner.Call(() =>
         {
@@ -226,17 +252,17 @@ public class TheSpyPartyTests : IDisposable
                 var giver = instance.GetRegisteredObject<Hero>(scenario.NotableId);
                 var owner = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
                 Assert.Null(giver.Issue);
-                Assert.Equal(success ? 1005f : 1000f, town.Prosperity);
-                Assert.Equal(success ? 50f : 40f, town.Security);
-                Assert.Equal(success ? 50f : 40f, town.Loyalty);
-                Assert.Equal(1000 + (success ? quest.RewardGold : 0), owner.Gold);
-                Assert.Equal(success ? 1f : 0f, owner.Clan.Renown);
-                Assert.Equal(success ? 5 : -5, owner.GetRelation(giver));
+                Assert.Equal(prosperity, town.Prosperity);
+                Assert.Equal(security, town.Security);
+                Assert.Equal(loyalty, town.Loyalty);
+                Assert.Equal(gold, owner.Gold);
+                Assert.Equal(renown, owner.Clan.Renown);
+                Assert.Equal(relation, owner.GetRelation(giver));
                 Assert.Equal(0, instance.GetRegisteredObject<Hero>(scenario.OtherHeroId).GetRelation(giver));
             });
         }
-        Assert.Equal(won && !foundSpy ? 10f : 0f,
-            scenario.PlayerA.CrimeRatings.TryGetValue(giverClanId, out var rating) ? rating : 0f);
+        scenario.PlayerA.CrimeRatings.TryGetValue(giverClanId, out var crimeRating);
+        Assert.Equal(won && !foundSpy ? 10f : 0f, crimeRating);
         Assert.False(scenario.PlayerB.CrimeRatings.ContainsKey(giverClanId));
     }
 
