@@ -41,7 +41,8 @@ public class ConnectionContext
         IJoinCampaignBaselineSender joinCampaignBaselineSender,
         IJoinCampaignKingdomBaseLineSender joinCampaignKingdomBaseLineSender,
         IJoinValidationDenialLog joinValidationDenialLog,
-        IAdvancedStartInterface advancedStartInterface)
+        IAdvancedStartInterface advancedStartInterface,
+        IPeerTerminator peerTerminator)
     {
         MessageBroker = messageBroker;
         Network = network;
@@ -62,6 +63,7 @@ public class ConnectionContext
         JoinCampaignKingdomBaseLineSender = joinCampaignKingdomBaseLineSender;
         JoinValidationDenialLog = joinValidationDenialLog;
         AdvancedStartInterface = advancedStartInterface;
+        PeerTerminator = peerTerminator;
     }
 
     public IMessageBroker MessageBroker { get; }
@@ -86,4 +88,5 @@ public class ConnectionContext
     public IJoinCampaignKingdomBaseLineSender JoinCampaignKingdomBaseLineSender { get; }
     public IJoinValidationDenialLog JoinValidationDenialLog { get; }
     public IAdvancedStartInterface AdvancedStartInterface { get; }
+    public IPeerTerminator PeerTerminator { get; }
 }

@@ -1,10 +1,14 @@
-using Common;
+﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages.RomanceFlow;
+using GameInterface.Services.Heroes.RomanceFlow;
 using HarmonyLib;
+using Serilog;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using Romance = TaleWorlds.CampaignSystem.Romance;
@@ -52,14 +56,32 @@ internal class RomanceActionPatches
     }
 }
 
-[HarmonyPatch(typeof(MarriageAction))]
+[HarmonyPatch(typeof(MarriageAction), nameof(MarriageAction.Apply))]
 internal class MarriageActionPatches
 {
-    [HarmonyPatch(nameof(MarriageAction.Apply))]
+    private static readonly ILogger Logger = LogManager.GetLogger<MarriageActionPatches>();
+
     [HarmonyPrefix]
-    private static bool ApplyPrefix()
+    private static bool ApplyPrefix(Hero firstHero, Hero secondHero)
     {
-        if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed()) return true;
+        if (ModInformation.IsClient) return CallOriginalPolicy.IsOriginalAllowed();
+        // Vanilla turns down a hero without a clan itself, but the model throws on one.
+        if (firstHero.Clan == null || secondHero.Clan == null) return true;
+        if (Campaign.Current.Models.MarriageModel.GetClanAfterMarriage(firstHero, secondHero) != null) return true;
+
+        Logger.Warning("No marriage clan for {First} and {Second}", firstHero.StringId, secondHero.StringId);
         return false;
+    }
+
+    [HarmonyFinalizer]
+    private static Exception ApplyFinalizer(Hero firstHero, Hero secondHero, Exception __exception)
+    {
+        if (__exception == null || ModInformation.IsClient ||
+            firstHero.Spouse != secondHero || secondHero.Spouse != firstHero) return __exception;
+        if (!ContainerProvider.TryResolve<IMarriageCompletion>(out var completion)) return __exception;
+
+        Logger.Error(__exception, "Interrupted marriage of {First} and {Second}", firstHero.StringId, secondHero.StringId);
+        completion.Finish(firstHero, secondHero);
+        return null;
     }
 }

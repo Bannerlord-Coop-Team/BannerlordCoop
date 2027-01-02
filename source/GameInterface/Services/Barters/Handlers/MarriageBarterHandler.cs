@@ -247,9 +247,7 @@ internal sealed class MarriageBarterHandler : IHandler
     /// Commits the marriage and reports success.
     /// </summary>
     /// <remarks>
-    /// Sets <paramref name="mutationApplied"/> as soon as the barterables land. Past that point the
-    /// marriage and any gold have already moved on the authoritative server, so nothing here may be
-    /// reported as a rejection - the client would roll its UI back over a change that really happened.
+    /// Once the spouse links are set, a later failure must not make the client roll back the marriage.
     /// </remarks>
     private void ApplyMarriage(
         NetPeer peer,
@@ -262,25 +260,22 @@ internal sealed class MarriageBarterHandler : IHandler
         ref bool mutationApplied)
     {
         var offeredBarterables = barterData.GetOfferedBarterables();
-        foreach (var barterable in offeredBarterables)
-            barterable.Apply();
+        var marriage = offeredBarterables.OfType<MarriageBarterable>().Single();
+        marriage.Apply();
+        if (heroBeingProposedTo.Spouse != proposingHero || proposingHero.Spouse != heroBeingProposedTo)
+        {
+            Reject(peer, request, playerHero.Gold, "The marriage did not complete.");
+            return;
+        }
 
         mutationApplied = true;
+        foreach (var barterable in offeredBarterables)
+        {
+            if (barterable != marriage) barterable.Apply();
+        }
 
         CampaignEventDispatcher.Instance.OnBarterAccepted(playerHero, barterData.OtherHero, offeredBarterables);
         ApplyOverpayRelationBonus(playerHero, barterData.OtherHero, MathF.Max(0f, offerValue));
-
-        if (heroBeingProposedTo.Spouse != proposingHero || proposingHero.Spouse != heroBeingProposedTo)
-        {
-            // The barterables have already been applied and any gold has already moved, so this
-            // cannot be reported as a rejection - that is the desync, not the fix. Report success
-            // and let the replicated state stand; log it, because a spouse link that did not take
-            // is a real problem worth seeing even though the client must not roll back.
-            Logger.Error(
-                "Marriage barter applied but the spouse links did not take: {Proposing} <-> {Proposed}",
-                proposingHero?.StringId,
-                heroBeingProposedTo?.StringId);
-        }
 
         FlushHeroGold(playerHero);
         FlushHeroGold(barterData.OtherHero);

@@ -10,6 +10,7 @@ using System.Linq;
 using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Hideouts;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -40,13 +41,17 @@ public readonly struct SideReserve
     /// </summary>
     public readonly int PlayerOwnedPartyCount;
 
+    /// <summary>On the host, the controller that will field each party outside its scope.</summary>
+    public readonly Dictionary<string, string> RemoteOwners;
+
     public SideReserve(BattleSideEnum side, PartyReserve[] parties, int totalTroops = 0,
-        int playerOwnedPartyCount = 0)
+        int playerOwnedPartyCount = 0, Dictionary<string, string> remoteOwners = null)
     {
         Side = side;
         Parties = parties;
         TotalTroops = totalTroops;
         PlayerOwnedPartyCount = playerOwnedPartyCount;
+        RemoteOwners = remoteOwners;
     }
 }
 
@@ -102,6 +107,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly ISiegeDeploymentRoster siegeDeployment;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -115,13 +121,14 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, ISiegeDeploymentRoster siegeDeployment, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.siegeDeployment = siegeDeployment;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -158,6 +165,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
         var attacker = new List<PartyReserve>();
         var defender = new List<PartyReserve>();
+        var attackerOwners = isHost ? new Dictionary<string, string>() : null;
+        var defenderOwners = isHost ? new Dictionary<string, string>() : null;
         int attackerTotal = 0;
         int defenderTotal = 0;
         int attackerPlayerParties = 0;
@@ -198,7 +207,15 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             }
 
             if (!IsOwnedByRequester(owningController, controllerId, isHost))
+            {
+                // One return can also hand back another player's party if they reconnected before entering.
+                if (isHost)
+                {
+                    var owners = partySide == BattleSideEnum.Attacker ? attackerOwners : defenderOwners;
+                    owners[partyId] = owningController;
+                }
                 continue;
+            }
 
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
@@ -210,7 +227,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 isReceiverPlayerParty: IsPartyRegisteredToController(party, controllerId),
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
-                playerOwnedPartiesBefore: playerOwnedPartiesBefore);
+                playerOwnedPartiesBefore: playerOwnedPartiesBefore,
+                deployOutside: siegeDeployment.DeploysOutside(mapEventId, party.Party));
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else
@@ -223,8 +241,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         // Return both sides (empty parties = "owns nothing here") so every supplier becomes populated.
         return new[]
         {
-            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties),
-            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties),
+            new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties, attackerOwners),
+            new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties, defenderOwners),
         };
     }
 
@@ -306,7 +324,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // Drop the whole battle's reserves in one shot — covers every party (including any no longer
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
-            ambushSupplyOrders.Remove(mapEventId);
+            // A hostless mission keeps its claim and won't prepare the defender priorities again.
+            if (!preserveHealth || !ServerBattleModeArbiter.IsMissionClaimed(mapEventId))
+                ambushSupplyOrders.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);
@@ -411,13 +431,19 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var supplyOrders = party.Party?.Side == BattleSideEnum.Defender
                     ? defenderSupplyOrders
                     : null;
-                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder);
+                bool prioritizePlayer = TryGetPlayerCharacterId(party, out var playerCharacterId) && supplyOrders == null;
+                // Naval captains are assigned to ships. Hideouts and keeps use the chosen squad order.
+                HashSet<int> heroSeeds = null;
+                if (prioritizePlayer && !mapEvent.IsNavalMapEvent && !mapEvent.IsHideoutBattle && !mapEvent.IsSiegeKeepStage())
+                    heroSeeds = new HashSet<int>();
+
+                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, heroSeeds);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
                 // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
                 keepRoster.FilterReserve(mapEvent, party, entries);
-                if (supplyOrders == null)
-                    PlacePlayerHeroFirstInReserve(party, entries);
+                if (prioritizePlayer)
+                    PlaceHeroesFirstInReserve(entries, playerCharacterId, heroSeeds);
                 RestoreHealth(mapEventId, party.Party, entries);
                 ledger.SetReserve(mapEventId, partyId, entries);
                 builtParties.Add(partyId);
@@ -451,11 +477,12 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     }
 
     // Hand out the server's current flattened descriptors so every client spawns the same agent identities.
-    // Setup may re-flatten the server roster later, so authoritative applies match by CharacterId instead.
+    // Hits and casualties use these seeds unless a roster rebuild forces a match by CharacterId.
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
-        ref int nextSupplyOrder)
+        ref int nextSupplyOrder,
+        HashSet<int> heroSeeds)
     {
         var entries = new List<TroopReserveEntry>();
 
@@ -508,6 +535,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 characterId,
                 (int)character.GetFormationClass(),
                 supplyOrder));
+            if (heroSeeds != null && character.IsHero)
+                heroSeeds.Add(element.Descriptor.UniqueSeed);
         }
 
         if (supplyOrders != null)
@@ -639,26 +668,24 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         return false;
     }
 
-    private void PlacePlayerHeroFirstInReserve(MapEventParty party, List<TroopReserveEntry> entries)
+    // Only heroes in the first wave can be picked as captains during deployment.
+    internal static void PlaceHeroesFirstInReserve(List<TroopReserveEntry> entries, string playerCharacterId,
+        HashSet<int> heroSeeds)
     {
-        var mobileParty = party.Party?.MobileParty;
-        if (mobileParty == null || !objectManager.TryGetId(mobileParty, out var mobilePartyId)) return;
-
-        string characterId = null;
-        foreach (var player in playerManager.Players)
+        int heroCount = 0;
+        for (int i = 0; i < entries.Count; i++)
         {
-            if (player.MobilePartyId != mobilePartyId) continue;
-            characterId = player.CharacterObjectId;
-            break;
+            var entry = entries[i];
+            bool isPlayer = entry.CharacterId == playerCharacterId;
+            if (!isPlayer && heroSeeds?.Contains(entry.Seed) != true) continue;
+
+            int position = isPlayer ? 0 : heroCount;
+            heroCount++;
+            if (position == i) continue;
+
+            entries.RemoveAt(i);
+            entries.Insert(position, entry);
         }
-        if (string.IsNullOrEmpty(characterId)) return;
-
-        int heroIndex = entries.FindIndex(entry => entry.CharacterId == characterId);
-        if (heroIndex <= 0) return;
-
-        var hero = entries[heroIndex];
-        entries.RemoveAt(heroIndex);
-        entries.Insert(0, hero);
     }
 
     /// <summary>

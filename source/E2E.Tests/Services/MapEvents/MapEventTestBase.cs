@@ -37,6 +37,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -160,6 +161,60 @@ public abstract class MapEventTestBase : IDisposable
         );
     }
 
+    protected (MapEventContext Battle, string DefenderHeroId, string TroopId) CreatePlayerDefendedFieldBattle()
+    {
+        var battle = CreateServerMapEvent();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        string? defenderId = null;
+        Server.Call(() =>
+        {
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(defender.LeaderHero, out defenderId));
+        });
+        RegisterAsPlayerParty("Defender", defenderId!, battle.DefenderPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "Defender");
+        return (battle, defenderId!, troopId);
+    }
+
+    protected (MobileParty Attacker, MobileParty Defender, CharacterObject Troop) PrepareFieldBattleAtWar(
+        MapEventContext battle, string troopId, string defeatedPartyId)
+    {
+        var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+        var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+        foreach (var party in new[] { attacker, defender })
+        {
+            KingdomTestSetup.PutInNewKingdomAndActivate(party);
+            var leader = party.LeaderHero;
+            leader.Occupation = Occupation.Lord;
+            if (!party.MemberRoster.Contains(leader.CharacterObject))
+                party.MemberRoster.AddToCounts(leader.CharacterObject, 1);
+            leader.PartyBelongedTo = party;
+        }
+
+        var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+        Server.GetRegisteredObject<MobileParty>(defeatedPartyId).MemberRoster.AddToCounts(troop, 1, false, 1);
+        FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
+        Assert.True(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+        EnsureEncounterModel();
+        new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+        Campaign.Current.Models.BattleRewardModel = new GuaranteedBattleLootModel();
+        return (attacker, defender, troop);
+    }
+
+    // Give the first winner the captures and items regardless of traits and the neutral joiner's contribution.
+    private sealed class GuaranteedBattleLootModel : DefaultBattleRewardModel
+    {
+        public override void GetCaptureMemberChancesForWinnerParties(MapEvent endedMapEvent,
+            MBReadOnlyList<MapEventParty> winnerParties, out MBList<KeyValuePair<MapEventParty, float>> woundedMemberChances,
+            out MBList<KeyValuePair<MapEventParty, float>> healthyMemberChances)
+        {
+            woundedMemberChances = healthyMemberChances = new() { new(winnerParties[0], 1f) };
+        }
+
+        public override MBList<KeyValuePair<MapEventParty, float>> GetLootItemChancesForWinnerParties(
+            MBReadOnlyList<MapEventParty> winnerParties, PartyBase defeatedParty) => new() { new(winnerParties[0], 1f) };
+    }
+
     /// <summary>
     /// Creates a <see cref="CreateServerMapEvent"/> battle fought over a settlement with the given siege battle type.
     /// </summary>
@@ -208,6 +263,16 @@ public abstract class MapEventTestBase : IDisposable
     protected static GauntletMapEventVisual MockMapEventVisual()
         => ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
 
+    protected void ClearMessages()
+    {
+        Server.NetworkSentMessages.Clear();
+        foreach (var client in Clients)
+        {
+            client.NetworkSentMessages.Clear();
+            client.InternalMessages.Clear();
+        }
+    }
+
     // Stub camp joins and side initialization so fixtures can create sieges without town positions or a siege model.
     protected static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
     {
@@ -215,6 +280,13 @@ public abstract class MapEventTestBase : IDisposable
         AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
         AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
     };
+
+    // Assault fixtures supply both leaders and have no world data for fortification bonuses.
+    protected IEnumerable<MethodBase> SiegeAssaultDisabledMethods => MapEventDisabledMethods
+        .Concat(SiegeCreationDisabledMethods)
+        .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
+        .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
 
     /// <summary>
     /// Creates a registered siege graph. Callers must disable <see cref="SiegeCreationDisabledMethods"/>.
@@ -260,11 +332,6 @@ public abstract class MapEventTestBase : IDisposable
         var besiegerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
 
-        // The fixture supplies the two side leaders and has no world data for fortification bonuses.
-        var disabled = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
-            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
         Server.Call(() =>
         {
             var castle = Server.GetRegisteredObject<Settlement>(castleId);
@@ -276,7 +343,7 @@ public abstract class MapEventTestBase : IDisposable
             TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
             VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, besieger.MapFaction);
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, castle.Party);
-        }, disabled);
+        }, SiegeAssaultDisabledMethods);
 
         return (castleId, ownerPartyId, besiegerId);
     }

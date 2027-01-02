@@ -1,12 +1,15 @@
 ﻿using Common;
+using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
 using GameInterface;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
@@ -14,6 +17,7 @@ using Missions.Agents.Patches;
 using Missions.Battles;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
+using Moq;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
@@ -61,10 +65,6 @@ public class WeaponPickupSyncTests
             EquipmentIndex.Weapon0,
             EquipmentIndex.Weapon2,
             0);
-        var itemModifier = new ItemModifier
-        {
-            Damage = 10,
-        };
         var banner = new Banner();
         var agentId = System.Guid.NewGuid();
         var worldItemId = System.Guid.NewGuid();
@@ -74,7 +74,6 @@ public class WeaponPickupSyncTests
             EquipmentIndex.Weapon2,
             worldItemId,
             "ItemObject_test_weapon",
-            itemModifier,
             banner,
             equipment,
             previousSlotAmount: 3,
@@ -115,7 +114,6 @@ public class WeaponPickupSyncTests
         Assert.Equal(EquipmentIndex.Weapon2, received.EquipmentIndex);
         Assert.Equal(worldItemId, received.WorldItemId);
         Assert.Equal("ItemObject_test_weapon", received.ItemObjectId);
-        Assert.Equal(itemModifier.Damage, received.ItemModifier.Damage);
         Assert.Equal(banner.Serialize(), received.Banner.Serialize());
         Assert.Equal((int)EquipmentIndex.Weapon0, received.CurrentEquipment.MainHandIndex);
         Assert.Equal((int)EquipmentIndex.Weapon2, received.CurrentEquipment.OffHandIndex);
@@ -504,7 +502,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 worldItem,
                 EquipmentIndex.Weapon2,
@@ -582,7 +583,10 @@ public class WeaponPickupSyncTests
                 EquipmentIndex.Weapon2,
                 0);
 
-            WeaponPickupHandler.ApplyWeaponPickup(
+            using var broker = new MessageBroker();
+            using var handler = new WeaponPickupHandler(Mock.Of<INetworkAgentRegistry>(), new NetworkWorldItemRegistry(),
+                Mock.Of<IBattleNetwork>(), new MissionWeaponMatcher(), broker, Mock.Of<IObjectManager>());
+            handler.ApplyWeaponPickup(
                 agentInfo,
                 null,
                 EquipmentIndex.Weapon2,

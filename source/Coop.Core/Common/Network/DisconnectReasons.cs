@@ -5,6 +5,7 @@
 /// </summary>
 internal static class DisconnectReasons
 {
+    public const string DuplicateControllerId = "DuplicateControllerId";
     public const string JoinReplayAppliedTimeout = "JoinReplayAppliedTimeout";
     public const string JoinBaselineLimit = "JoinBaselineLimit";
     public const string JoinReplayQueueLimit = "JoinReplayQueueLimit";

@@ -65,6 +65,7 @@ public class NetworkSiegeMachineState : IEvent
     /// <summary>Per-machine claim generation known by the sender.</summary>
     [ProtoMember(15)]
     public readonly int AuthorityRevision;
+    /// <summary>Shared boulders for finite mangonels and trebuchets.</summary>
     public int MangonelAmmo => mangonelAmmoWire - 1;
     [ProtoMember(16)]
     private readonly int mangonelAmmoWire;

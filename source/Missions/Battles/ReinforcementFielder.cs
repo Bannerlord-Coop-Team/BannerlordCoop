@@ -29,6 +29,8 @@ public interface IReinforcementFielder : IDisposable
     /// <summary>Record the end of this peer's initial agent replay.</summary>
     void OnAgentReplayReceived(string controllerId);
 
+    bool HasAgentReplay(string controllerId);
+
     /// <summary>[Game thread] Field queued reserves as battle capacity becomes available.</summary>
     void Tick();
 
@@ -75,7 +77,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private MigrationReserveSnapshot pendingMigration;
     private readonly HashSet<string> replayedControllers = new();
-    private bool checkedReturningReserve;
+    private long? checkedReturningRevision;
     private readonly (string PartyId, int Index)[] recoveryCursors = new (string, int)[2];
 
     public ReinforcementFielder(
@@ -115,6 +117,8 @@ public class ReinforcementFielder : IReinforcementFielder
     public void OnAgentReplayReceived(string controllerId)
         => GameThread.RunSafe(() => replayedControllers.Add(controllerId));
 
+    public bool HasAgentReplay(string controllerId) => replayedControllers.Contains(controllerId);
+
     public void Tick()
     {
         if (Mission.Current?.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>() != null) return;
@@ -124,14 +128,16 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (!deployment.IsCommitted) return;
 
-            // Wait for the host's replay so its live troops are counted. Set the flag first so a failure isn't repeated every tick.
-            if (!checkedReturningReserve && (session.IsLocalHost || replayedControllers.Contains(session.HostControllerId)))
+            if (session.IsLocalHost)
             {
-                checkedReturningReserve = true;
+                // Claim newly adopted parties first. A late army party may already be in the promotion snapshot.
+                TryQueueMigrationReserves();
+                if (pendingMigration == null) QueueReturningReserve();
+            }
+            else if (checkedReturningRevision.HasValue || replayedControllers.Contains(session.HostControllerId))
+            {
                 QueueReturningReserve();
             }
-            if (session.IsLocalHost)
-                TryQueueMigrationReserves();
             FieldRecoveryReserves();
         }
         catch (Exception e)
@@ -144,9 +150,13 @@ public class ReinforcementFielder : IReinforcementFielder
     // possible, its first wave can never open. Use the same live capacity limits as migration recovery.
     private void QueueReturningReserve()
     {
+        // A late army party can join a returning leader. Check again once both side quotas have updated.
         var handler = Mission.Current.GetMissionBehavior<CoopBattleMissionSpawnHandler>();
+        if (handler == null || checkedReturningRevision == handler.AppliedAllocationRevision) return;
+        checkedReturningRevision = handler.AppliedAllocationRevision;
+
         var logic = Mission.Current.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
-        if (handler == null || logic == null || logic.PlayerSide == BattleSideEnum.None) return;
+        if (logic == null || logic.PlayerSide == BattleSideEnum.None) return;
         var side = logic.PlayerSide;
         if (!TryGetSuppliers(out var defenderSupplier, out var attackerSupplier)) return;
         var supplier = side == BattleSideEnum.Attacker ? attackerSupplier : defenderSupplier;

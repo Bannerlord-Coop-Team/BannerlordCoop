@@ -128,6 +128,7 @@ internal class ClientSiegeBreakInHandler : IHandler
             {
                 Logger.Warning("Server rejected break in request {RequestId}", result.RequestId);
                 if (attempt.UntoldLosses > 0) TellLosses(attempt, attempt.UntoldLosses);
+                else if (isPending) messageBroker.Publish(this, new ShowLocalizedInformation(SiegeTexts.SiegeChanged));
                 return;
             }
             // One paid receipt covers the siege, so older attempts for it have nothing left to tell.

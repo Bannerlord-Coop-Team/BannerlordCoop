@@ -5927,9 +5927,9 @@ public class VillageHostileActionTests : MapEventTestBase
         var postfix = AccessTools.Method(patchType, "Postfix_CanPartyJoinBattle");
         Assert.NotNull(postfix);
 
-        var args = new object[] { mapEvent, party, initialResult };
+        var args = new object[] { mapEvent, party, BattleSideEnum.Defender, initialResult };
         postfix.Invoke(null, args);
-        return (bool)args[2];
+        return (bool)args[3];
     }
 
     private static bool InvokeStartSettlementEncounterPrefix(MobileParty attackerParty, Settlement settlement)

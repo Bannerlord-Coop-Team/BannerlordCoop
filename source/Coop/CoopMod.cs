@@ -277,6 +277,7 @@ namespace Coop
             const long maxLogFileSizeBytes = 30L * 1024 * 1024;
             const long preservedLogBeginningBytes = 1L * 1024 * 1024;
             const long compactedLogFileSizeBytes = 28L * 1024 * 1024;
+            // Repeat folding compares the entire event, so keep timestamps at whole seconds.
             var outputTemplate = "[({ProcessId}) {Timestamp:HH:mm:ss} {Level:u3} {SourceContext}] {Message:lj}{NewLine}{Exception}";
 
             var filePostfix = isServer ? "server" : "client";
@@ -302,15 +303,15 @@ namespace Coop
                 // Best effort delete
             }
 
+            LogManager.AddFileSink(new SizeLimitedFileSink(
+                filePath,
+                outputTemplate,
+                maxLogFileSizeBytes,
+                preservedLogBeginningBytes,
+                compactedLogFileSizeBytes));
             LogManager.Configuration
                 .Enrich.WithProcessId()
                 //.WriteTo.Debug(outputTemplate: outputTemplate) // Disabled: floods VS Output window causing frame hitching when debugger is attached
-                .WriteTo.Sink(new SizeLimitedFileSink(
-                    filePath,
-                    outputTemplate,
-                    maxLogFileSizeBytes,
-                    preservedLogBeginningBytes,
-                    compactedLogFileSizeBytes))
 #if DEBUG
                 .MinimumLevel.Debug();
 #else
@@ -701,6 +702,7 @@ namespace Coop
             ContainerProvider.SetMenuLinkOpener(null);
             mainMenuContainer?.Dispose();
             base.OnSubModuleUnloaded();
+            LogManager.CloseAndFlush();
         }
 
         private bool m_IsFirstTick = true;
@@ -890,7 +892,7 @@ namespace Coop
 
             Logger.Fatal(ex, "Unhandled exception");
             Logger.Fatal(ex.StackTrace);
-            Serilog.Log.CloseAndFlush();
+            if (e.IsTerminating) LogManager.CloseAndFlush();
         }
 
         internal static void JoinWindow()
