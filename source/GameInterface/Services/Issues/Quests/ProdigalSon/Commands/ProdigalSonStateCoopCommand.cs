@@ -50,9 +50,12 @@ internal sealed class ProdigalSonStateCoopCommand : ICoopCommand
                 $"son={son} {issue._prodigalSon.HeroState} leader={leader} town={issue._targetSettlement.StringId} " +
                 $"house={houseId} reserved={issue._targetHouse.IsReserved}");
             if (issue.IssueQuest is Quest quest)
+            {
                 output.AppendLine($"running={Campaign.Current.QuestManager.Quests.Contains(quest)} difficulty={quest._questDifficulty} " +
-                    $"debt={quest.DebtWithInterest} reward={quest.RewardGold} talked={quest._playerTalkedToTargetHero} " +
-                    $"tried={quest._playerTriedToPersuade} won={quest._isHouseFightFinished} logs={quest.JournalEntries.Count}");
+                    $"debt={quest.DebtWithInterest} reward={quest.RewardGold} logs={quest.JournalEntries.Count}");
+                if (ModInformation.IsClient)
+                    output.AppendLine($"talked={quest._playerTalkedToTargetHero} tried={quest._playerTriedToPersuade} won={quest._isHouseFightFinished}");
+            }
         }
 
         if (ModInformation.IsServer && args.Count == 0)

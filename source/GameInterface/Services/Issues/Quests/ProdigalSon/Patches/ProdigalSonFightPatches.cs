@@ -67,7 +67,6 @@ internal class ProdigalSonFightPatches
         if (!__instance.IsOngoing) return false;
         if (!isPlayerSideWon) return true;
 
-        ProdigalSonBranchPatches.BeforeBranch(__instance, ProdigalSonBranch.WonFight);
         if (Agent.Main != null && IsSonPresent(__instance)) return true;
 
         // Vanilla dereferences the son even when his agent is gone. Re-entry spawns just the rescued son.

@@ -151,6 +151,43 @@ public class ProdigalSonTests : IDisposable
         Assert.Equal(expected, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
+    [Theory]
+    [InlineData(nameof(Quest.FinishQuestSuccess1), IssueOutcome.QuestSuccess, "axLR9bQo")]
+    [InlineData(nameof(Quest.FinishQuestSuccess3), IssueOutcome.QuestSuccess, "Rb7g1U2s")]
+    [InlineData(nameof(Quest.FinishQuestFail2), IssueOutcome.QuestFail, "d5a8xQos")]
+    public void RescueEndsWithTheChosenOutcomeAndPaysOnlyForSuccess(string ending, IssueOutcome outcome, string logId)
+    {
+        StartRescue();
+        var server = scenario.Server;
+        var client = scenario.ClientA;
+        var ownerQuest = (Quest)scenario.QuestOf(client);
+        var mirror = (Quest)scenario.QuestOf(server);
+        var gold = 0;
+        server.Call(() => gold = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Gold);
+        using var effects = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(GainRenownAction), nameof(GainRenownAction.ApplyInternal)),
+            AccessTools.Method(typeof(ChangeRelationAction), nameof(ChangeRelationAction.ApplyPlayerRelation)));
+
+        client.Call(() =>
+        {
+            switch (ending)
+            {
+                case nameof(Quest.FinishQuestSuccess1): ownerQuest.FinishQuestSuccess1(); break;
+                case nameof(Quest.FinishQuestSuccess3): ownerQuest.FinishQuestSuccess3(); break;
+                case nameof(Quest.FinishQuestFail2): ownerQuest.FinishQuestFail2(); break;
+            }
+        });
+
+        Assert.Equal(outcome, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        server.Call(() =>
+        {
+            // Freeing the son and persuading the leader pay the same gold but write different logs.
+            Assert.Equal(logId, mirror.JournalEntries.Last().LogText.GetID());
+            var reward = outcome == IssueOutcome.QuestSuccess ? ownerQuest.RewardGold : 0;
+            Assert.Equal(gold + reward, server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Gold);
+        });
+    }
+
     [Fact]
     public void StalePaymentIsRefusedAndRetryPaysTheLeaderAndRewardsTheOwner()
     {
@@ -161,25 +198,6 @@ public class ProdigalSonTests : IDisposable
             AccessTools.Method(typeof(GainRenownAction), nameof(GainRenownAction.ApplyInternal)),
             AccessTools.Method(typeof(ChangeRelationAction), nameof(ChangeRelationAction.ApplyPlayerRelation)));
         var ownerQuest = (Quest)scenario.QuestOf(client);
-        // Take the real greeting and persuasion option, then return to the debt after a failed attempt.
-        using var persuasion = new MethodCallRecorder(
-            AccessTools.Method(typeof(Quest), nameof(Quest.GetPersuasionTask)),
-            AccessTools.Method(typeof(Quest), nameof(Quest.persuasion_start_on_consequence)));
-        client.Call(() =>
-        {
-            var lines = ownerQuest.GetTargetHeroDialogFlow().Lines;
-            lines.Single(line => line.Text?.GetID() == "M0vxXQGB").ConsequenceDelegate();
-            var attempt = lines.Single(line => line.Text?.GetID() == "9pTkQ5o2");
-            Assert.True(attempt.ConditionDelegate());
-            attempt.ConsequenceDelegate();
-            Assert.False(attempt.ConditionDelegate());
-        });
-        var serverQuest = (Quest)scenario.QuestOf(server);
-        Assert.True(serverQuest._playerTalkedToTargetHero);
-        Assert.True(serverQuest._playerTriedToPersuade);
-        Assert.True(serverQuest.IsOngoing);
-        client.NetworkSentMessages.Clear();
-
         var debt = ownerQuest.DebtWithInterest;
         var leaderGold = 0;
         server.Call(() =>
