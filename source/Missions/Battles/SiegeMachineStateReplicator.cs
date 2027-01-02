@@ -12,6 +12,7 @@ using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.Missions;
 using TaleWorlds.MountAndBlade.Objects.Usables;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Missions.Battles;
 
@@ -123,6 +124,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private Mission trackedMission;
     private int trackedObjectCount;
     private float pollTimer;
+    private bool wasHost;
 
     public SiegeMachineStateReplicator(IBattleNetwork network, IMessageBroker messageBroker, IBattleSession session,
         INetworkAgentRegistry agentRegistry, IHostEpochPolicy hostEpochPolicy, IRangedSiegeWeaponPresentation weaponPresentation,
@@ -178,8 +180,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         AdvanceLadderMotionClock(dt);
         ObserveMangonelLoadActions();
+        // A promotion opens the host gate this frame. Restore unclaimed weapons before the next native tick.
+        bool promoted = session.IsLocalHost && !wasHost;
+        wasHost = session.IsLocalHost;
         pollTimer += dt;
-        if (pollTimer < PollInterval) return;
+        if (!promoted && SiegeMissionAuthorityGate.IsAuthorityKnown && mission == trackedMission)
+            BroadcastWeaponTransitions();
+        if (!promoted && pollTimer < PollInterval) return;
         float elapsed = pollTimer;
         pollTimer = 0f;
 
@@ -311,6 +318,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         lastSent.Remove(machineId);
         lastSentLadderMotions.Remove(machineId);
         if (releasingLadders.Remove(machineId)) PushClaimsToGate();
+        if (!claimedMachines.ContainsKey(machineId) && peerWeaponState.TryGetValue(machineId, out var state)
+            && machinesById.TryGetValue(machineId, out var machine) && machine is RangedSiegeWeapon weapon)
+            RestoreWeapon(weapon, state);
         network.SendAll(CaptureAuthority(machineId));
         AuthorityChanged?.Invoke(machineId);
     }
@@ -332,6 +342,19 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         Logger.Information("[BattleSync] Promoted to siege authority: reactivated {Count} machine(s)", deactivated.Count);
         deactivated.Clear();
+    }
+
+    // A shot or completed load can be followed by a claim before the next aim poll.
+    private void BroadcastWeaponTransitions()
+    {
+        foreach (var machine in machines)
+        {
+            if (machine is not RangedSiegeWeapon weapon) continue;
+            int id = weapon.Id.Id;
+            if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id)) continue;
+            if (lastSent.TryGetValue(id, out var previous) && previous.WeaponState == (int)weapon.State) continue;
+            BroadcastMachineStateIfChanged(CaptureState(weapon, session.IsLocalHost, true));
+        }
     }
 
     private void BroadcastChangedStates()
@@ -542,7 +565,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             moveDistance = -1f;
             hasArrived = false;
             if (machine is CastleGate || machine is SiegeTower) gateState = -1;
-            if (machine is StonePile) stoneAmmo = -1;
+            if (machine is StonePile or Ballista) stoneAmmo = -1;
         }
         else if (!isHost)
         {
@@ -1105,9 +1128,15 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     {
         // The host owns boulders even when one remote crew replaces another.
         machinesById.TryGetValue(machineId, out var machine);
+        int state = -1;
+        if (machine is RangedSiegeWeapon weapon)
+        {
+            state = peerWeaponState.TryGetValue(machineId, out var received) ? received : (int)weapon.State;
+            if (weapon is Ballista) stoneAmmo = weapon.AmmoCount;
+        }
         return new NetworkSiegeMachineAuthority(machineId, CurrentAuthorityOwner(machineId),
             GetSnapshotAuthorityEpoch(machineId), GetAuthorityRevision(machineId),
-            session.OwnControllerId, stoneAmmo, pose, BoulderAmmo(machine));
+            session.OwnControllerId, stoneAmmo, pose, BoulderAmmo(machine), state);
     }
 
     // [Host, game thread] Record and announce a machine's simulation owner (null = back to the host).
@@ -1143,6 +1172,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         var decision = CaptureAuthority(machineId, stoneAmmo, pose);
         pendingMachineHandoffs.Remove(machineId);
+        if (decision.WeaponState >= 0 && machinesById[machineId] is RangedSiegeWeapon ranged)
+        {
+            if (string.IsNullOrEmpty(controllerId))
+                RestoreWeapon(ranged, decision.WeaponState);
+            else
+                peerWeaponState[machineId] = decision.WeaponState;
+        }
         if (releasedPose != null)
         {
             // The host still runs as a replica while installing the claimant's final pose.
@@ -1219,7 +1255,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 releasingLadders.Remove(obj.MachineId);
                 pendingMachineHandoffs.Remove(obj.MachineId);
                 // Every peer installs transferred ammo. Only the incoming ladder simulator needs the pose.
-                if (obj.HasStoneAmmo || obj.BoulderAmmo >= 0 ||
+                if (obj.HasStoneAmmo || obj.BoulderAmmo >= 0 || obj.WeaponState >= 0 ||
                     (obj.LadderPose != null && obj.ControllerId == session.OwnControllerId))
                     pendingMachineHandoffs[obj.MachineId] = obj;
             }
@@ -1352,7 +1388,17 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             else if (machine is StonePile pile)
                 ApplyWithCaptureSuppressedOrLog(pile, () => pile.SetAmmo(handoff.StoneAmmo));
             else if (machine is RangedSiegeWeapon weapon)
-                ApplyWithCaptureSuppressedOrLog(weapon, () => ApplyBoulderSupply(weapon, handoff.BoulderAmmo));
+                ApplyWithCaptureSuppressedOrLog(weapon, () =>
+                {
+                    bool takingOver = handoff.ControllerId == session.OwnControllerId;
+                    // An inherited simulator keeps its live state when the new host reannounces its claim.
+                    bool inherited = takingOver && SiegeMissionAuthorityGate.IsMachineSimulatedLocally(entry.Key);
+                    if (takingOver && !inherited && handoff.WeaponState >= 0)
+                        RestoreWeapon(weapon, handoff.WeaponState);
+                    ApplyBoulderSupply(weapon, handoff.BoulderAmmo);
+                    if (!inherited && weapon is Ballista && handoff.HasStoneAmmo) weapon.SetAmmo(handoff.StoneAmmo);
+                    if (!takingOver) ApplyWeaponAnimation(weapon, handoff.WeaponState);
+                });
         }
         beforeGatePush?.Invoke();
         PushClaimsToGate();
@@ -1414,7 +1460,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         gateState = machine is CastleGate gate ? (int)gate.State
             : machine is SiegeTower gateTower ? (int)gateTower.State : -1;
         ladderState = machine is SiegeLadder ladder ? (int)ladder.State : -1;
-        stoneAmmo = machine is StonePile stonePile ? stonePile.AmmoCount : -1;
+        stoneAmmo = machine is StonePile stonePile ? stonePile.AmmoCount
+            : machine is Ballista ballista ? ballista.AmmoCount : -1;
         weaponState = -1;
         aimDirection = AimSentinel;
         aimReleaseAngle = AimSentinel;
@@ -1690,6 +1737,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         {
             stonePile.SetAmmo(state.StoneAmmo);
         }
+        if (state.HasStoneAmmo && !isMachineSimulatedLocally && machine is Ballista ballista)
+            ballista.SetAmmo(state.StoneAmmo);
         if (state.HasMangonelAmmo && machine is RangedSiegeWeapon weapon)
             ApplyBoulderSupply(weapon, state.MangonelAmmo);
 
@@ -1781,6 +1830,34 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         backingWeapon.SetHealth(hitPoints);
         return true;
+    }
+
+    // Resume from a stable phase. The State setter would launch again on Shooting and spend
+    // another bolt on Ballista.Idle. A boulder has already been placed at WaitingBeforeIdle.
+    private void RestoreWeapon(RangedSiegeWeapon weapon, int state)
+    {
+        peerWeaponState.Remove(weapon.Id.Id);
+        var phase = (WeaponState)state;
+        var ballista = weapon as Ballista;
+        if (ballista != null) ballista._changeToState = WeaponState.Invalid;
+        weapon._state = phase switch
+        {
+            WeaponState.Idle => WeaponState.Idle,
+            WeaponState.WaitingBeforeIdle => ballista != null ? WeaponState.WaitingBeforeIdle : WeaponState.Idle,
+            WeaponState.LoadingAmmo => WeaponState.LoadingAmmo,
+            WeaponState.Shooting or WeaponState.WaitingBeforeProjectileLeaving or WeaponState.WaitingAfterShooting
+                when ballista != null => WeaponState.WaitingAfterShooting,
+            _ => WeaponState.WaitingBeforeReloading
+        };
+        weapon.AttackClickWillReload = weapon.State == WeaponState.WaitingAfterShooting;
+        weapon._animationTimeElapsed = 0f;
+        weapon.ReloaderAgent = null;
+        weapon.ReloaderAgentOriginalPoint = null;
+        ApplyWithCaptureSuppressedOrLog(weapon, () =>
+        {
+            weapon.SetActivationLoadAmmoPoint(weapon.State == WeaponState.LoadingAmmo);
+            weapon.Projectile?.SetVisibleSynched(weapon.State is WeaponState.Idle or WeaponState.WaitingBeforeIdle);
+        });
     }
 
     // Non-simulating client: drive the wind-up/reload arm animation from the replicated WeaponState, mirroring

@@ -349,6 +349,45 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     [Fact]
+    public void HostPromotion_ResumesSpentBallistaWithoutApplyingOldQueuedIdle()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        using var broker = new TestMessageBroker();
+        var messages = new List<IMessage>();
+        using var successor = CreateReplica("us", false, 5, broker, messages);
+        var weapon = Uninitialized<Ballista>();
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(weapon, new MissionObjectId(22, false));
+        ((ICollection<MissionObject>)mission.Instance.MissionObjects).Add(weapon);
+        Stub(AccessTools.Method(typeof(Ballista), "UpdateAmmoMesh"), nameof(SkipScriptComponentCache));
+        AccessTools.Field(typeof(Ballista), "_changeToState").SetValue(weapon, RangedSiegeWeapon.WeaponState.Idle);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineState(22, -1f, -1, -1, -1, -1f, false,
+                (int)RangedSiegeWeapon.WeaponState.Shooting, -1000f, -1000f, hostEpoch: 5, stoneAmmo: 2, senderControllerId: "host"));
+            GameThread.Run(() => { }, blocking: true);
+            var session = Mock.Get(ReadField<IBattleSession>(successor, "session"));
+            session.SetupGet(s => s.IsLocalHost).Returns(true);
+            session.SetupGet(s => s.HostEpoch).Returns(6);
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            OnGameThread(successor, "ReannounceAuthorityAfterPromotion");
+
+            Assert.Equal(RangedSiegeWeapon.WeaponState.WaitingAfterShooting, weapon.State);
+            Assert.Equal(RangedSiegeWeapon.WeaponState.Invalid, AccessTools.Field(typeof(Ballista), "_changeToState").GetValue(weapon));
+            Assert.False(weapon.Shoot());
+            Assert.Equal(2, weapon.AmmoCount);
+            Assert.Equal(2, Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(messages)).StoneAmmo);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Fact]
     public void SnapshotsReceivedWhileLoading_ApplyOnceAfterStartup_EvenWhenOneMachineFails()
     {
         using var mission = new MissionCurrentScope().AsSiegeBattle();
