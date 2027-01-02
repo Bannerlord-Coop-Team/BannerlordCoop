@@ -115,23 +115,21 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     private void TryCollectAlley()
     {
+        // The roster and spawn batches arrive independently. Retry an incomplete group next tick.
         if (active != null || Agent.Main == null || !Agent.Main.IsActive()) return;
+        var present = new HashSet<Guid>();
         string alleyId = null;
         foreach (var agent in Mission.Current.Agents)
         {
-            if (!agent.IsHuman || agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley != waitingAlley)
-                continue;
+            if (!agent.IsHuman || !agent.IsActive() ||
+                agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley != waitingAlley) continue;
             if (!registry.TryGetAgentInfo(agent, out var info) || !bindings.TryGet(info.AgentId, out var binding)) return;
-            alleyId = binding.RosterEntry?.AlleyId;
-            if (alleyId == null || !members.Any(m => m.AgentId == info.AgentId && m.AlleyId == alleyId)) return;
+            var id = binding.RosterEntry?.AlleyId;
+            if (id == null || (alleyId != null && alleyId != id)) return;
+            alleyId = id;
+            present.Add(info.AgentId);
         }
-        if (alleyId == null) return;
-        foreach (var member in members)
-        {
-            if (member.AlleyId != alleyId || casualties.ContainsKey(member.AgentId)) continue;
-            if (!registry.TryGetAgentInfo(member.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive() ||
-                info.Agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley != waitingAlley) return;
-        }
+        if (alleyId == null || !LocationFightHistory.HasWholeAlley(members, alleyId, present, casualties.ContainsKey)) return;
 
         var alley = waitingAlley;
         waitingAlley = null;

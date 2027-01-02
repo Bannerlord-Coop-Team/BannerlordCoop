@@ -98,11 +98,22 @@ internal sealed class LocationFightHistory
     {
         var ids = new HashSet<Guid>(fighters.Select(f => f.AgentId));
         if (ids.Any(IsDead)) return false;
-        // Even a start racing the final spawn batch must include every surviving member of that alley.
+        // A fight can also include the player and companions. Check only the alleys represented.
         foreach (var alley in members.Where(m => m.AlleyId != null).GroupBy(m => m.AlleyId))
-            if (alley.Any(m => ids.Contains(m.AgentId)) && alley.Any(m => !ids.Contains(m.AgentId) && !IsDead(m.AgentId)))
-                return false;
+        {
+            var challenged = new HashSet<Guid>(alley.Select(m => m.AgentId).Where(ids.Contains));
+            if (challenged.Count > 0 && !HasWholeAlley(alley, alley.Key, challenged, IsDead)) return false;
+        }
         return true;
+    }
+
+    internal static bool HasWholeAlley(IEnumerable<LocationFightMember> members, string alleyId,
+        HashSet<Guid> presentIds, Func<Guid, bool> isDead)
+    {
+        var survivors = new HashSet<Guid>(members.Where(m => m.AlleyId == alleyId && !isDead(m.AgentId))
+            .Select(m => m.AgentId));
+        // Set equality excludes unlisted local thugs and requires every surviving host slot to be present.
+        return survivors.Count > 0 && survivors.SetEquals(presentIds);
     }
 
     private bool IsDead(Guid id) => results.TryGetValue(id, out var result) && result.IsCasualty;
