@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using ProtoBuf;
+using TaleWorlds.CampaignSystem.TournamentGames;
 
 namespace GameInterface.Services.Tournaments.Data;
 
@@ -185,6 +187,13 @@ public sealed class TournamentMatchData
         WinnerSlotIds = winnerSlotIds ?? Array.Empty<string>();
         QualificationMode = qualificationMode;
     }
+
+    public bool IsLostBy(string slotId)
+    {
+        return State == (int)TournamentMatch.MatchState.Finished &&
+            Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
+            !WinnerSlotIds.Contains(slotId);
+    }
 }
 
 [ProtoContract(SkipConstructor = true)]
@@ -298,5 +307,18 @@ public sealed class TournamentSessionSnapshot
         SkipAllowed = skipAllowed;
         IsCompleted = isCompleted;
         WinnerSlotId = winnerSlotId;
+    }
+
+    // The slot this player holds, an npc that replaced a departed player is not them
+    public TournamentContestantData FindPlayerContestant(string controllerId)
+    {
+        return Contestants.FirstOrDefault(contestant =>
+            contestant.IsHuman && !contestant.IsReplaced && contestant.ControllerId == controllerId);
+    }
+
+    // The round where this slot lost a finished match, null while the slot has not lost a finished match
+    public TournamentRoundData FindRoundLost(string slotId)
+    {
+        return Rounds.FirstOrDefault(round => round.Matches.Any(match => match.IsLostBy(slotId)));
     }
 }

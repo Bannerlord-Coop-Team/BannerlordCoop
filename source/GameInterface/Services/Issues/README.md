@@ -32,6 +32,9 @@ Extortion by Deserters supports the owner's village ambush, battle, reward branc
 
 Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
 
+Betting Fraud sends the owner through the thug's briefing before a co-op tournament join. The server judges each
+briefed tournament from the bracket, pays the small rewards and tells the owner what the thug says next.
+
 ## Trying it in game
 
 Use a server and a client. All commands are `coop.debug.issues.*`.
@@ -65,6 +68,11 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
 - `lords_needs_tutor.setup <controller_id>` (server) raises the player's clan to tier 2 and gives Lord Needs a Tutor
   to the first lord at peace with them whose clan has a pupil, then prints both ids. `lords_needs_tutor.state <giver id>
   <pupil id>` (both sides) prints the issue, the quest's progress and where the pupil is on that machine.
+- `betting_fraud.prepare <controller_id> <settlement_id> [renown]` (server) sets the town's security and the player's
+  clan renown, then names the town's gang leader to give `BettingFraudIssue` to. `betting_fraud.directive <hero id>
+  <2|3|4>` (owner's client) sets the directive while the thug's answers are on screen, `betting_fraud.progress
+  <hero id> <fixed> <minor> [state]` (server) sets the counts to reach the last tournaments sooner, and
+  `betting_fraud.state <hero id>` (both sides) prints that machine's copy of the quest.
 
 Example on Danustica (`town_ES1`): stand in the town on a client and run
 `coop.debug.settlements.list_notables`. It prints each notable's id and what they offer. On the server run

@@ -1,6 +1,7 @@
 using Common;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments.Data;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -141,18 +142,24 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return TownArenaMenuId;
         }
 
-        if (!controller.TryGetTownSession(townId, out var snapshot) || snapshot.IsCompleted)
+        // snapshot is null when the town has no tournament session yet
+        controller.TryGetTownSession(townId, out var snapshot);
+        if (!CanJoin(snapshot))
         {
-            controller.RequestJoin(townId, null, 0);
+            return ActiveMenuId;
+        }
+
+        if (IsEnrolledInPreparation(snapshot, controller))
+        {
             return PreparationMenuId;
         }
 
-        if (snapshot.Phase != TournamentSessionPhase.Preparation)
-            return ActiveMenuId;
+        if (TryGetRedirectMenu(snapshot, out var redirectMenuId))
+        {
+            return redirectMenuId;
+        }
 
-        if (!IsLocalMissionMember(snapshot, controller.LocalControllerId))
-            controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
-
+        RequestArenaJoin(townId, controller, snapshot);
         return PreparationMenuId;
     }
 
@@ -191,19 +198,92 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
     private static void ArenaJoinConsequence(MenuCallbackArgs args)
     {
         if (!TryGetTownContext(out var townId, out var controller))
+        {
             return;
+        }
 
-        if (!controller.TryGetTownSession(townId, out var snapshot) || snapshot.IsCompleted)
+        // snapshot is null when the town has no tournament session yet
+        controller.TryGetTownSession(townId, out var snapshot);
+        if (TryGetRedirectMenu(snapshot, out var redirectMenuId))
+        {
+            GameMenu.SwitchToMenu(redirectMenuId);
+            return;
+        }
+
+        RequestArenaJoin(townId, controller, snapshot);
+    }
+
+    private static bool TryGetRedirectMenu(TournamentSessionSnapshot snapshot, out string menuId)
+    {
+        menuId = null;
+        if (!CanJoin(snapshot) || !ContainerProvider.TryResolve<IEnumerable<IArenaJoinRedirect>>(out var redirects))
+        {
+            return false;
+        }
+
+        foreach (var redirect in redirects)
+        {
+            if (redirect.TryGetRedirectMenu(out menuId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Finishes a join IArenaJoinRedirect sent to its own menu, without asking the redirect again.
+    // TournamentUIController only moves an enrolled player on to the preparation menu from town_arena.
+    internal static void FinishRedirectedJoin()
+    {
+        GameMenu.SwitchToMenu(TownArenaMenuId);
+        if (!TryGetTownContext(out var townId, out var controller))
+        {
+            return;
+        }
+
+        // snapshot is null when the town has no tournament session yet
+        controller.TryGetTownSession(townId, out var snapshot);
+        // A second join click sent before the first was answered can finish after the player is enrolled
+        if (IsEnrolledInPreparation(snapshot, controller))
+        {
+            GameMenu.SwitchToMenu(PreparationMenuId);
+            return;
+        }
+
+        RequestArenaJoin(townId, controller, snapshot);
+    }
+
+    private static void RequestArenaJoin(string townId, ITournamentUIController controller, TournamentSessionSnapshot snapshot)
+    {
+        if (StartsNewSession(snapshot))
         {
             controller.RequestJoin(townId, null, 0);
             return;
         }
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
+        {
             controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
-        else
-            GameMenu.SwitchToMenu(ActiveMenuId);
+            return;
+        }
+
+        GameMenu.SwitchToMenu(ActiveMenuId);
     }
+
+    // A tournament already past preparation can only be watched, a missing or completed one starts a new session
+    private static bool CanJoin(TournamentSessionSnapshot snapshot)
+    {
+        return StartsNewSession(snapshot) || snapshot.Phase == TournamentSessionPhase.Preparation;
+    }
+
+    private static bool IsEnrolledInPreparation(TournamentSessionSnapshot snapshot, ITournamentUIController controller)
+    {
+        return snapshot?.Phase == TournamentSessionPhase.Preparation &&
+            IsLocalMissionMember(snapshot, controller.LocalControllerId);
+    }
+
+    private static bool StartsNewSession(TournamentSessionSnapshot snapshot) => snapshot == null || snapshot.IsCompleted;
 
     private static bool LeaderboardCondition(MenuCallbackArgs args)
     {
@@ -231,10 +311,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         TournamentSessionSnapshot snapshot,
         string controllerId)
     {
-        return snapshot.Contestants.Any(contestant =>
-                   contestant.IsHuman &&
-                   !contestant.IsReplaced &&
-                   contestant.ControllerId == controllerId) ||
+        return snapshot.FindPlayerContestant(controllerId) != null ||
                snapshot.SpectatorControllerIds.Contains(controllerId);
     }
 
