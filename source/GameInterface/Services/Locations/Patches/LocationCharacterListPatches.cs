@@ -34,8 +34,8 @@ internal class LocationCharacterListPatches
 
         if (ModInformation.IsClient)
         {
-            if (ContainerProvider.TryResolve<ILocationMissionCharacters>(out var additions) &&
-                additions.TryCapture(__instance, locationCharacter)) return false;
+            if (ContainerProvider.TryResolve<ILocationMissionCharacters>(out var missionCharacters) &&
+                missionCharacters.TryCapture(__instance, locationCharacter)) return false;
 
             if (locationCharacter.Character.IsHero == false ||
                 LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;

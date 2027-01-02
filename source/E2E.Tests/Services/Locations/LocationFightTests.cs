@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Players;
+using Missions.Locations;
 using Missions.Messages;
 using Xunit.Abstractions;
 
@@ -21,6 +22,8 @@ public class LocationFightTests : LocationHostTestEnvironment
         string[] ids = { "A", "B", "C" };
         var (instance, _) = SetupSettlementLocation(ids);
         var clients = Clients.ToArray();
+        var refused = new List<NetworkLocationFightRefused>();
+        Record(clients[0], refused);
         var received = new List<NetworkLocationFight>[clients.Length];
         for (int i = 0; i < clients.Length; i++)
         {
@@ -39,14 +42,19 @@ public class LocationFightTests : LocationHostTestEnvironment
         void Send(int client, Guid id, LocationFightState state, float health)
         {
             var fighters = new[] { ally, new LocationFighter(thug, false, health, 100, isNpc: true) };
-            clients[client].Call(() => clients[client].Resolve<INetwork>().SendAll(
-                new NetworkLocationFight(instance, id, ids[client], fighters, state)));
+            clients[client].Call(() =>
+            {
+                var network = clients[client].Resolve<INetwork>();
+                if (state == LocationFightState.Start) network.SendAll(new NetworkRequestLocationFight(instance, id, fighters));
+                else network.SendAll(new NetworkLocationFight(instance, id, ids[client], fighters, state));
+            });
         }
 
         Send(1, fightId, LocationFightState.Start, 100);
         Assert.Equal(fightId, Assert.Single(received[0]).FightId);
-        Send(0, Guid.NewGuid(), LocationFightState.Start, 100);
-        Assert.Equal(LocationFightState.Denied, received[0].Last().State);
+        var competing = Guid.NewGuid();
+        Send(0, competing, LocationFightState.Start, 100);
+        Assert.Equal(competing, Assert.Single(refused).FightId);
         Assert.Equal(fightId, Assert.Single(received[1]).FightId);
 
         Send(1, fightId, LocationFightState.Progress, 35);
@@ -55,6 +63,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         MakeLocationMissionReady(clients[2], instance);
         var snapshot = Assert.Single(received[2]);
         Assert.Equal(fightId, snapshot.FightId);
+        Assert.Equal(LocationFightState.Progress, snapshot.State);
         Assert.Equal(35f, Assert.Single(snapshot.Fighters, f => f.AgentId == thug).Health);
 
         DepartBattle("B", instance);
@@ -140,6 +149,8 @@ public class LocationFightTests : LocationHostTestEnvironment
             string id = new[] { "A", "B", "C" }[i];
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
         }
+        var refused = new List<NetworkLocationFightRefused>();
+        Record(clients[0], refused);
         Record(clients[0], requests);
         Record(clients[1], snapshots);
 
@@ -147,8 +158,8 @@ public class LocationFightTests : LocationHostTestEnvironment
         {
             var members = new[]
             {
-                new LocationFightMember(first, "alley/1/0", "1"),
-                new LocationFightMember(second, "alley/1/1", "1")
+                new LocationFightMember(first, LocationFightHistory.SlotKey("1", 0, false, "thug", null), "1"),
+                new LocationFightMember(second, LocationFightHistory.SlotKey("1", 1, false, "thug", null), "1")
             };
             clients[host].Call(() => clients[host].Resolve<INetwork>().SendAll(new NetworkLocationFightRoster(instance, members)));
         }
@@ -158,14 +169,21 @@ public class LocationFightTests : LocationHostTestEnvironment
         var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
         var fightId = Guid.NewGuid();
         void Send(LocationFightState state, params LocationFighter[] enemies)
-            => clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkLocationFight(
-                instance, fightId, "A", new[] { player }.Concat(enemies).ToArray(), state)));
+        {
+            var fighters = new[] { player }.Concat(enemies).ToArray();
+            clients[0].Call(() =>
+            {
+                var network = clients[0].Resolve<INetwork>();
+                if (state == LocationFightState.Start) network.SendAll(new NetworkRequestLocationFight(instance, fightId, fighters));
+                else network.SendAll(new NetworkLocationFight(instance, fightId, "A", fighters, state));
+            });
+        }
 
         MakeLocationMissionReady(clients[0], instance);
         Populate(0, first, second);
         var thug = new LocationFighter(first, false, 100, 100, true);
         Send(LocationFightState.Start, thug);
-        Assert.Equal(LocationFightState.Denied, Assert.Single(requests).State);
+        Assert.Equal(fightId, Assert.Single(refused).FightId);
 
         fightId = Guid.NewGuid();
         Send(LocationFightState.Start, thug, new LocationFighter(second, false, 100, 100, true));
@@ -187,6 +205,37 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(LocationDespawnReason.Unconscious, casualty.RemovalReason);
         Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
         Assert.Equal(2, updated.Results.Length);
+
+        snapshots.Clear();
+        DepartBattle("B", instance, isInstanceEmpty: true);
+        MakeLocationMissionReady(clients[1], instance);
+        Populate(1, Guid.NewGuid(), Guid.NewGuid());
+        var nextVisit = Assert.Single(snapshots);
+        Assert.Equal(2, nextVisit.Members.Length);
+        Assert.Empty(nextVisit.Results ?? Array.Empty<LocationFighter>());
+    }
+
+    [Fact]
+    public void Cancel_RestoresTemporaryHealthButKeepsDamageAndCasualtiesForLateArrivals()
+    {
+        var history = new LocationFightHistory();
+        var notable = new LocationFighter(Guid.NewGuid(), false, 61, 110, true);
+        var guard = new LocationFighter(Guid.NewGuid(), false, 100, 100, true);
+        var ally = new LocationFighter(Guid.NewGuid(), true, 70, 90, true);
+        var request = new NetworkRequestLocationFight("village", Guid.NewGuid(), new[] { notable, guard, ally });
+        var start = history.TryStart(request, "A", ready: true);
+        var damaged = new LocationFighter(guard.AgentId, false, 42, 100, true);
+        var down = new LocationFighter(ally.AgentId, true, 0, 350, true, LocationDespawnReason.Unconscious);
+        var boosted = new LocationFighter(notable.AgentId, false, 275, 350, true);
+        history.Apply(new NetworkLocationFight(start.InstanceId, start.FightId, start.StarterId,
+            new[] { boosted, damaged, down }, LocationFightState.Progress));
+
+        var cancelled = history.Apply(start.WithState(LocationFightState.Cancelled));
+        Assert.Equal(new[] { notable, damaged, down }, cancelled.Fighters);
+        var results = history.Snapshot(start.InstanceId).Results;
+        Assert.Equal(notable, Assert.Single(results, f => f.AgentId == notable.AgentId));
+        Assert.Equal(damaged, Assert.Single(results, f => f.AgentId == guard.AgentId));
+        Assert.Equal(down, Assert.Single(results, f => f.AgentId == ally.AgentId));
     }
 
     private void Record<T>(EnvironmentInstance client, List<T> inbox) where T : IMessage

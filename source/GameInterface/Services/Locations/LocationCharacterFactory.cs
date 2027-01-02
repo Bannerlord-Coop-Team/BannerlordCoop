@@ -139,7 +139,7 @@ internal static class LocationCharacterFactory
 
         string alleyId = null;
         if (locationCharacter.MemberOfAlley != null)
-            objectManager.TryGetId(locationCharacter.MemberOfAlley, out alleyId);
+            objectManager.TryGetIdWithLogging(locationCharacter.MemberOfAlley, out alleyId);
 
         data = new LocationCharacterData(
             locationId,

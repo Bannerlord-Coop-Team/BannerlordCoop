@@ -44,7 +44,7 @@ public sealed class LocationConversationClientStateTests
         Assert.True(state.TryBeginPending(NewAgent(), "location", "second", out var currentGeneration));
 
         LocationConversationPatches.StartApprovedConversation(state, staleGeneration);
-        Assert.False(LocationConversationPatches.CancelPending(state, staleGeneration));
+        Assert.False(state.TryTakePending(staleGeneration, out _));
         Assert.True(state.HasPendingOrHeld);
 
         Assert.True(state.TryTakePending(currentGeneration, out var pending));
@@ -60,7 +60,8 @@ public sealed class LocationConversationClientStateTests
         state.QueueScripted(agent, "location", "hero", () => true);
         Assert.True(state.TryBeginScripted(1f, out var first));
         Assert.False(state.TryBeginPending(NewAgent(), "location", "other", out _));
-        Assert.False(LocationConversationPatches.CancelPending(state, first.Generation));
+        Assert.True(state.TryTakePending(first.Generation, out var denied));
+        Assert.True(denied.IsScripted);
         Assert.False(state.TryBeginScripted(1.1f, out _));
 
         Assert.True(state.TryBeginScripted(2f, out var retry));

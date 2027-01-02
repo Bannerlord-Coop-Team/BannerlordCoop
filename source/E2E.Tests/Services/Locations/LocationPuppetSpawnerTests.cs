@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
@@ -57,6 +58,7 @@ public class LocationPuppetSpawnerTests
             Mock.Of<ILocationAgentSpawnBatchCodec>(),
             Mock.Of<ILocationAuthorityMigrator>(),
             Mock.Of<ILocationControllerWithdrawalState>(),
+            Mock.Of<IMissionAlleyHandlerInterface>(),
             Mock.Of<ILocationNpcAuthorityState>());
 
         int previousGameThreadId = GameThread.Instance.GameThreadId;

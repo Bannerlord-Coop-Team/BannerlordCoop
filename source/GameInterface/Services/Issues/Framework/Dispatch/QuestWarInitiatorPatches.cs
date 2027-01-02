@@ -6,6 +6,7 @@ using Detail = TaleWorlds.CampaignSystem.Actions.DeclareWarAction.DeclareWarDeta
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
+/// <summary>Preserve the initiating hero while the server relays a declaration to each quest owner.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
 internal class QuestWarInitiatorPatches
