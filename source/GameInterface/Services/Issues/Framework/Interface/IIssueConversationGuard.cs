@@ -17,6 +17,10 @@ internal interface IIssueConversationGuard
     // Runs the queued work for givers the player is no longer talking to.
     void OnConversationEnded();
 
+    void PauseOffer(Hero giver);
+    void ResumeOffer(Hero giver);
+    void CloseOffer(Hero giver);
+
     // Tells the player the issue is gone, and closes their conversation with the giver after the accept line
     void EndUnavailableAccept(Hero issueOwner);
 }
