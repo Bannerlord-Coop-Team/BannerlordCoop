@@ -151,7 +151,7 @@ internal class LocationConversationHandler : IHandler
         {
             // Only explain the refusal if this denial still matches our current pending request; a stale denial
             // (the player left and started another) neither clears the new pending nor pops a message.
-            if (LocationConversationPatches.CancelPending(clientState, generation))
+            if (clientState.TryTakePending(generation, out var pending) && !pending.IsScripted)
             {
                 ShowInteractionBlockedMessage();
             }

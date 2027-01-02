@@ -2,13 +2,13 @@
 using Common.Logging;
 using Common.Util;
 using Coop.Api.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
 using SandBox;
-using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -69,6 +69,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private readonly ILocationAgentSpawnBatchCodec spawnBatchCodec;
     private readonly ILocationAuthorityMigrator authorityMigrator;
     private readonly ILocationControllerWithdrawalState withdrawalState;
+    private readonly IMissionAlleyHandlerInterface alleys;
     private readonly ILocationNpcAuthorityState authorityState;
 
     private readonly object pendingPuppetLock = new object();
@@ -101,6 +102,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationAuthorityMigrator authorityMigrator,
         ILocationControllerWithdrawalState withdrawalState,
+        IMissionAlleyHandlerInterface alleys,
         ILocationNpcAuthorityState authorityState)
     {
         this.messageBroker = messageBroker;
@@ -116,6 +118,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         this.spawnBatchCodec = spawnBatchCodec;
         this.authorityMigrator = authorityMigrator;
         this.withdrawalState = withdrawalState;
+        this.alleys = alleys;
         this.authorityState = authorityState;
 
         messageBroker.Subscribe<NetworkSpawnLocationAgents>(Handle_NetworkSpawnLocationAgents);
@@ -182,24 +185,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
                     rosterBinder.TryMoveBoundEntry(agent, binding.RosterEntry.LocationId, destinationLocationId);
                 }
 
-                if (agent != null && agent.IsActive())
-                {
-                    if (reason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious)
-                    {
-                        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
-                        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
-                        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
-                        using (new AllowedThread())
-                        {
-                            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
-                        }
-                    }
-                    else if (agent.Health > 0)
-                    {
-                        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
-                        agent.FadeOut(false, hideMount);
-                    }
-                }
+                RemoveFromScene(agent, reason);
             }
             finally
             {
@@ -210,6 +196,28 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
             }
             Logger.Information("[LocationSync] Despawned puppet {AgentId} ({Reason})", id, reason);
         }, context: nameof(Despawn));
+    }
+
+    private static void RemoveFromScene(Agent agent, LocationDespawnReason reason)
+    {
+        if (agent == null || !agent.IsActive()) return;
+        if (reason.IsCasualty())
+        {
+            ReplayDeath(agent, reason);
+            return;
+        }
+        if (agent.Health <= 0) return;
+        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
+        agent.FadeOut(false, hideMount);
+    }
+
+    private static void ReplayDeath(Agent agent, LocationDespawnReason reason)
+    {
+        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
+        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
+        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
+        using (new AllowedThread())
+            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
     }
 
     private void Handle_NetworkSpawnLocationAgents(MessagePayload<NetworkSpawnLocationAgents> payload)
@@ -423,11 +431,11 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         // carry prefabs and special item through the native bookkeeping (SR-023), which adoption's
         // CreateAgentNavigator null-guard then reuses instead of stacking a second attach.
         if (data.Kind == LocationAgentKind.Human)
-            EnsurePuppetNavigator(agent, rosterBoundEntry);
-
-        // Mid-performance catch-up / a use that beat the spawn: have the puppet use its local point.
-        if (data.Kind == LocationAgentKind.Human)
         {
+            EnsurePuppetNavigator(agent, rosterBoundEntry);
+            alleys.AddRivalThug(agent);
+
+            // Mid-performance catch-up or a use that beat the spawn.
             if (pendingPointUses.TryGetValue(data.AgentId, out var pendingPointId))
             {
                 pendingPointUses.Remove(data.AgentId);
@@ -561,17 +569,6 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
 
         if (entry != null) component.CreateAgentNavigator(entry);
         else component.CreateAgentNavigator();
-
-        // Vanilla's first tick often runs before the host's spawn batch.
-        var alley = component.AgentNavigator?.MemberOfAlley;
-        if (alley == null || alley.Owner == Hero.MainHero) return;
-        var handler = Mission.Current.GetMissionBehavior<MissionAlleyHandler>();
-        if (handler?._agentCachesInitialized == true)
-        {
-            handler._rivalThugAgentsAndAgentNavigators[agent] = component.AgentNavigator;
-            if (!handler._conversationTriggeredAlleys.ContainsKey(alley))
-                handler._conversationTriggeredAlleys.Add(alley, false);
-        }
     }
 
     // Native teams a settlement NPC by its roster entry's relation (MissionAgentHandler): Neutral →

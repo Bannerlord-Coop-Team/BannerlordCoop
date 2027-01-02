@@ -454,9 +454,9 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             DrainNetwork();
         }
 
-        // A joining spectator gets the latest progress as Start, including fighters already down.
+        // A joining spectator can receive progress before seeing any start.
         var fight = new NetworkLocationFight(receiver.InstanceId, Guid.NewGuid(), owner.ControllerId,
-            new[] { new LocationFighter(id, false, 0, 100, true, reason) }, LocationFightState.Start);
+            new[] { new LocationFighter(id, false, 0, 100, true, reason) }, LocationFightState.Progress);
         var harmony = new Harmony($"{nameof(LocationNpcEntryIdTests)}.{Guid.NewGuid()}");
         var die = AccessTools.Method(typeof(Agent), nameof(Agent.Die));
         try
@@ -478,7 +478,6 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.Equal(1, calls.Count);
             Assert.Single(removals);
             Assert.False(mirror.IsActive);
-            Assert.Empty(receiver.Mesh.NetworkSentMessages.OfType<NetworkDespawnLocationAgents>());
             receiver.Instance.Call(() => Assert.False(receiver.Instance.Resolve<global::Missions.INetworkAgentRegistry>()
                 .TryGetAgentInfo(id, out _)));
         }

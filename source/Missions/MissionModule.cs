@@ -36,6 +36,7 @@ using Missions.Tournaments.Spectators;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Assembly = System.Reflection.Assembly;
 
 namespace Missions;
@@ -179,7 +180,9 @@ public class MissionModule : Module
             .Keyed<CoopLocationsController>(MissionLifetimeFactory.MissionTag)
             .InstancePerMatchingLifetimeScope(MissionLifetimeFactory.MissionTag)
             .ExternallyOwned();
-        builder.Register((context, parameters) => context.Resolve<IMissionLifetimeFactory>().Create<CoopLocationsController>(parameters))
+        // Resolve the patches' registry here, before the factory opens the child mission scope.
+        builder.Register((context, parameters) => context.Resolve<IMissionLifetimeFactory>().Create<CoopLocationsController>(
+                parameters.Concat(new[] { TypedParameter.From(context.Resolve<ILocationFightRegistry>()) })))
             .AsSelf().InstancePerDependency().ExternallyOwned();
         builder.Register(context =>
         {
@@ -198,6 +201,9 @@ public class MissionModule : Module
         builder.RegisterType<LocationAgentSpawnBatchCodec>()
             .As<ILocationAgentSpawnBatchCodec>()
             .SingleInstance();
+        builder.RegisterType<LocationMissionCharacterSpawner>()
+            .As<ILocationMissionCharacterSpawner>()
+            .InstancePerDependency();
         builder.RegisterType<LocationPartyPuppetRegistrar>()
             .As<ILocationPartyPuppetRegistrar>()
             .InstancePerDependency();
@@ -293,6 +299,7 @@ public class MissionModule : Module
         // so it subscribes up front on both. The assignment store itself (ILocationHostRegistry) is
         // registered by GameInterfaceModule. Deliberately separate from BattleHostHandler — each ignores
         // departures for instance ids its own registry does not hold.
+        builder.RegisterType<LocationFightService>().As<ILocationFightService>().SingleInstance();
         builder.RegisterType<LocationHostHandler>()
             .AsSelf()
             .SingleInstance()

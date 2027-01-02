@@ -11,6 +11,7 @@ using Missions.Agents.Packets;
 using SandBox;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -100,6 +101,11 @@ public sealed class MissionEngineFixture : IDisposable
             prefix: new HarmonyMethod(
                 AccessTools.Method(typeof(MissionEngineFixture), nameof(MissionAgentHandler_SpawnLocationCharacters)),
                 Priority.Last));
+        harmony.Patch(
+            AccessTools.Method(typeof(MissionAgentHandler), nameof(MissionAgentHandler.SpawnDefaultLocationCharacter)),
+            prefix: new HarmonyMethod(
+                AccessTools.Method(typeof(MissionEngineFixture), nameof(MissionAgentHandler_SpawnDefaultLocationCharacter)),
+                Priority.Last));
         foreach (string methodName in new[]
         {
             nameof(SandBoxHelpers.MissionHelper.SpawnHorses),
@@ -126,6 +132,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "get_Character", nameof(Agent_get_Character));
         Prefix(typeof(BasicCharacterObject), nameof(BasicCharacterObject.GetStepSize), nameof(BasicCharacterObject_GetStepSize));
         Prefix(typeof(Agent), "get_Team", nameof(Agent_get_Team));
+        Prefix(typeof(Agent), nameof(Agent.SetTeam), nameof(Agent_SetTeam));
         Prefix(typeof(Agent), "get_Position", nameof(Agent_get_Position));
         Prefix(typeof(Agent), "get_Equipment", nameof(Agent_get_Equipment));
         Prefix(typeof(Agent), "get_SpawnEquipment", nameof(Agent_get_SpawnEquipment));
@@ -477,6 +484,17 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
+    private static bool MissionAgentHandler_SpawnDefaultLocationCharacter(
+        MissionAgentHandler __instance, LocationCharacter locationCharacter, bool __runOriginal, ref Agent __result)
+    {
+        if (!TryActiveMock(out var mock) || !ReferenceEquals(__instance, mock.LocationAgentHandler))
+            return true;
+
+        if (__runOriginal)
+            __result = Mission.Current.SpawnAgent(locationCharacter.GetAgentBuildData().Controller(AgentControllerType.AI));
+        return false;
+    }
+
     private static bool LocationAnimalPopulation(bool __runOriginal)
     {
         if (!TryActiveMock(out var mock) || !mock.LocationPopulationBoundaryEnabled)
@@ -700,6 +718,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!TryActiveMock(out _)) return true;
         __result = 0.5f;
+        return false;
+    }
+
+    private static bool Agent_SetTeam(Agent __instance, Team team)
+    {
+        if (!AgentMirror.TryGet(__instance, out var m)) return true;
+        m.Team = team;
         return false;
     }
 
