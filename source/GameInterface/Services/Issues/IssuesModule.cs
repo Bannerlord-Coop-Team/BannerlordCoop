@@ -14,6 +14,7 @@ using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Issues.Quests.LadysKnightOut;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble;
+using GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
@@ -87,6 +88,8 @@ internal class IssuesModule : Module
         builder.RegisterType<LandLordCompanyOfTroubleMercenaries>()
             .As<ILandLordCompanyOfTroubleMercenaries>()
             .InstancePerDependency();
+        builder.RegisterType<LandlordTrainingForRetainersService>().As<ILandlordTrainingForRetainersService>().SingleInstance();
+        builder.RegisterType<LandlordTrainingForRetainersHourlyTick>().As<ILandlordTrainingForRetainersHourlyTick>().InstancePerDependency();
         builder.RegisterType<EscortProgress>().As<IEscortProgress>().InstancePerDependency();
         builder.RegisterType<QuestEventRelay>().As<IQuestEventRelay>().InstancePerDependency();
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();
