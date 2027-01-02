@@ -2,7 +2,6 @@
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.Locations.Messages.Conversation;
-using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
@@ -99,7 +98,8 @@ internal static class LocationConversationPatches
         var conversationManager = Campaign.Current?.ConversationManager;
 
         if (logic == null || conversationManager == null || conversationManager.IsConversationInProgress ||
-            LocationFightPatches.Current?.Busy == true || pending.Agent == null || !pending.Agent.IsActive())
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
+            pending.Agent == null || !pending.Agent.IsActive())
         {
             MessageBroker.Instance.Publish(null, new LocationConversationEnded());
             return;

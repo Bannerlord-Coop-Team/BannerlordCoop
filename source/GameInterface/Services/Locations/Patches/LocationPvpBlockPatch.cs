@@ -20,7 +20,7 @@ internal class LocationPvpBlockPatch
         if (!LocationMissionTracker.IsLocationMission(mission)) return true;
 
         var attacker = blow.OwnerId == -1 ? null : mission.FindAgentWithIndex(blow.OwnerId);
-        var fight = LocationFightPatches.Current;
+        var fight = ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) ? registry.Current : null;
         if (fight != null)
         {
             if (fight.Busy) return fight.CanHit(attacker, __instance);

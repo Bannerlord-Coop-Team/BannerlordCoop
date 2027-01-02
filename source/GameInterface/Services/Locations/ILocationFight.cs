@@ -6,12 +6,6 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations;
 
-/// <summary>The active location controller owns the fight for the lifetime of this mission.</summary>
-public interface ILocationFightSource
-{
-    ILocationFight Fight { get; }
-}
-
 /// <summary>Lets the vanilla start and interaction patches consult this mission's pending or active fight.</summary>
 public interface ILocationFight
 {

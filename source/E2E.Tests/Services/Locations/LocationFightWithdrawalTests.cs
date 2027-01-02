@@ -1,4 +1,5 @@
 ﻿using Coop.Api.Messaging;
+using GameInterface.Services.Locations;
 using Missions.Messages;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem;
@@ -37,6 +38,8 @@ public class LocationFightWithdrawalTests : SettlementTestEnvironment
                 callback => complete = callback, results.Add);
         });
 
+        Assert.Same(host.Controller.Fight, host.Instance.Resolve<ILocationFightRegistry>().Current);
+        Assert.Same(starter.Controller.Fight, starter.Instance.Resolve<ILocationFightRegistry>().Current);
         Assert.NotNull(complete);
         Assert.True(host.Controller.Fight.Busy);
         Assert.True(starter.Controller.Fight.Busy);
@@ -50,6 +53,7 @@ public class LocationFightWithdrawalTests : SettlementTestEnvironment
         if (disconnect)
         {
             Disconnect(starter.Instance);
+            Assert.Null(starter.Instance.Resolve<ILocationFightRegistry>().Current);
             Assert.Empty(results);
         }
         else

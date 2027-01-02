@@ -33,12 +33,13 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Taverns;
 
-public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior, ILocationFightSource
+public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopLocationsController>();
     private readonly INetwork relayNetwork;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ILocationSession session;
+    private readonly ILocationFightRegistry fightRegistry;
     private readonly LocationFight fight;
     public ILocationFight Fight => fight;
     private readonly ILocationHostRegistry hostRegistry;
@@ -62,6 +63,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
+        ILocationFightRegistry fightRegistry,
         ILocationPuppetRosterBinder rosterBinder,
         ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
@@ -119,11 +121,14 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, fight.PopulationReady);
 
+        this.fightRegistry = fightRegistry;
+        fightRegistry.Current = fight;
         messageBroker.Subscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation);
     }
 
     protected override void DisposeMission()
     {
+        if (fightRegistry.Current == fight) fightRegistry.Current = null;
         Cleanup(
             () => messageBroker.Unsubscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation),
             fight.Dispose,
