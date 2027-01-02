@@ -28,10 +28,9 @@ namespace Missions.Battles;
 /// misses: a receiver still on epoch 1 accepts an epoch-3 message (3 &gt; 1), then — without the
 /// watermark — would also accept a delayed epoch-2 message from a superseded generation (2 &gt; 1)
 /// and apply that older siege state LAST. Once epoch N has been accepted, every later message below N
-/// is stale. The watermark is per battle instance: a fresh policy is created per
-/// <see cref="CoopBattleController"/> (per battle), so it never leaks across battles, and that ONE
-/// instance is shared by the battle's siege replicators so a superseded generation is dropped
-/// consistently across every host-authority message type.
+/// is stale. Each <see cref="CoopBattleController"/> shares one policy across
+/// <see cref="ArmyRecovery"/>, <see cref="ArmyPlanCoordinator"/> and the siege replicators.
+/// Their common watermark resets with the battle.
 /// </para>
 /// </summary>
 public interface IHostEpochPolicy

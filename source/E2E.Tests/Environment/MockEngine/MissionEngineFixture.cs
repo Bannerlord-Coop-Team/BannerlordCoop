@@ -8,6 +8,7 @@ using GameInterface;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Agents.Packets;
+using Missions.Battles;
 using SandBox;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem.Party;
@@ -78,6 +79,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Mission), "get_PlayerEnemyTeam", nameof(Mission_get_PlayerEnemyTeam));
         Prefix(typeof(Mission), "get_PlayerAllyTeam", nameof(Mission_get_PlayerAllyTeam));
         Prefix(typeof(Mission), "get_SceneName", nameof(Mission_get_SceneName));
+        // Army hero spacing checks its spots against the native scene: mock missions are open, flat ground.
+        Prefix(typeof(ArmyHeroSpacing), nameof(ArmyHeroSpacing.TryGround), nameof(ArmyHeroSpacing_TryGround));
         // The non-host retreat despawn filters the retreater's troops by the player team's side.
         Prefix(typeof(Mission), "get_PlayerTeam", nameof(Mission_get_PlayerTeam));
         Prefix(typeof(Mission), "set_PlayerTeam", nameof(Mission_set_PlayerTeam));
@@ -189,6 +192,9 @@ public sealed class MissionEngineFixture : IDisposable
         // the movement sync's SyncMountState also assigns MountAgent and reads HasMount.
         Prefix(typeof(Agent), "get_HasMount", nameof(Agent_get_HasMount));
         Prefix(typeof(Agent), "set_MountAgent", nameof(Agent_set_MountAgent));
+        // Runs after the mod's own Die prefixes, so a kill one of them skips never reaches the mock.
+        harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.Die)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_Die)), Priority.Last));
         // MakeDead is still used by non-battle despawn paths — pin the full (bool, ActionIndexCache, int)
         // signature (the int is a defaulted param callers don't see).
         harmony.Patch(
@@ -400,6 +406,13 @@ public sealed class MissionEngineFixture : IDisposable
         if (!MockMission.ForShell(mission, out _)) return true;
         searchStruct.LastFoundAgent = null;
         return false;
+    }
+
+    private static bool ArmyHeroSpacing_TryGround(Mission mission, Vec2 position, out Vec3 ground, ref bool __result)
+    {
+        ground = new Vec3(position, 0f);
+        __result = MockMission.ForShell(mission, out _);
+        return !__result;
     }
 
     // Adopting a routed puppet asks for a flee position, which normally uses the native scene.
@@ -891,7 +904,7 @@ public sealed class MissionEngineFixture : IDisposable
         // Agent.HandleBlow ignores non-damaging blows and clamps damage under local death guards.
         if (blow.InflictedDamage <= 0) return false;
         Mission mission = victim.Mission;
-        Agent blowAffector = blow.OwnerId != -1 ? mission.FindAgentWithIndex(blow.OwnerId) : null;
+        Agent? blowAffector = blow.OwnerId != -1 ? mission.FindAgentWithIndex(blow.OwnerId) : null;
         // Models HandleBlow calling IsEnemyOf(attacker) for an AI victim in a formation, which throws for a blow with no owner agent.
         if (blowAffector == null && __instance.Controller == AgentControllerType.AI && __instance.Formation != null)
             throw new NullReferenceException("Agent.HandleBlow passed a null blow owner to Agent.IsEnemyOf");
@@ -919,22 +932,37 @@ public sealed class MissionEngineFixture : IDisposable
         }
         if (victim.Health < 1f)
         {
-            victim.Health = 0f;
-            victim.IsActive = false;
-            // The native death decides killed or unconscious; a replayed death takes the owner's result.
-            AgentState removedState = AgentState.Killed;
-            if (BattleSpawnGate.TryGetReplicatedDeathState(__instance, out var agentState))
-                removedState = agentState;
-            victim.WasKilled = removedState == AgentState.Killed;
-            NativeAgentFields.SyncHealth(__instance, victim);
-            NativeAgentFields.MarkRemoved(__instance, removedState);
-            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0);
-            if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == __instance)
-                horse.RiderAgent = null;
-            victim.MountAgent = null;
-            DispatchAgentRemoved(mission, __instance, blowAffector, removedState, removedBlow);
+            RemoveVictim(__instance, victim, blowAffector, blow);
         }
         return false;
+    }
+
+    private static bool Agent_Die(Agent __instance, Blow __0, bool __runOriginal)
+    {
+        if (!__runOriginal) return false;
+        if (!AgentMirror.TryGet(__instance, out var victim)) return true;
+        victim.DieCalls++;
+        var affector = __0.OwnerId == -1 ? null : victim.Mission.FindAgentWithIndex(__0.OwnerId);
+        RemoveVictim(__instance, victim, affector, __0);
+        return false;
+    }
+
+    private static void RemoveVictim(Agent agent, MirrorAgent victim, Agent? blowAffector, Blow blow)
+    {
+        victim.Health = 0f;
+        victim.IsActive = false;
+        // The native death decides killed or unconscious; a replayed death takes the owner's result.
+        AgentState removedState = AgentState.Killed;
+        if (BattleSpawnGate.TryGetReplicatedDeathState(agent, out var agentState))
+            removedState = agentState;
+        victim.WasKilled = removedState == AgentState.Killed;
+        NativeAgentFields.SyncHealth(agent, victim);
+        NativeAgentFields.MarkRemoved(agent, removedState);
+        var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0);
+        if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == agent)
+            horse.RiderAgent = null;
+        victim.MountAgent = null;
+        DispatchAgentRemoved(victim.Mission, agent, blowAffector, removedState, removedBlow);
     }
 
     /// <summary>
@@ -942,7 +970,7 @@ public sealed class MissionEngineFixture : IDisposable
     /// behavior gets <c>OnAgentHit</c> then <c>OnScoreHit</c> for the blow. Agent components are not modeled.
     /// </summary>
     private static void DispatchAgentHit(
-        Mission mission, Agent affectedAgent, Agent affectorAgent, Blow blow, AttackCollisionData collisionData, float damagedHp)
+        Mission mission, Agent affectedAgent, Agent? affectorAgent, Blow blow, AttackCollisionData collisionData, float damagedHp)
     {
         if (mission.MissionBehaviors.Count == 0) return;
 
@@ -978,7 +1006,7 @@ public sealed class MissionEngineFixture : IDisposable
     /// deactivation and <c>Agent.OnRemove</c> (origin and components) are not modeled.
     /// </summary>
     private static void DispatchAgentRemoved(
-        Mission mission, Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow killingBlow)
+        Mission mission, Agent affectedAgent, Agent? affectorAgent, AgentState agentState, KillingBlow killingBlow)
     {
         var behaviors = mission.MissionBehaviors.ToList();
         foreach (var behavior in behaviors)

@@ -441,19 +441,4 @@ public class BattleSimulationEncounterTests : MapEventTestBase
             Assert.Equal("prisoner_wait", mapState.MenuContext?.GameMenu?.StringId);
         }, MapEventDisabledMethods);
     }
-
-    private sealed class InquiryRecorder : IDisposable
-    {
-        private readonly EventInfo showInquiry = typeof(InformationManager).GetEvent("OnShowInquiry");
-        private readonly Action<InquiryData, bool, bool> record;
-        public List<InquiryData> Items { get; } = new();
-
-        public InquiryRecorder()
-        {
-            record = (inquiry, _, _) => Items.Add(inquiry);
-            showInquiry.AddEventHandler(null, record);
-        }
-
-        public void Dispose() => showInquiry.RemoveEventHandler(null, record);
-    }
 }

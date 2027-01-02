@@ -12,8 +12,6 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>Checks which <see cref="Agent.Die"/> calls <see cref="PuppetDeathPatch"/> lets through in a co-op battle.</summary>
 public class PuppetDeathPatchTests : MissionTestEnvironment
 {
-    private static readonly List<Agent> VanillaDeaths = new List<Agent>();
-
     public PuppetDeathPatchTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -24,7 +22,6 @@ public class PuppetDeathPatchTests : MissionTestEnvironment
         SetControllerId(client, "me");
         string missionInstanceId = Guid.NewGuid().ToString();
         var harmony = new Harmony($"{nameof(PuppetDeathPatchTests)}.{Guid.NewGuid()}");
-        VanillaDeaths.Clear();
 
         BattleSpawnGate.BeginBattle(missionInstanceId);
         try
@@ -33,10 +30,6 @@ public class PuppetDeathPatchTests : MissionTestEnvironment
                 MissionModule.CreatePatchCategoryRegistrations(),
                 candidate => candidate.Category == MissionModule.PuppetDeathPatchCategory);
             registration.Apply(harmony);
-            // This recorder replaces the engine call. Harmony skips it when PuppetDeathPatch returns false.
-            harmony.Patch(
-                AccessTools.Method(typeof(Agent), nameof(Agent.Die)),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(PuppetDeathPatchTests), nameof(RecordVanillaDeath)), Priority.Last));
 
             client.Call(() =>
             {
@@ -48,15 +41,18 @@ public class PuppetDeathPatchTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("me", Guid.NewGuid(), own));
                 Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), puppet));
 
+                // The fixture's Die mock stands in for the engine call and counts the kills that reach it.
+                Assert.True(AgentMirror.TryGet(own, out var ownMirror));
+                Assert.True(AgentMirror.TryGet(puppet, out var puppetMirror));
+
                 puppet.Die(new Blow(own.Index));
-                Assert.Empty(VanillaDeaths);
+                Assert.Equal(0, puppetMirror.DieCalls);
 
                 own.Die(new Blow(puppet.Index));
-                Assert.Same(own, Assert.Single(VanillaDeaths));
+                Assert.Equal(1, ownMirror.DieCalls);
 
                 BattleSpawnGate.RunWithReplicatedDeath(puppet, own, default, AgentState.Killed, () => puppet.Die(new Blow(own.Index)));
-                Assert.Equal(2, VanillaDeaths.Count);
-                Assert.Same(puppet, VanillaDeaths[1]);
+                Assert.Equal(1, puppetMirror.DieCalls);
             });
         }
         finally
@@ -64,11 +60,5 @@ public class PuppetDeathPatchTests : MissionTestEnvironment
             harmony.UnpatchAll(harmony.Id);
             BattleSpawnGate.EndBattle();
         }
-    }
-
-    private static bool RecordVanillaDeath(Agent __instance)
-    {
-        VanillaDeaths.Add(__instance);
-        return false;
     }
 }

@@ -388,8 +388,11 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal void PrepareReturningReserve(BattleSideEnum side)
     {
         var team = BattleTeams.Resolve(side);
-        if (_missionAgentSpawnLogic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
-            _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+        if (_missionAgentSpawnLogic.DeploymentPlan is not DefaultMissionDeploymentPlan plan || plan.IsReinforcementPlanMade(team)) return;
+        // MakeDeploymentPlan is MakeDeploymentPlanAux plus OnDeploymentPlanMade, which only the finished deployment's screen
+        // views hear, including the stale boundary marker. MakeTeamPlans then skips MakeDeploymentPlan because the plan is made.
+        if (!plan.IsPlanMade(team)) plan.MakeDeploymentPlanAux(team);
+        _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
     }
 
     internal void ReconcileReturningReserve(BattleSideEnum side)

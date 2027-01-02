@@ -10,6 +10,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -38,9 +39,8 @@ public interface IOwnedAgentReplicator : IDisposable
     void ReplicateCurrentAgentsTo(string controllerId);
     void RecoverRetainedPlayerHandoffs(float dt);
 
-    /// <summary>[Owner, game thread] Send newly captured agents, at their current positions, as bounded batches once per
-    /// mission tick.</summary>
-    void FlushPendingSpawns();
+    /// <summary>[Owner, game thread] Batch public spawns at current positions before sending private army previews.</summary>
+    void FlushSpawnsAndPreviews();
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -65,10 +65,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
+    private readonly IArmyRoster roster;
+    private readonly Func<string, List<BattleAgentSpawnData>> buildPreview;
+    private readonly Func<CoopAgentInfo, bool> assignReinforcement;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
-    private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
     // Captured spawns waiting for the next tick's batch, each with the agent it was captured from.
@@ -91,13 +93,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
+        IArmyRoster roster,
+        Func<CoopAgentInfo, bool> assignReinforcement,
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
         IMissionWeaponDataMapper missionWeaponDataMapper,
-        IBattlePlayerPartyResolver playerParties,
         IBattleAuthorityMigrator authorityMigrator = null)
     {
-        this.playerParties = playerParties;
         this.authorityMigrator = authorityMigrator;
         this.network = network;
         this.messageBroker = messageBroker;
@@ -105,6 +107,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
+        this.roster = roster;
+        buildPreview = BuildPreview;
+        this.assignReinforcement = assignReinforcement;
         this.deployment = deployment;
         this.spawnBatchCodec = spawnBatchCodec;
         this.missionWeaponDataMapper = missionWeaponDataMapper;
@@ -130,7 +135,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             // A joiner catches up on everything we own (our own party AND, on the host, the AI it drives).
             authorityMigrator?.ReplayPlayerHandoff(controllerId);
-            var records = BuildOwnedAgentRecords(ownPartyOnly: false);
+            if (!deployment.IsCommitted) roster.PublishToJoiner(buildPreview, controllerId);
+            var records = BuildAgentRecords(RecordScope.Visible);
             records.RemoveAll(data => authorityMigrator?.TrySurrenderPlayerHero(controllerId, data) == true);
             if (records.Count == 0) return;
 
@@ -150,28 +156,49 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         retainedHeroRecoverySeconds += dt;
         if (retainedHeroRecoverySeconds < 0.5f) return;
         retainedHeroRecoverySeconds = 0;
-        foreach (var data in BuildOwnedAgentRecords(ownPartyOnly: false, retainedPlayerHeroesOnly: true))
+        foreach (var data in BuildAgentRecords(RecordScope.RetainedHeroes))
             authorityMigrator.TrySurrenderPlayerHero(data);
     }
 
-    /// <inheritdoc/>
-    public void FlushPendingSpawns()
+    private void FlushPendingSpawns()
     {
         if (pendingSpawns.Count == 0) return;
-
-        var records = pendingSpawns.ConvertAll(pending => AtCurrentPosition(pending.Agent, pending.Record));
+        var records = new List<BattleAgentSpawnData>(pendingSpawns.Count);
+        foreach (var (agent, record) in pendingSpawns)
+        {
+            // Native can move a spawn before the batch goes out. A gone agent keeps its captured spot.
+            if (!agent.IsActive())
+            {
+                records.Add(record);
+                continue;
+            }
+            var spawn = record.WithPosition(agent.Position);
+            if (deployment.IsCommitted) spawn = AssignReinforcement(agent, spawn);
+            records.Add(spawn);
+        }
         pendingSpawns.Clear();
         IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
         foreach (NetworkSpawnBattleAgents batch in batches)
             network.SendAll(batch);
-
         LogBatchSend("Broadcast", records.Count, batches, null);
     }
 
-    // The record at its agent's current spot, since native can move a spawn before the batch goes out (an AI crew is
-    // teleported to its oars in its spawn frame); a gone agent keeps its captured spot.
-    private static BattleAgentSpawnData AtCurrentPosition(Agent agent, BattleAgentSpawnData record) =>
-        agent.IsActive() ? record.WithPosition(agent.Position) : record;
+    private BattleAgentSpawnData AssignReinforcement(Agent agent, BattleAgentSpawnData spawn)
+    {
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)) return spawn;
+        bool assigned = assignReinforcement(info);
+        return assigned ? spawn.WithAssignment(info, ResolveAgentInfo(spawn.MountAgentId)) : spawn;
+    }
+
+    public void FlushSpawnsAndPreviews()
+    {
+        // Army recovery must see the host's public spawns before the private roster marker.
+        FlushPendingSpawns();
+        if (deployment.IsTeamSetupOver) roster.PublishInitial(buildPreview, deployment.IsCommitted);
+    }
+
+    private List<BattleAgentSpawnData> BuildPreview(string holder) =>
+        BuildAgentRecords(RecordScope.DeployedParty, holder);
 
     public void BroadcastOwnDeployedTroops()
     {
@@ -181,7 +208,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // marker. All of these sends use ReliableOrdered, so the receiver observes the same barrier.
         FlushPendingSpawns();
 
-        var records = BuildOwnedAgentRecords(ownPartyOnly: true);
+        var records = BuildAgentRecords(RecordScope.DeployedParty);
+        if (roster.RevealHostTroops)
+            records.AddRange(BuildAgentRecords(RecordScope.DeployedParty, holder: session.HostControllerId));
         if (records.Count == 0) return;
 
         IReadOnlyList<NetworkSpawnBattleAgents> batches =
@@ -196,7 +225,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     {
         if (Mission.Current == null || changedAgentIds.Count == 0) return;
         var changedIds = new HashSet<Guid>(changedAgentIds);
-        var records = BuildOwnedAgentRecords(ownPartyOnly: false);
+        var records = BuildAgentRecords(RecordScope.Visible);
         records.RemoveAll(record => !changedIds.Contains(record.AgentId) && !changedIds.Contains(record.MountAgentId));
         if (records.Count == 0) return;
 
@@ -206,27 +235,28 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         LogBatchSend("Refreshed authority for", records.Count, batches, null);
     }
 
-    // [Game thread] Build spawn records for the battle agents WE currently own, at their CURRENT positions.
-    // <paramref name="ownPartyOnly"/> limits it to the local player's own-party troops — used by the deployment
-    // commit, which withholds those until they are placed; the joiner catch-up passes false to replay all we own.
-    // Registered MOUNTS get no record of their own — a horse spawns implicitly with its rider on the receiver,
-    // so its id rides on the rider's record instead (MountAgentId).
-    private List<BattleAgentSpawnData> BuildOwnedAgentRecords(bool ownPartyOnly, bool retainedPlayerHeroesOnly = false)
+    private enum RecordScope { Visible, DeployedParty, RetainedHeroes }
+
+    private bool IsInScope(RecordScope scope, Agent agent, CharacterObject character) => scope switch
+    {
+        RecordScope.RetainedHeroes => character.IsHero,
+        // Uncommitted troops reach army members only through the private preview.
+        RecordScope.Visible => !deployment.ShouldWithhold(agent),
+        RecordScope.DeployedParty => deployment.IsPrivateDeployment(agent),
+        _ => throw new ArgumentOutOfRangeException(nameof(scope)),
+    };
+
+    // [Game thread] Preview and commit use the same set of private troops, at their current positions.
+    private List<BattleAgentSpawnData> BuildAgentRecords(RecordScope scope, string holder = null)
     {
         var records = new List<BattleAgentSpawnData>();
-        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
+        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(holder ?? session.OwnControllerId))
         {
             var agent = info.Agent;
+            // A mount travels on its rider's record, never as a separate spawn.
             if (agent == null || !agent.IsActive() || agent.IsMount || !(agent.Character is CharacterObject character)) continue;
 
-            if (retainedPlayerHeroesOnly && !character.IsHero) continue;
-
-            bool isOwnParty = playerParties.IsLocalPartyAgent(agent);
-            if (ownPartyOnly && !isOwnParty) continue;
-            // Consistent with the per-spawn withhold: don't replay own-party while our deployment is uncommitted,
-            // or a joiner catch-up spawns them at their pre-arrangement formation and dedupes the commit broadcast
-            // that carries the real one. They arrive via that commit broadcast (or a post-commit catch-up) instead.
-            if (deployment.ShouldWithhold(isOwnParty)) continue;
+            if (!IsInScope(scope, agent, character)) continue;
 
             // Carried by CharacterObject id, uniform for heroes and troops (hero CharacterObjects are registered).
             if (!objectManager.TryGetId(character, out var characterId)) continue;
@@ -246,7 +276,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             records.Add(new BattleAgentSpawnData(
                 info.AgentId, characterId, agent.Position, side, agent.Health,
-                session.OwnControllerId, attribution.MapEventPartyId, attribution.TroopSeed,
+                info.CurrentAuthority, attribution.MapEventPartyId, attribution.TroopSeed,
                 spawnEquipment, bodyProperties, missionEquipmentData,
                 mountAgentId, formationIndex, info.MovementId,
                 mountInfo?.MovementId ?? 0,
@@ -264,7 +294,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                 siegeEquipmentGrant: agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty
                     ? Guid.Empty : info.SiegeEquipmentGrant,
                 siegeEquipmentGrantRevision: info.SiegeEquipmentGrantRevision,
-                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty));
+                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty,
+                mountHealth: mountInfo?.Agent?.Health ?? 0));
         }
         return records;
     }
@@ -414,7 +445,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // see them mid-deployment. They are broadcast at their deployed positions when we commit (see
         // BroadcastOwnDeployedTroops). NPC/AI agents WE own (the host's enemy side) are not withheld —
         // they must show up frozen on every client during deployment (requirement #1).
-        if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent)))
+        if (deployment.ShouldWithhold(agent))
         {
             Logger.Debug("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;

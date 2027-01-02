@@ -151,6 +151,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     // A native origin still counts toward the wave's active troops after its party changes owners.
     private readonly HashSet<int> nativeSeeds = new HashSet<int>();
     private string playerPartyId;
+    private bool supplyStarted;
+    private string[] lostPreviews = Array.Empty<string>();
     private bool populated;
     private int sideTotalTroops;
     private int playerOwnedPartyCount;
@@ -237,6 +239,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                         PlayerOwnedPartiesBefore = party.PlayerOwnedPartiesBefore,
                         HasPlayerOwnedPartiesBefore = party.HasPlayerOwnedPartiesBefore,
                     };
+                    if (!supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0) RewindLostPreview(state);
                     // Allocate this client's own party first. Otherwise an army's AI parties can fill the
                     // render cap before the local hero is reserved, leaving deployment without a player agent.
                     if (party.IsReceiverPlayerParty)
@@ -377,6 +380,40 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 partyCounts,
                 ownedSupplyOrders);
         }
+    }
+
+    // A whole army that was gone at once loses its private previews. The outside host verified that
+    // these parties have no live copy. The campaign grant may reach the supplier before or after that reply.
+    public void RestoreLostPreviews(string[] partyIds)
+    {
+        lock (gate)
+        {
+            if (supplyStarted) return;
+            lostPreviews = partyIds;
+            foreach (var party in parties)
+                if (Array.IndexOf(partyIds, party.PartyId) >= 0) RewindLostPreview(party);
+        }
+    }
+
+    // A lost preview fielded nothing, so the party starts over even below the server's confirmed pointer.
+    private static void RewindLostPreview(PartyState party)
+    {
+        party.Supplied = 0;
+        party.ServerSupplied = 0;
+        party.PendingRecovery = null;
+    }
+
+    /// <summary>Copy full grants with committed counts, so queued troops stay in PartyReserve.Remaining().</summary>
+    public IEnumerable<PartyReserve> GetArmyGrants(string[] partyIds)
+    {
+        var result = new List<PartyReserve>();
+        lock (gate)
+        {
+            foreach (var party in parties)
+                if (Array.IndexOf(partyIds, party.PartyId) >= 0)
+                    result.Add(new PartyReserve(party.PartyId, GetCommittedSupply(party), party.Entries, party.PartyId == playerPartyId));
+        }
+        return result;
     }
 
     /// <summary>Remaining troop count for each party in the current authoritative reserve.</summary>
@@ -710,6 +747,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 // not fit now must remain unsupplied (wave-eligible) instead of being jumped over.
                 if (slots > slotBudget) break;
 
+                supplyStarted = true;
                 party.Supplied++;
                 supplied++;
                 slotBudget -= slots;

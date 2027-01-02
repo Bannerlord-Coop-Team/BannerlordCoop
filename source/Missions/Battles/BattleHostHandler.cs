@@ -401,6 +401,14 @@ internal class BattleHostHandler : IHandler
             }
 
             MarkPresent(mapEventId, requesterId);
+            // A disconnect before either player entered has no mission membership departure to replay.
+            if (requester != null)
+            {
+                foreach (var player in playerManager.Players)
+                    if (player.ControllerId != requesterId && !playerManager.IsConnected(player)
+                        && IsRequesterInBattle(mapEvent, player.ControllerId))
+                        network.Send(requester, new NetworkBattleMemberAbsent(mapEventId, player.ControllerId));
+            }
 
             var decision = preferredHostHold.Request(mapEventId, requesterId, requester,
                 payload.What.HideoutStateReady, player => IsLoadingPreferredHost(mapEventId, mapEvent, player));
@@ -1342,6 +1350,12 @@ internal class BattleHostHandler : IHandler
         }
 
         bool newlyAbsent = MarkAbsent(mapEventId, controllerId);
+        if (newlyAbsent)
+        {
+            foreach (var id in GetOrCreateRuntimeState(mapEventId).PresentControllers)
+                if (playerManager.TryGetPeer(id, out var peer))
+                    network.Send(peer, new NetworkBattleMemberAbsent(mapEventId, controllerId));
+        }
         // A hold only exists before any host, so an election it releases here already sees the absence above.
         DropHeldRequest(mapEventId, mapEvent, controllerId);
         if (!newlyAbsent || !hasAssignment) return;

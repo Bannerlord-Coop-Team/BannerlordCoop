@@ -30,12 +30,16 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(7)]
     public readonly bool IsDirectAssault;
 
-    /// <summary>The party allowed to enter while wounded: the requester, or the raid initiator for hideouts.</summary>
+    /// <summary>The requester or hideout raid initiator. Participating land field army leaders may also enter wounded.</summary>
     [ProtoMember(8)]
     public readonly string WoundedEntryPartyId;
 
+    [ProtoMember(9)]
+    public readonly BattleArmy[] Armies;
+
     public NetworkStartAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, string woundedEntryPartyId, bool isHideout = false, bool isDirectAssault = false)
+        string initiatingPartyId, string woundedEntryPartyId, bool isHideout = false, bool isDirectAssault = false,
+        BattleArmy[] armies = null)
     {
         MapEventId = mapEventId;
         RandomTerrainSeed = missionInitializer.RandomTerrainSeed;
@@ -44,6 +48,7 @@ internal readonly struct NetworkStartAttackMission : ICommand
         MissionInitializer = missionInitializer;
         IsHideout = isHideout;
         IsDirectAssault = isDirectAssault;
+        Armies = armies;
         WoundedEntryPartyId = woundedEntryPartyId;
     }
 }

@@ -39,6 +39,7 @@ public interface IAgentMovementHandler : IPacketHandler, IDisposable
     IReadOnlyDictionary<string, double> RouteMovementBytesPerSecond { get; }
 
     void Configure(MovementCadenceProfile profile);
+    void ConfigurePlacement(Func<Agent, bool> isPreview);
 
     bool TrySetForcedBulkHz(int? hz, out string error);
 
@@ -552,6 +553,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         resolvedMountIdentities.Clear();
         receivedMovementSequences.Clear();
         recipientMovementStates.Clear();
+        ConfigurePlacement(null);
         ConfigureShipDeck(null);
         ConfigureStationSeats(null);
 
@@ -576,6 +578,9 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
     public IReadOnlyDictionary<string, double> RouteMovementBytesPerSecond =>
         movementBatchSender.GetRouteBytesPerSecond();
+
+    private Func<Agent, bool> isPlacementPreview;
+    public void ConfigurePlacement(Func<Agent, bool> isPreview) => isPlacementPreview = isPreview;
 
     public void Configure(MovementCadenceProfile profile)
     {
@@ -816,6 +821,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             // Skip agents whose native object is already gone (dead/removed but not yet deregistered):
             // building the snapshot calls into the agent, which can access-violate after native teardown.
             if (agent == null || agent.Mission == null || !agent.IsActive()) continue;
+            // During placement only the leader's layout can move an army preview.
+            if (isPlacementPreview?.Invoke(agent) == true) continue;
             if (samplePopulation)
                 activeLocallyControlledAgents++;
 

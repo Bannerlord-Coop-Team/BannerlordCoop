@@ -55,6 +55,7 @@ public class MissionModule : Module
     internal const string WeaponDropPatchCategory = "CoopWeaponDropPatches";
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
     internal const string StationUsePatchCategory = "CoopStationUsePatches";
+    internal const string ArmyPatchCategory = "CoopArmyPatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
     internal const string PuppetDeathPatchCategory = "CoopPuppetDeathPatches";
 
@@ -68,6 +69,7 @@ public class MissionModule : Module
         builder.RegisterType<HeroCombatFixture>().As<IHeroCombatFixture>().SingleInstance().AutoActivate();
 #endif
         builder.RegisterType<ReceivePathDiagnostics>().As<IReceivePathDiagnostics>().InstancePerDependency();
+        builder.RegisterType<ArmyHeroSpacing>().As<IArmyHeroSpacing>().InstancePerDependency();
         builder.RegisterType<SiegeGateHitApplier>().As<ISiegeGateHitApplier>().InstancePerDependency();
         builder.RegisterType<RangedSiegeWeaponPresentation>().As<IRangedSiegeWeaponPresentation>().InstancePerDependency();
         builder.RegisterType<SiegeLadderPresentation>().As<ISiegeLadderPresentation>().InstancePerDependency();
@@ -371,6 +373,7 @@ public class MissionModule : Module
         yield return new HarmonyPatchCategoryRegistration(
             typeof(SiegeInteractionDebugBehavior).Assembly, "CoopSiegeInteractionDebug");
 #endif
+        yield return new HarmonyPatchCategoryRegistration(typeof(ArmyDeploymentPatches).Assembly, ArmyPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(typeof(HideoutDepletionPatch).Assembly, HideoutPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
             typeof(AddMissileAuxPatch).Assembly,

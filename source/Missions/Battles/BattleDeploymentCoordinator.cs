@@ -11,10 +11,8 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Battles;
 
 /// <summary>
-/// The deployment face of a coop battle, composed by <see cref="CoopBattleController"/>. Holds the pure
-/// activation gate (<see cref="BattleDeploymentActivator"/> — release the host's NPC AI on the FIRST
-/// deployment-finish from ANY client) and the commit latch for the reveal rule (own-party troops hidden
-/// everywhere until the local deployment commit), and performs their mission/mesh side effects inline.
+/// Releases NPC AI after the first deployment finish and any required army plans are active.
+/// Own-party and army troops stay out of public spawn batches until the local commit.
 /// </summary>
 public interface IBattleDeploymentCoordinator : IDisposable
 {
@@ -30,8 +28,14 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// </summary>
     bool IsTeamSetupOver { get; }
 
-    /// <summary>Whether a freshly-captured owned spawn must be withheld from peers (own-party troop, pre-commit).</summary>
-    bool ShouldWithhold(bool isOwnPartyTroop);
+    /// <summary>Withhold own-party and own-army spawns from public replication until commit.</summary>
+    bool ShouldWithhold(Agent agent);
+
+    /// <summary>Whether the agent belongs to the local player's party or army, which stay private until commit.</summary>
+    bool IsPrivateDeployment(Agent agent);
+
+    /// <summary>Whether the agent is an army troop that only the leader's layout may place until commit.</summary>
+    bool IsArmyPreview(Agent agent);
 
     /// <summary>
     /// The local player finished their own deployment (Start Battle): announce it to the mesh, mark the battle
@@ -40,6 +44,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// that first commit.
     /// </summary>
     bool OnLocalDeploymentFinished(Action replicateCommittedTroops = null);
+    void OnAfterDeploymentFinished();
 
     /// <summary>This client was just promoted to host (migration): release the adopted NPCs if the battle is live.</summary>
     void OnPromotedToHost();
@@ -61,10 +66,8 @@ public interface IBattleDeploymentCoordinator : IDisposable
     void OnMissionReady();
 
     /// <summary>
-    /// Game-thread mission tick. Expires the deployment time limit (BR-025): when the limit elapses with the
-    /// local player still deploying, their deployment is finished automatically through the SAME native path
-    /// the Start Battle button uses, so the announce/activation (BR-024) and reveal (BR-023) follow exactly
-    /// as a manual finish. Fires at most once; a no-op after a manual finish or without a deployment phase.
+    /// Flushes private army deployment on the game thread. Army members wait for Ready regardless of
+    /// the local timer. Other players use the native finish path when the BR-025 time limit expires.
     /// </summary>
     void Tick(float dt);
 }
@@ -104,14 +107,21 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // commit have happened.
     private bool deployerFinished;
 
+    private readonly IArmyDeployment armyDeployment;
+    private readonly IBattlePlayerPartyResolver playerParties;
+
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IBattleSession session,
+        IArmyDeployment armyDeployment,
+        IBattlePlayerPartyResolver playerParties,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
         Action<Action> enqueueDeferred = null)
     {
+        this.armyDeployment = armyDeployment;
+        this.playerParties = playerParties;
         this.network = network;
         this.messageBroker = messageBroker;
         this.session = session;
@@ -151,9 +161,13 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         }
     }
 
-    // Own-party troops are withheld until the local deployment commit (#4); everything else — the host's
-    // NPC/AI — is replicated immediately so it shows frozen on every client during deployment (#1).
-    public bool ShouldWithhold(bool isOwnPartyTroop) => !committed && isOwnPartyTroop;
+    // Army members receive private previews while other peers see only the committed deployment.
+    public bool ShouldWithhold(Agent agent) => !committed && IsPrivateDeployment(agent);
+
+    public bool IsPrivateDeployment(Agent agent) =>
+        playerParties.IsLocalPartyAgent(agent) || armyDeployment.IsOwnArmyAgent(agent);
+
+    public bool IsArmyPreview(Agent agent) => !committed && armyDeployment.IsOwnArmyAgent(agent);
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
     // FinishDeployment un-paused our own troops and handed us our hero.
@@ -188,16 +202,23 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
         // If WE are the host, that same native FinishDeployment also released our NPCs — record the battle as
         // live (ignoring later finishes) and tell everyone; no release needed.
-        if (activator.OnLocalDeploymentFinished(session.IsLocalHost))
+        if (!armyDeployment.WaitingForArmies && activator.OnLocalDeploymentFinished(session.IsLocalHost))
             network.SendAll(new NetworkBattleActivated(session.InstanceId));
 
-        if (Agent.Main == null)
+        if (Agent.Main == null && armyDeployment.Army == null)
             ChargeLeaderlessOwnTroops();
 
         Logger.Information("[BattleSync] Local deployment finished (host={IsHost}, activated={Active})",
             session.IsLocalHost, activator.IsActivated);
 
         return firstCommit;
+    }
+
+    public void OnAfterDeploymentFinished()
+    {
+        // Native completion can release AI while a different army is still placing troops.
+        if (session.IsLocalHost && armyDeployment.WaitingForArmies)
+            Mission.Current.AllowAiTicking = false;
     }
 
     public void OnPromotedToHost()
@@ -227,6 +248,14 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
+        // A host that already deployed gets no remote finish from an entirely absent army.
+        if (committed && !activator.IsActivated && session.IsLocalHost && !armyDeployment.WaitingForArmies)
+            ActivateAfterDeployment();
+        if (armyDeployment.Army != null)
+        {
+            if (!committed) armyDeployment.Flush(dt);
+            return;
+        }
         if (autoFinishPending || !deploymentTimer.Tick(dt)) return;
 
         if (!autoFinishRequested)
@@ -323,11 +352,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         {
             Logger.Information("[BattleSync] Peer {Controller} finished deployment", controllerId);
 
-            if (activator.OnRemoteDeploymentFinished(session.IsLocalHost))
-            {
-                network.SendAll(new NetworkBattleActivated(session.InstanceId));
-                ActivateNpcAi();
-            }
+            if (!armyDeployment.WaitingForArmies) ActivateAfterDeployment();
 
             if (session.IsHostController(controllerId) && !session.IsLocalHost)
             {
@@ -335,6 +360,13 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
                 if (committed) RelatchSiegeTactic();
             }
         }, context: nameof(Handle_NetworkBattleDeploymentFinished));
+    }
+
+    private void ActivateAfterDeployment()
+    {
+        if (!activator.OnRemoteDeploymentFinished(session.IsLocalHost)) return;
+        network.SendAll(new NetworkBattleActivated(session.InstanceId));
+        ActivateNpcAi();
     }
 
     // [Non-deployer, game thread] Our siege tactic latched its assault lanes at our own commit, possibly
@@ -369,6 +401,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         string mapEventId = payload.What.MapEventId;
         GameThread.RunSafe(() =>
         {
+            if (mapEventId != session.InstanceId) return;
             Logger.Information("[BattleSync] Battle-activated signal received for {Instance}", mapEventId);
             activator.OnBattleActivatedReceived();
         }, context: nameof(Handle_NetworkBattleActivated));

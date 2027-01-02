@@ -137,6 +137,21 @@ public class NetworkAgentShootSerializationTests
     private static int WireLength(NetworkAgentShoot shot) =>
         MessagePacket.Create(shot, new ProtoBufSerializer(new SerializableTypeMapper())).Data.Length;
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0L)]
+    [InlineData(4_294_967_808L)]
+    public void NetworkApplyBattleDamage_KeepsAnArmyVictimsFirstRevisionDistinctFromNone(long? revision)
+    {
+        var damage = new NetworkApplyBattleDamage(Guid.NewGuid(), Guid.NewGuid(), default, isMissile: false);
+        if (revision.HasValue) damage = damage.AtRevision(revision.Value);
+
+        var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
+        MessagePacket packet = MessagePacket.Create(damage, serializer);
+
+        Assert.Equal(revision, Assert.IsType<NetworkApplyBattleDamage>(serializer.Deserialize<IMessage>(packet.Data)).VictimRevision);
+    }
+
     [Fact]
     public void NetworkApplyBattleDamage_RoundTripsMissileContext()
     {

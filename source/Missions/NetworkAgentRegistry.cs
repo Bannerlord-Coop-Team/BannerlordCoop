@@ -43,6 +43,8 @@ public interface INetworkAgentRegistry : IDisposable
     bool RemoveController(string controllerId);
     bool RemoveAgent(Guid agentId);
     bool RemoveAgent(Agent agent);
+    /// <summary>Distinguishes a removed identity from a spawn still in flight, even after native deletion.</summary>
+    bool WasRemoved(Guid agentId);
     bool TryGetAgentInfo(Agent agent, out CoopAgentInfo agentInfo);
     bool TryGetAgentInfo(Guid agentId, out CoopAgentInfo agentInfo);
     // Cosmetic identities survive deregistration, but never native deletion or a mission reset.
@@ -60,6 +62,7 @@ public interface INetworkAgentRegistry : IDisposable
     bool IsLocallyControlled(Agent agent);
     bool TryTransferAuthority(string controllerId, Guid agentId);
     bool TryTransferAuthority(string controllerId, Guid agentId, long authorityRevision);
+    bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision, Guid mountId, long mountRevision);
     bool TryReturnRetainedPlayer(string previousControllerId, string returningControllerId,
         Guid agentId, long previousRevision, Guid mountAgentId, long previousMountRevision);
 
@@ -88,6 +91,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     private readonly object gate = new();
     private readonly Dictionary<Agent, CoopAgentInfo> AgentToInfo = new();
     private readonly Dictionary<Guid, CoopAgentInfo> IdToInfo = new();
+    private readonly HashSet<Guid> removedAgentIds = new();
     private readonly Dictionary<Agent, CoopAgentInfo> cosmeticAgentInfo = new();
     private readonly Dictionary<Guid, Agent> cosmeticAgents = new();
     private readonly Dictionary<(string Scope, ushort MovementId), CoopAgentInfo> MovementIdToInfo = new();
@@ -113,6 +117,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         {
             AgentToInfo.Clear();
             IdToInfo.Clear();
+            removedAgentIds.Clear();
             cosmeticAgentInfo.Clear();
             cosmeticAgents.Clear();
             MovementIdToInfo.Clear();
@@ -257,6 +262,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
 
             AgentToInfo[agent] = agentInfo;
             IdToInfo[agentId] = agentInfo;
+            removedAgentIds.Remove(agentId);
             if (cosmeticAgents.TryGetValue(agentId, out previousAgent))
                 cosmeticAgentInfo.Remove(previousAgent);
             if (cosmeticAgentInfo.TryGetValue(agent, out previousInfo))
@@ -316,14 +322,19 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             return false;
         }
 
-        var succeeded = true;
-
-        succeeded &= controlledAgents.Remove(agentInfo);
+        bool succeeded = controlledAgents.Remove(agentInfo);
         // Drop the controller key with its last agent, the same pruning TryTransferAuthority does, because
         // GetControllerIds promises only controllers that still hold an agent.
         if (controlledAgents.Count == 0)
             ControllerAgentMap.Remove(agentInfo.CurrentAuthority);
-        succeeded &= IdToInfo.Remove(agentInfo.AgentId);
+        succeeded &= RemoveRegistration(agentInfo);
+        return succeeded;
+    }
+
+    private bool RemoveRegistration(CoopAgentInfo agentInfo)
+    {
+        bool succeeded = IdToInfo.Remove(agentInfo.AgentId);
+        removedAgentIds.Add(agentInfo.AgentId);
         succeeded &= AgentToInfo.Remove(agentInfo.RegisteredAgent);
         if (agentInfo.MovementId != 0)
             succeeded &= MovementIdToInfo.Remove((agentInfo.MovementScopeId, agentInfo.MovementId));
@@ -349,6 +360,12 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         {
             return IdToInfo.TryGetValue(agentId, out agentInfo);
         }
+    }
+
+    public bool WasRemoved(Guid agentId)
+    {
+        lock (gate)
+            return removedAgentIds.Contains(agentId);
     }
 
     public bool TryGetCosmeticAgent(Guid agentId, out Agent agent)
@@ -472,12 +489,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
                 return false;
 
             foreach (var agentInfo in controlledAgents)
-            {
-                IdToInfo.Remove(agentInfo.AgentId);
-                AgentToInfo.Remove(agentInfo.RegisteredAgent);
-                if (agentInfo.MovementId != 0)
-                    MovementIdToInfo.Remove((agentInfo.MovementScopeId, agentInfo.MovementId));
-            }
+                RemoveRegistration(agentInfo);
 
             ControllerAgentMap.Remove(controllerId);
         }
@@ -540,39 +552,51 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     public bool TryTransferAuthority(string controllerId, Guid agentId, long authorityRevision)
         => TryTransferAuthority(controllerId, agentId, (long?)authorityRevision);
 
-    // Validate rider and mount under the same lock before relinquishing either authority.
     public bool TryReturnRetainedPlayer(string previousControllerId, string returningControllerId,
         Guid agentId, long previousRevision, Guid mountAgentId, long previousMountRevision)
     {
-        if (string.IsNullOrEmpty(previousControllerId) || string.IsNullOrEmpty(returningControllerId)
-            || previousControllerId == returningControllerId || agentId == Guid.Empty
-            || mountAgentId == agentId || previousRevision < 0 || previousRevision == long.MaxValue
+        if (string.IsNullOrEmpty(previousControllerId) || previousControllerId == returningControllerId
+            || previousRevision < 0 || previousRevision == long.MaxValue
             || previousMountRevision < 0 || previousMountRevision == long.MaxValue) return false;
+
+        return TryTransferRiderAuthority(returningControllerId, agentId, previousRevision + 1,
+            mountAgentId, previousMountRevision + 1, previousControllerId);
+    }
+
+    public bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision, Guid mountId, long mountRevision)
+        => TryTransferRiderAuthority(controllerId, agentId, revision, mountId, mountRevision, null);
+
+    // Validate rider and mount under the same lock before relinquishing either authority.
+    private bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision,
+        Guid mountId, long mountRevision, string previousControllerId)
+    {
+        if (string.IsNullOrEmpty(controllerId) || agentId == Guid.Empty || mountId == agentId) return false;
 
         CoopAgentInfo changedRider;
         CoopAgentInfo changedMount = null;
         bool succeeded;
         lock (gate)
         {
-            if (!MatchesReturn(agentId, previousRevision)
-                || (mountAgentId != Guid.Empty && !MatchesReturn(mountAgentId, previousMountRevision))) return false;
-            succeeded = TryTransferAuthorityLocked(returningControllerId, agentId, previousRevision + 1, out changedRider);
-            if (succeeded && mountAgentId != Guid.Empty)
-                succeeded = TryTransferAuthorityLocked(returningControllerId,
-                    mountAgentId, previousMountRevision + 1, out changedMount);
+            if (!CanTransfer(agentId, revision)
+                || (mountId != Guid.Empty && !CanTransfer(mountId, mountRevision))) return false;
+            succeeded = TryTransferAuthorityLocked(controllerId, agentId, revision, out changedRider);
+            if (succeeded && mountId != Guid.Empty)
+                succeeded = TryTransferAuthorityLocked(controllerId, mountId, mountRevision, out changedMount);
         }
-        if (returningControllerId == controllerIdProvider.ControllerId)
+        if (controllerId == controllerIdProvider.ControllerId)
         {
             if (changedRider != null) AgentBecameLocallyControlled?.Invoke(changedRider);
             if (changedMount != null) AgentBecameLocallyControlled?.Invoke(changedMount);
         }
         return succeeded;
 
-        bool MatchesReturn(Guid id, long revision)
+        bool CanTransfer(Guid id, long targetRevision)
         {
             if (!IdToInfo.TryGetValue(id, out var info)) return false;
-            return (info.CurrentAuthority == previousControllerId && info.AuthorityRevision == revision)
-                || (info.CurrentAuthority == returningControllerId && info.AuthorityRevision == revision + 1);
+            if (targetRevision == info.AuthorityRevision) return info.CurrentAuthority == controllerId;
+            // Recovered army plans can skip revisions. A retained hero must still belong to its previous holder.
+            if (previousControllerId == null) return targetRevision > info.AuthorityRevision;
+            return info.CurrentAuthority == previousControllerId && info.AuthorityRevision == targetRevision - 1;
         }
     }
 
@@ -715,6 +739,13 @@ public class CoopAgentInfo
 
     // Whether this client already ran the fleeing side effects of the owner's current panic.
     internal bool PanicNotified { get; set; }
+
+    // Clear both together, or this client ignores the agent's next panic.
+    internal void EndPanic()
+    {
+        Agent.IsRunningAway = false;
+        PanicNotified = false;
+    }
 
     internal void RecordAuthoritativeEquipment(AgentEquipmentData equipment)
     {

@@ -1,4 +1,4 @@
-using TaleWorlds.Core;
+﻿using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents;
@@ -16,5 +16,5 @@ namespace GameInterface.Services.MapEvents;
 public interface ICoopFieldBattleLauncher
 {
     /// <summary>[Client, game thread] Build and open the coop field battle for the player's current map event.</summary>
-    Mission OpenCoopFieldBattle(MissionInitializerRecord rec);
+    Mission OpenCoopFieldBattle(MissionInitializerRecord rec, BattleArmy[] armies = null);
 }

@@ -52,6 +52,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private readonly IPlayerManager playerManager;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IMissionContext missionContext;
@@ -75,6 +76,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         IPlayerManager playerManager,
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
+        IArmyAgentLookup armyMembership,
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         IMissionContext missionContext,
@@ -89,6 +91,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         this.playerManager = playerManager;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
+        this.armyMembership = armyMembership;
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.missionContext = missionContext;
@@ -322,14 +325,14 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (payload.What.InstanceId != null && payload.What.InstanceId != session.InstanceId) return;
         CancelProvisionalPlayerHandoff(controllerId);
         if (session.IsHostController(controllerId)) return;
-        if (!session.IsLocalHost)
-        {
-            TransferRemoteAuthority(controllerId, session.HostControllerId, sweepAbsentControllers: false);
-            return;
-        }
+        if (session.IsLocalHost) reinforcementFielder.PrepareForReserveOwnershipExpansion();
+        PassAgentsToHost(controllerId, "player disconnect");
+    }
 
-        reinforcementFielder.PrepareForReserveOwnershipExpansion();
-        AdoptAgentsFrom(controllerId, "player disconnect", withdrawOwnParty: false);
+    private void PassAgentsToHost(string controllerId, string reason)
+    {
+        if (session.IsLocalHost) AdoptAgentsFrom(controllerId, reason, withdrawOwnParty: false);
+        else TransferRemoteAuthority(controllerId, session.HostControllerId, sweepAbsentControllers: false);
     }
 
     // Bookkeeping that must precede the host migration runs now; on land the party fades now too, while at sea the ship
@@ -357,6 +360,11 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (session.IsNaval) return;
 
         partyWithdrawal.WithdrawParty(controllerId, wasHost);
+        // The host migration adopts whatever a departed host ran.
+        if (wasHost) return;
+        // An army leader also supplied its AI lords, whose troops stay on the field and need a simulator.
+        if (coopMissionComponent.AgentRegistry.GetAgents(controllerId).Count > 0)
+            PassAgentsToHost(controllerId, "player withdrawal");
     }
 
     // [All remaining clients] Advance each adopted agent's registry authority. The promoted host also
@@ -492,7 +500,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
 
         ConvertPuppetToHostAi(agent, activateAi);
-        if (!agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
+        if (!agent.IsRunningAway && GetsAdoptionCharge(agent) &&
             hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
             agent.Formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
 
@@ -587,7 +595,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
                     ConvertPuppetToHostAi(agent, activateAi);
                     if (agent.Controller == AgentControllerType.AI) aiCount++;
-                    if (agent.Formation != null) formations.Add(agent.Formation);
+                    if (GetsAdoptionCharge(agent))
+                        formations.Add(agent.Formation);
                 }
 
                 // The converted agents are AI-controlled now, but in a coop battle no general commands their
@@ -599,10 +608,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
                 if (hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
                 {
                     foreach (var formation in formations)
-                    {
-                        if (!IsShipCrew(formation))
-                            formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
-                    }
+                        formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
                 }
 
                 // TEMP diagnostic: how many adopted agents actually became AI-controlled, across how many
@@ -622,10 +628,13 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         RequestReserves();
     }
 
-    // A hull's crew gets no adoption Charge: its ship order drives it, a charge would send it off the deck, and the ship
-    // replicator re-crews the hull it takes over instead.
-    private bool IsShipCrew(Formation formation) =>
-        coopMissionComponent.ShipRegistry != null && coopMissionComponent.ShipRegistry.TryGetByFormation(formation, out _);
+    // ArmyCommand preserves captain orders and charges orphans. A ship's crew follows its hull orders.
+    private bool GetsAdoptionCharge(Agent agent)
+    {
+        if (agent.Formation == null || armyMembership.IsOwnArmyAgent(agent)) return false;
+        var ships = coopMissionComponent.ShipRegistry;
+        return ships == null || !ships.TryGetByFormation(agent.Formation, out _);
+    }
 
     // An agent that withdraws with the retreating player rather than being adopted: an own-party troop, or the horse one of
     // them is riding (a horse has no origin party of its own, so it follows its rider out).
@@ -670,7 +679,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
         // Fall back to the troop-class default only if the puppet has no formation yet.
         var formation = agent.Formation ?? formationAssigner.Assign(agent);
-        formation?.SetControlledByAI(true);
+        // Adopting a disconnected support hero must not delegate its captain's entire formation.
+        if (!armyMembership.IsOwnArmyAgent(agent)) formation?.SetControlledByAI(true);
         // Published once its formation is set, so a naval battle can enlist the agent as its hull's crew.
         messageBroker.Publish(this, new BattleAgentAdopted(agent));
 
