@@ -164,6 +164,7 @@ public class RuralNotableInnAndOutTests : IDisposable
     public void RunningOutOfTime_CostsRelationAndLoyaltyOnce()
     {
         var quest = Accept();
+        scenario.ExpireQuest(Owner);
 
         Owner.Call(() => quest.CompleteQuestWithTimeOut(), Texts);
         environment.FlushCoalescer();
