@@ -611,7 +611,6 @@ namespace Missions.Agents.Handlers
                 payload.EquipmentIndex,
                 worldItemId,
                 itemObjectId,
-                payload.WeaponModifier,
                 payload.Banner,
                 payload.CurrentEquipment,
                 payload.PreviousSlotAmount,
@@ -753,7 +752,7 @@ namespace Missions.Agents.Handlers
             if (!objectManager.TryGetObjectWithLogging<ItemObject>(message.ItemObjectId, out var itemObject))
                 return;
 
-            ItemModifier worldItemModifier = message.ItemModifier;
+            ItemModifier worldItemModifier = null;
             if (!string.IsNullOrEmpty(message.WorldItemModifierId) &&
                 !objectManager.TryGetObjectWithLogging<ItemModifier>(
                     message.WorldItemModifierId,
@@ -798,7 +797,7 @@ namespace Missions.Agents.Handlers
                 message.WorldItemId,
                 out SpawnedItemEntity worldItem);
             bool matchesPreviousState = hasWorldItem &&
-                WorldItemMatchesPickup(
+                WeaponMatches(
                     worldItem.WeaponCopy,
                     missionWeapon,
                     message.HasWorldItemDataValue);
@@ -806,7 +805,7 @@ namespace Missions.Agents.Handlers
             resultingWorldItemWeapon.Amount = message.ResultingWorldItemAmount;
             bool matchesResultingState = !message.WorldItemConsumed &&
                 hasWorldItem &&
-                WorldItemMatchesPickup(
+                WeaponMatches(
                     worldItem.WeaponCopy,
                     resultingWorldItemWeapon,
                     message.HasWorldItemDataValue);
@@ -1631,19 +1630,10 @@ namespace Missions.Agents.Handlers
                 ApplyDetachedWeaponPickup(agent, equipmentIndex, ref resultingSlotWeapon);
         }
 
-        private bool WeaponMatches(MissionWeapon current, MissionWeapon canonical)
-        {
-            if (current.IsEmpty || canonical.IsEmpty)
-                return current.IsEmpty && canonical.IsEmpty;
-
-            return weaponMatcher.MatchesIdentity(current, canonical) &&
-                current.RawDataForNetwork == canonical.RawDataForNetwork;
-        }
-
-        private bool WorldItemMatchesPickup(
+        private bool WeaponMatches(
             MissionWeapon current,
             MissionWeapon canonical,
-            bool compareDataValue)
+            bool compareDataValue = true)
         {
             if (current.IsEmpty || canonical.IsEmpty)
                 return current.IsEmpty && canonical.IsEmpty;

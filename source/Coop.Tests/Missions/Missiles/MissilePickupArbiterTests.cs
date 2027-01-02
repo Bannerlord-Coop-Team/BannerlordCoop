@@ -72,6 +72,6 @@ public class MissilePickupArbiterTests
 
     // Builds a pickup that consumed a stuck missile item under the given pickup id.
     private static NetworkWeaponPickedup Pickup(Guid pickupId, Guid? worldItemId = null) =>
-        new(Guid.NewGuid(), EquipmentIndex.Weapon0, worldItemId ?? WorldItemId, "arrows", null, null,
+        new(Guid.NewGuid(), EquipmentIndex.Weapon0, worldItemId ?? WorldItemId, "arrows", null,
             default(AgentEquipmentData), 0, 1, 1, 0, true, pickupId: pickupId, isStuckMissile: true);
 }
