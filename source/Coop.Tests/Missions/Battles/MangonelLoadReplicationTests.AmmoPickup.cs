@@ -117,40 +117,50 @@ public sealed partial class MangonelLoadReplicationTests
         }
     }
 
-    [Fact]
-    public void HostReclaimsTrebuchet_BorrowsOneLoaderBeyondGrantRadiusUntilPilotLeaves()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void HostReclaimsTrebuchet_BorrowsOneLoaderBeyondGrantRadiusUntilPilotLeaves(bool alreadyJoined, bool unusedGrantReturned)
     {
-        var host = SupplyReplica("host", trebuchet: true);
+        var host = SupplyReplica("host", agentOwner: "host", trebuchet: true);
         var weapon = host.Machine;
         int id = weapon.Id.Id;
         var pilot = New<StandingPoint>();
-        var support = New<StandingPoint>();
+        var supports = new[] { New<StandingPoint>(), New<StandingPoint>() };
         var pickup = PickupPoint(weapon);
         var team = New<Team>();
         var formation = New<Formation>();
-        var soldier = New<Agent>();
+        var soldiers = new[] { New<Agent>(), New<Agent>() };
         AccessTools.Property(typeof(Agent), "Team").SetValue(host.Info.Agent, team);
-        AccessTools.Property(typeof(Agent), "Team").SetValue(soldier, team);
-        AccessTools.Field(typeof(Agent), "_formation").SetValue(soldier, formation);
-        AccessTools.Field(typeof(Agent), "_isDetachableFromFormation").SetValue(soldier, true);
+        var registry = Mock.Get(Field<INetworkAgentRegistry>(host.Sut, "agentRegistry"));
+        foreach (var soldier in soldiers)
+        {
+            AccessTools.Property(typeof(Agent), "Team").SetValue(soldier, team);
+            AccessTools.Field(typeof(Agent), "_formation").SetValue(soldier, formation);
+            AccessTools.Field(typeof(Agent), "_isDetachableFromFormation").SetValue(soldier, true);
+            registry.Setup(r => r.IsLocallyControlled(soldier)).Returns(true);
+        }
         AccessTools.Field(typeof(Mission), "_activeAgents").SetValue(mission.Instance,
-            new TaleWorlds.MountAndBlade.Missions.AgentList(new[] { soldier }));
-        Mock.Get(Field<INetworkAgentRegistry>(host.Sut, "agentRegistry")).Setup(r => r.IsLocallyControlled(soldier)).Returns(true);
+            new TaleWorlds.MountAndBlade.Missions.AgentList(soldiers));
         AccessTools.Property(typeof(UsableMachine), "PilotStandingPoint").SetValue(weapon, pilot);
         AccessTools.Property(typeof(UsableMachine), "StandingPoints").SetValue(weapon,
-            new TaleWorlds.Library.MBList<StandingPoint> { pilot, pickup, support });
+            new TaleWorlds.Library.MBList<StandingPoint> { pilot, pickup, supports[0], supports[1] });
         AccessTools.Field(typeof(RangedSiegeWeapon), "CanPickUpAmmoStandingPoints").SetValue(weapon,
-            new List<StandingPoint> { pilot, support });
-        AccessTools.Field(typeof(UsableMachine), "_userFormations").SetValue(weapon,
-            new TaleWorlds.Library.MBList<Formation> { formation });
+            new List<StandingPoint> { pilot, supports[0], supports[1] });
+        var formations = new TaleWorlds.Library.MBList<Formation>();
+        if (alreadyJoined) formations.Add(formation);
+        AccessTools.Field(typeof(UsableMachine), "_userFormations").SetValue(weapon, formations);
         Assert.False(weapon.ForcedUse);
         StubCrewAssignment(nameof(DistantSoldier));
         Stub(typeof(SiegeWeapon), "get_IsDeactivated", nameof(NotAi));
         Stub(typeof(Agent), "get_IsMine", nameof(Active));
         Stub(typeof(UsableMachine), "IsAgentOnInconvenientNavmesh", nameof(NotAi));
         Stub(typeof(Agent), nameof(Agent.TryAttachToFormation), nameof(ReturnToFormation));
+        Stub(typeof(Formation), nameof(Formation.JoinDetachment), nameof(JoinWeapon));
+        Stub(typeof(Formation), nameof(Formation.LeaveDetachment), nameof(LeaveWeapon));
         Stop(host.Info.Agent);
-        Use(host.Info.Agent, pilot);
         Field<Dictionary<int, string>>(host.Sut, "authorityHostControllers")[id] = "host";
         Field<HashSet<int>>(host.Sut, "proximityGrants").Add(id);
         Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
@@ -159,24 +169,59 @@ public sealed partial class MangonelLoadReplicationTests
         {
             SiegeMissionAuthorityGate.IsLocalAuthority = true;
             SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { id });
-            var poll = AccessTools.Method(typeof(SiegeMachineStateReplicator), "EvaluateProximityCrewGrants");
-            poll.Invoke(host.Sut, new object[] { 0.25f });
-            poll.Invoke(host.Sut, new object[] { 0.25f });
-            Assert.Same(host.Info.Agent, pilot.UserAgent);
-            Assert.Same(soldier, support.MovingAgent);
-            Assert.Null(pickup.MovingAgent);
-            Assert.Same(weapon, soldier.Detachment);
+            if (unusedGrantReturned)
+            {
+                var release = NetworkSiegeMachineClaim.Release(id, "simulator", hostEpoch: 3, authorityRevision: 2);
+                AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineClaim").Invoke(host.Sut,
+                    new object[] { new MessagePayload<NetworkSiegeMachineClaim>(this, release) });
+                GameThread.Run(() => { }, blocking: true);
+                Assert.True(Field<Dictionary<int, float>>(host.Sut, "regrantCooldown")[id] > 0f);
+            }
+
+            Use(host.Info.Agent, pilot);
+            var grants = AccessTools.Method(typeof(SiegeMachineStateReplicator), "EvaluateProximityCrewGrants");
+            var assign = AccessTools.Method(typeof(SiegeMachineStateReplicator), "AssignHostLoader");
+            var refresh = AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineGates");
+            Agent loader = null;
+            for (int poll = 0; poll < 2; poll++)
+            {
+                grants.Invoke(host.Sut, new object[] { 0.25f });
+                assign.Invoke(host.Sut, null);
+                refresh.Invoke(host.Sut, null);
+
+                // Only count our assignment here. Vanilla can send more of the formation afterwards.
+                var assigned = Assert.Single(soldiers, soldier => soldier.Detachment == weapon);
+                loader ??= assigned;
+                Assert.Same(loader, assigned);
+                Assert.Same(loader, Assert.Single(supports, point => point.MovingAgent != null).MovingAgent);
+                Assert.Same(formation, Assert.Single(weapon.UserFormations));
+                Assert.Same(host.Info.Agent, pilot.UserAgent);
+                Assert.Null(pickup.MovingAgent);
+            }
 
             Stop(host.Info.Agent);
-            AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineGates").Invoke(host.Sut, null);
-            Assert.Null(soldier.Detachment);
-            Assert.Same(formation, Assert.Single(weapon.UserFormations));
+            refresh.Invoke(host.Sut, null);
+            Assert.Null(loader.Detachment);
+            if (alreadyJoined) Assert.Same(formation, Assert.Single(weapon.UserFormations));
+            else Assert.Empty(weapon.UserFormations);
         }
         finally
         {
             SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
+    }
+
+    private static bool JoinWeapon(Formation __instance, IDetachment __0)
+    {
+        __0.FormationStartUsing(__instance);
+        return false;
+    }
+
+    private static bool LeaveWeapon(Formation __instance, IDetachment __0)
+    {
+        __0.FormationStopUsing(__instance);
+        return false;
     }
 
     private void StubCrewAssignment(string position)
