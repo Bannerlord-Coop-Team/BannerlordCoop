@@ -4,6 +4,7 @@ using Coop.Core.Client.Services.Heroes.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -17,10 +18,13 @@ using HarmonyLib;
 using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using Xunit.Abstractions;
+using Branch = GameInterface.Services.Issues.Quests.NotableWantsDaughterFound.NotableWantsDaughterFoundBranch;
 using Issue = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssue;
 using Quest = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest;
 
@@ -98,24 +102,18 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
     [Theory]
     [InlineData(IssueOutcome.QuestSuccess, "asVE53ac")]
     [InlineData(IssueOutcome.QuestFail, "ak2EMWWR")]
-    [InlineData(IssueOutcome.QuestTimeOut, "KAvwytDK")]
     public void MissionEndUsesTheServersPairAndAppliesOneOutcomeToAllThreeMachines(IssueOutcome expected, string logId)
     {
+        var search = StartSearch();
         var server = scenario.Server;
         var owner = scenario.ClientA;
-        scenario.Accept(owner);
-        environment.FlushCoalescer();
-        var accepted = Assert.Single(server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>(),
-            message => message.CreatedHeroIds != null);
-        var local = Assert.IsType<Quest>(scenario.QuestOf(owner));
-        var mirror = Assert.IsType<Quest>(scenario.QuestOf(server));
         foreach (var instance in new[] { server, owner, scenario.ClientB })
         {
             instance.Call(() =>
             {
                 var giver = instance.GetRegisteredObject<Hero>(scenario.NotableId);
-                var daughter = instance.GetRegisteredObject<Hero>(accepted.CreatedHeroIds[0]);
-                var rogue = instance.GetRegisteredObject<Hero>(accepted.CreatedHeroIds[1]);
+                var daughter = instance.GetRegisteredObject<Hero>(search.HeroIds[0]);
+                var rogue = instance.GetRegisteredObject<Hero>(search.HeroIds[1]);
                 Assert.Same(daughter, Assert.Single(giver.Children, child => child == daughter));
                 Assert.True(daughter.HiddenInEncyclopedia);
                 Assert.True(rogue.HiddenInEncyclopedia);
@@ -131,41 +129,149 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
             });
         }
 
-        // The bootstrap stub writes only the server field and skips the ChangeState patch that tells both clients.
         using var nativeState = new NativeHeroStateScope();
-        var player = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
-        var before = player.Gold;
+        owner.Call(() =>
+        {
+            search.Local._isQuestTargetMission = true;
+            if (expected == IssueOutcome.QuestFail) search.Local.PlayerAcceptedDaughtersEscape();
+            else search.Local._isDaughterPersuaded = true;
+            search.Local.OnMissionEnded(null!);
+        });
+        var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        server.SimulateMessage(owner.NetPeer, request);
+        AssertEnded(search, expected, logId);
+    }
+
+    [Fact]
+    public void ServerTimeoutBeatsALateMissionResult()
+    {
+        var search = StartSearch();
+        using var nativeState = new NativeHeroStateScope();
+        var owner = scenario.ClientA;
+        var server = scenario.Server;
         var router = server.Resolve<TestNetworkRouter>();
-        if (expected == IssueOutcome.QuestTimeOut) router.PauseLink(owner.NetPeer, server.NetPeer);
+        router.PauseLink(owner.NetPeer, server.NetPeer);
+        owner.Call(() =>
+        {
+            search.Local._isQuestTargetMission = true;
+            search.Local._isDaughterPersuaded = true;
+            search.Local.OnMissionEnded(null!);
+        });
+        Assert.Equal((byte)Branch.Persuaded, Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>()).Proof);
+        scenario.ExpireQuest(owner);
+        server.Call(() => Campaign.Current.QuestManager.HourlyTick());
+        router.ResumeLink(owner.NetPeer, server.NetPeer);
+        router.DrainReady();
+
+        AssertEnded(search, IssueOutcome.QuestTimeOut, "KAvwytDK");
+    }
+
+    [Fact]
+    public void RepeatedWinChargesOneHostileActionAndOnlyCapturePays()
+    {
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
+        foreach (var instance in new[] { server, owner, scenario.ClientB })
+        {
+            instance.Call(() =>
+            {
+                foreach (var trait in new[] { DefaultTraits.Honor, DefaultTraits.Mercy })
+                {
+                    var id = "daughter_" + trait.StringId;
+                    var handle = instance.Resolve<TestNetworkRouter>().GetOrCreateFixtureHandle(id);
+                    Assert.True(instance.ObjectManager.AddExisting(id, trait, handle));
+                }
+                Campaign.Current.PlayerTraitDeveloper = new PropertyOwner<PropertyObject>();
+            });
+        }
+
+        var search = StartSearch();
+        using var nativeState = new NativeHeroStateScope();
+        server.Call(() =>
+        {
+            var xp = server.Resolve<ICoopSessionProvider>().CoopSession.PlayerTraitData.PlayerTraitXp;
+            foreach (var id in new[] { scenario.OwnerHeroId, scenario.OtherHeroId })
+                xp[id] = new Dictionary<string, int> { ["daughter_Honor"] = 100, ["daughter_Mercy"] = 100 };
+        });
+
+        owner.Call(() => search.Local.StartConversationAfterFight(true));
+        var win = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)Branch.WonFight, win.Proof);
+        server.SimulateMessage(owner.NetPeer, win);
+        server.Call(() =>
+        {
+            var xp = server.Resolve<ICoopSessionProvider>().CoopSession.PlayerTraitData.PlayerTraitXp;
+            Assert.Equal(50, xp[scenario.OwnerHeroId]["daughter_Honor"]);
+            Assert.Equal(50, xp[scenario.OwnerHeroId]["daughter_Mercy"]);
+            Assert.All(xp[scenario.OtherHeroId].Values, value => Assert.Equal(100, value));
+            Assert.True(search.Mirror.IsOngoing);
+            Assert.Equal(search.Gold, server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Gold);
+        });
+        Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+
+        owner.Call(() =>
+        {
+            Assert.True(search.Local.IsOngoing);
+            search.Local._isQuestTargetMission = true;
+            search.Local._isDaughterCaptured = true;
+            search.Local.OnMissionEnded(null!);
+        });
+        Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>(), request => request.Proof == (byte)Branch.Captured);
+        AssertEnded(search, IssueOutcome.QuestSuccess, "asVE53ac");
+    }
+
+    [Fact]
+    public void LosingTheFightCostsTheOwnerFiveRelationWithTheDaughter()
+    {
+        var search = StartSearch();
+        using var nativeState = new NativeHeroStateScope();
+        scenario.ClientA.Call(() =>
+        {
+            search.Local._isQuestTargetMission = true;
+            search.Local.StartConversationAfterFight(false);
+            search.Local.OnMissionEnded(null!);
+        });
+
+        AssertEnded(search, IssueOutcome.QuestFail, "i1sth9Ls");
+        scenario.Server.Call(() =>
+        {
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            Assert.Equal(-5, CharacterRelationManager.GetHeroRelation(owner, search.Mirror._daughterHero));
+        });
+    }
+
+    private readonly record struct Search(Quest Local, Quest Mirror, string[] HeroIds, int Gold);
+
+    private Search StartSearch()
+    {
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
+        scenario.Accept(owner);
+        environment.FlushCoalescer();
+        var accepted = Assert.Single(server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>(),
+            message => message.CreatedHeroIds != null);
+        var local = Assert.IsType<Quest>(scenario.QuestOf(owner));
+        var mirror = Assert.IsType<Quest>(scenario.QuestOf(server));
         owner.Call(() =>
         {
             using (new AllowedThread()) local.StartQuest();
-            local._isQuestTargetMission = true;
-            if (expected == IssueOutcome.QuestFail) local.PlayerAcceptedDaughtersEscape();
-            else local._isDaughterPersuaded = true;
-            local.OnMissionEnded(null!);
         });
-        var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
-        if (expected == IssueOutcome.QuestTimeOut)
-        {
-            // The owner finished the dialogue, but the server's hourly tick beat the result.
-            scenario.ExpireQuest(owner);
-            server.Call(() => Campaign.Current.QuestManager.HourlyTick());
-            router.ResumeLink(owner.NetPeer, server.NetPeer);
-            router.DrainReady();
-        }
-        else server.SimulateMessage(owner.NetPeer, request);
-        environment.FlushCoalescer();
+        return new Search(local, mirror, accepted.CreatedHeroIds, server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Gold);
+    }
 
+    private void AssertEnded(Search search, IssueOutcome expected, string logId)
+    {
+        environment.FlushCoalescer();
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
         var success = expected == IssueOutcome.QuestSuccess;
-        Assert.Equal(expected,
-            Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        Assert.True(mirror.IsFinalized);
-        Assert.True(local.IsFinalized);
-        Assert.Equal(before + (success ? mirror.RewardGold : 0), player.Gold);
-        Assert.Single(local.JournalEntries, entry => entry.LogText.GetID() == logId);
+        Assert.Equal(expected, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.True(search.Mirror.IsFinalized);
+        Assert.True(search.Local.IsFinalized);
+        Assert.Equal(search.Gold + (success ? search.Mirror.RewardGold : 0), server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Gold);
+        Assert.Single(search.Local.JournalEntries, entry => entry.LogText.GetID() == logId);
         var changes = server.NetworkSentMessages.GetMessages<NetworkHeroStateChanged>();
-        foreach (var id in accepted.CreatedHeroIds)
+        foreach (var id in search.HeroIds)
             Assert.Single(changes, change => change.HeroId == id && change.HeroState == (int)Hero.CharacterStates.Dead);
 
         foreach (var (instance, machine) in new[] { (server, "server"), (owner, "owner"), (scenario.ClientB, "observer") })
@@ -176,7 +282,7 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
                 var town = instance.GetRegisteredObject<Town>(townId);
                 Assert.Equal(success ? 60f : 45f, town.Security);
                 Assert.Equal(success ? 1000f : 995f, town.Prosperity);
-                Assert.All(accepted.CreatedHeroIds, id =>
+                Assert.All(search.HeroIds, id =>
                 {
                     var hero = instance.GetRegisteredObject<Hero>(id);
                     Assert.True(hero.IsDead, $"{machine} still has {id} in state {hero.HeroState}");
