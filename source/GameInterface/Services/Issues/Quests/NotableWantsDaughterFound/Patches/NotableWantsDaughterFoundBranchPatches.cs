@@ -38,7 +38,7 @@ internal class NotableWantsDaughterFoundBranchPatches
     [HarmonyPrefix]
     private static bool AfterFight(Quest __instance, bool isPlayerSideWon)
     {
-        if (ContainerProvider.TryResolve<IDaughterFoundFight>(out var fight)) fight.Finish(__instance);
+        if (ContainerProvider.TryResolve<INotableWantsDaughterFoundFight>(out var fight)) fight.Finish(__instance);
         if (!__instance.IsOngoing) return false;
         if (!isPlayerSideWon) return true;
 
@@ -91,7 +91,7 @@ internal class NotableWantsDaughterFoundBranchPatches
             return false;
         }
 
-        if (ContainerProvider.TryResolve<IDaughterFoundFight>(out var fight)) fight.Finish(__instance);
+        if (ContainerProvider.TryResolve<INotableWantsDaughterFoundFight>(out var fight)) fight.Finish(__instance);
         return false;
     }
 

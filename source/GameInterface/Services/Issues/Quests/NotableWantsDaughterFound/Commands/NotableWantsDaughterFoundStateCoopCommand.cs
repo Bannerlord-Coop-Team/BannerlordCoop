@@ -10,12 +10,12 @@ using Quest = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWants
 namespace GameInterface.Services.Issues.Quests.NotableWantsDaughterFound.Commands;
 
 /// <summary>Locate a giver and compare the pair, village and quest journal before and after a search.</summary>
-internal sealed class DaughterFoundStateCoopCommand : ICoopCommand
+internal sealed class NotableWantsDaughterFoundStateCoopCommand : ICoopCommand
 {
     private readonly IObjectManager objects;
     private readonly NotableWantsDaughterFoundCreationCaptureStrategy creation;
 
-    public DaughterFoundStateCoopCommand(IObjectManager objects, NotableWantsDaughterFoundCreationCaptureStrategy creation)
+    public NotableWantsDaughterFoundStateCoopCommand(IObjectManager objects, NotableWantsDaughterFoundCreationCaptureStrategy creation)
     {
         this.objects = objects;
         this.creation = creation;

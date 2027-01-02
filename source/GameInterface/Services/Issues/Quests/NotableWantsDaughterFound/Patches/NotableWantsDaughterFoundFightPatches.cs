@@ -9,7 +9,7 @@ namespace GameInterface.Services.Issues.Quests.NotableWantsDaughterFound.Patches
 /// <summary>Subscribe before either conversation consequence can synchronously receive a refusal.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
-internal class DaughterFoundFightPatches
+internal class NotableWantsDaughterFoundFightPatches
 {
     [HarmonyPatch(typeof(Quest), nameof(Quest.PlayerAcceptsDuelFight))]
     [HarmonyPrefix]
@@ -21,12 +21,12 @@ internal class DaughterFoundFightPatches
 
     private static bool PrepareFight(Quest quest, bool duel) =>
         quest.IsOngoing && MobileParty.MainParty != null && LocationFightPatches.Current is { } fight &&
-        ContainerProvider.TryResolve<IDaughterFoundFight>(out var setup) && setup.Prepare(quest, fight, duel);
+        ContainerProvider.TryResolve<INotableWantsDaughterFoundFight>(out var setup) && setup.Prepare(quest, fight, duel);
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMissionEnded))]
     [HarmonyPrefix]
     private static void MissionEnded()
     {
-        if (ContainerProvider.TryResolve<IDaughterFoundFight>(out var setup)) setup.LeaveMission();
+        if (ContainerProvider.TryResolve<INotableWantsDaughterFoundFight>(out var setup)) setup.LeaveMission();
     }
 }

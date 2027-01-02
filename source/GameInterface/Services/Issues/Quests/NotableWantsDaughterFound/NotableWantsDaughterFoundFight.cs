@@ -12,7 +12,7 @@ using Quest = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWants
 namespace GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
 
 /// <summary>Tracks the pending fight until the shared location accepts or refuses it.</summary>
-internal interface IDaughterFoundFight
+internal interface INotableWantsDaughterFoundFight
 {
     bool Prepare(Quest quest, ILocationFight fight, bool duel);
     void Finish(Quest quest);
@@ -20,7 +20,7 @@ internal interface IDaughterFoundFight
 }
 
 /// <summary>Remember only this mission's changes made before the shared fight is admitted.</summary>
-internal sealed class DaughterFoundFight : IDaughterFoundFight, IDisposable
+internal sealed class NotableWantsDaughterFoundFight : INotableWantsDaughterFoundFight, IDisposable
 {
     private readonly List<(Agent Agent, Team Team, FollowAgentBehavior Follow, Agent Target)> followers = new();
     private ILocationFight fight;

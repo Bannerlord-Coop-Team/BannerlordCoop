@@ -69,7 +69,7 @@ internal class IssuesModule : Module
         builder.RegisterType<IssueConversationGuard>().As<IIssueConversationGuard>().SingleInstance();
         builder.RegisterType<MerchantOutlawsProgress>().As<IMerchantOutlawsProgress>().InstancePerLifetimeScope();
         builder.RegisterType<NotableWantsDaughterFoundConversationRestriction>().As<ILocationConversationRestriction>().InstancePerDependency();
-        builder.RegisterType<DaughterFoundFight>().As<IDaughterFoundFight>().InstancePerLifetimeScope();
+        builder.RegisterType<NotableWantsDaughterFoundFight>().As<INotableWantsDaughterFoundFight>().InstancePerLifetimeScope();
         builder.RegisterType<RaidAnEnemyTerritoryProgress>().As<IRaidAnEnemyTerritoryProgress>().InstancePerDependency();
         builder.RegisterType<ExtortionByDesertersProgress>().As<IExtortionByDesertersProgress>().InstancePerLifetimeScope();
         builder.RegisterType<ExtortionByDesertersWorldEventService>().As<IExtortionByDesertersWorldEventService>().InstancePerLifetimeScope();
