@@ -2,10 +2,12 @@
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Quests.TheSpyParty;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using SandBox;
 using TaleWorlds.CampaignSystem;
@@ -20,7 +22,9 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
+using Detail = TaleWorlds.CampaignSystem.Actions.DeclareWarAction.DeclareWarDetail;
 using Issue = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssue;
 using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest;
 
@@ -264,6 +268,44 @@ public class TheSpyPartyTests : IDisposable
         scenario.PlayerA.CrimeRatings.TryGetValue(giverClanId, out var crimeRating);
         Assert.Equal(won && !foundSpy ? 10f : 0f, crimeRating);
         Assert.False(scenario.PlayerB.CrimeRatings.ContainsKey(giverClanId));
+    }
+
+    [Theory]
+    [InlineData(Detail.CausedByPlayerHostility, true, IssueOutcome.QuestFail)]
+    [InlineData(Detail.CausedByPlayerHostility, false, IssueOutcome.QuestCancel)]
+    [InlineData(Detail.CausedByCrimeRatingChange, true, IssueOutcome.QuestFail)]
+    [InlineData(Detail.CausedByCrimeRatingChange, false, IssueOutcome.QuestCancel)]
+    public void WarFailsTheInvestigationOnlyWhenTheOwnerStartedIt(Detail detail, bool ownerStartedWar, IssueOutcome expected)
+    {
+        Accept();
+        Server.Call(() =>
+        {
+            var giver = Server.GetRegisteredObject<Hero>(scenario.NotableId);
+            var owner = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var actor = ownerStartedWar ? owner : Server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
+            using (new AllowedThread())
+            {
+                owner.Clan.Id = new MBGUID(1);
+                giver.Clan.Id = new MBGUID(2);
+                if (actor != owner) actor.Clan = owner.Clan;
+            }
+            VillageHostileFactionStanceHelper.ApplyWarStance(giver.MapFaction, owner.MapFaction);
+            using var scope = new MainHeroSubstitutionScope(actor, actor.PartyBelongedTo);
+            if (detail == Detail.CausedByCrimeRatingChange)
+            {
+                // Even when the other player triggered the war, vanilla would blame the owner at this rating.
+                var rating = Campaign.Current.Models.CrimeModel.DeclareWarCrimeRatingThreshold + 1f;
+                scenario.PlayerA.CrimeRatings[giverClanId] = rating;
+                scenario.PlayerB.CrimeRatings[giverClanId] = rating;
+                CampaignEventDispatcher.Instance.OnWarDeclared(giver.MapFaction, owner.MapFaction, detail);
+            }
+            else
+            {
+                CampaignEventDispatcher.Instance.OnWarDeclared(owner.MapFaction, giver.MapFaction, detail);
+            }
+        });
+
+        Assert.Equal(expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Fact]

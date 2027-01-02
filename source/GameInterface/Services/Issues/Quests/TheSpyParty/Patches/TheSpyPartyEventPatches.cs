@@ -1,14 +1,11 @@
 ﻿using Common;
-using GameInterface.Services.Clans.Extensions;
-using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using HarmonyLib;
 using SandBox.Issues;
-using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using Issue = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssue;
 using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.TheSpyParty.Patches;
@@ -16,7 +13,7 @@ namespace GameInterface.Services.Issues.Quests.TheSpyParty.Patches;
 /// <summary>The framework relays world events as the owner and replays the resulting ending on clients.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
-internal class TheSpyPartyServerPatches
+internal class TheSpyPartyEventPatches
 {
     private static IEnumerable<MethodBase> TargetMethods()
     {
@@ -30,43 +27,17 @@ internal class TheSpyPartyServerPatches
     private static bool Prefix() => ModInformation.IsServer;
 }
 
-/// <summary>Vanilla excludes the local clan. A giver who joins any player's clan loses the issue.</summary>
+/// <summary>The owner's own high crime rating can also make vanilla blame them for another player's war.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(Issue), nameof(Issue.IssueStayAliveConditions))]
-internal class TheSpyPartyStayAlivePatch
-{
-    private static void Postfix(Issue __instance, ref bool __result)
-    {
-        if (__result && __instance.IssueOwner.Clan.IsPlayerClan()) __result = false;
-    }
-}
-
-/// <summary>Remember who started hostilities before the relay substitutes each quest's owner.</summary>
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch]
+[HarmonyPatch(typeof(Quest), nameof(Quest.OnWarDeclared))]
 internal class TheSpyPartyWarPatches
 {
-    [ThreadStatic] private static Hero initiator;
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
-    private static void CaptureInitiator(out Hero __state)
-    {
-        __state = initiator;
-        initiator = ResolvedMainHeroContext.ResolvedMainHero;
-    }
-
-    [HarmonyFinalizer]
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
-    private static void RestoreInitiator(Hero __state) => initiator = __state;
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Quest), nameof(Quest.OnWarDeclared))]
-    private static bool WarDeclared(ref DeclareWarAction.DeclareWarDetail detail)
+    private static bool Prefix(ref DeclareWarAction.DeclareWarDetail detail)
     {
         if (ModInformation.IsClient) return false;
-        if ((detail == DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility ||
-            detail == DeclareWarAction.DeclareWarDetail.CausedByCrimeRatingChange) && initiator != Hero.MainHero)
+        var initiator = QuestWarInitiatorPatches.Initiator;
+        detail = QuestWarInitiatorPatches.DetailForOwner(detail, initiator, Hero.MainHero);
+        if (detail == DeclareWarAction.DeclareWarDetail.CausedByCrimeRatingChange && initiator != Hero.MainHero)
             detail = DeclareWarAction.DeclareWarDetail.Default;
         return true;
     }
