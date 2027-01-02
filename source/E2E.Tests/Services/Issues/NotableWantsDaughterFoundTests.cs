@@ -5,6 +5,8 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.CoopSessionData;
+using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -13,6 +15,7 @@ using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Locations.Messages.Conversation;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Tests.Services.Issues;
 using HarmonyLib;
 using Helpers;
@@ -21,8 +24,10 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using Branch = GameInterface.Services.Issues.Quests.NotableWantsDaughterFound.NotableWantsDaughterFoundBranch;
 using Issue = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssue;
@@ -240,6 +245,72 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(true, IssueOutcome.QuestFail, "bqeWVVEE")]
+    [InlineData(false, IssueOutcome.QuestCancel, "vW6kBki9")]
+    public void WarBlamesOnlyTheOwnerWhoStartedIt(bool ownerAttacked, IssueOutcome outcome, string logId)
+    {
+        var search = StartSearch();
+        using var nativeState = new NativeHeroStateScope();
+        var server = scenario.Server;
+        server.Call(() =>
+        {
+            var giver = search.Mirror.QuestGiver;
+            var owner = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            using (new AllowedThread())
+            {
+                giver._homeSettlement = giver.CurrentSettlement;
+                owner.Clan.Id = new MBGUID(1);
+                server.GetRegisteredObject<Town>(townId).OwnerClan.Id = new MBGUID(2);
+            }
+            VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, giver.MapFaction);
+            var previous = ResolvedMainHeroContext.ResolvedMainHero;
+            try
+            {
+                ResolvedMainHeroContext.ResolvedMainHero = ownerAttacked ? owner : server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
+                CampaignEventDispatcher.Instance.OnWarDeclared(owner.MapFaction, giver.MapFaction,
+                    DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility);
+            }
+            finally
+            {
+                ResolvedMainHeroContext.ResolvedMainHero = previous;
+            }
+            Assert.Null(QuestWarInitiatorPatches.Initiator);
+        });
+
+        AssertEnded(search, outcome, logId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RaidCancelsTheSearchAndRemovesThePairOnlyAtTheGiversVillage(bool giverVillage)
+    {
+        var search = StartSearch();
+        using var nativeState = new NativeHeroStateScope();
+        var server = scenario.Server;
+        var mapEventId = environment.CreateRegisteredObject<MapEvent>();
+        server.Call(() =>
+        {
+            var raid = server.GetRegisteredObject<MapEvent>(mapEventId);
+            var village = giverVillage ? search.Mirror.QuestGiver.CurrentSettlement : search.Mirror._targetVillage.Settlement;
+            raid.SetBattleType(MapEvent.BattleTypes.Raid);
+            raid.SetMapEventSettlement(village);
+            CampaignEventDispatcher.Instance.RaidCompleted(BattleSideEnum.Attacker, (RaidEventComponent)raid.Component);
+        });
+
+        if (giverVillage)
+        {
+            AssertEnded(search, IssueOutcome.QuestCancel, "aN85Kfnq");
+            return;
+        }
+
+        Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.True(search.Local.IsOngoing);
+        Assert.True(search.Mirror.IsOngoing);
+        Assert.All(search.HeroIds, id => Assert.True(server.GetRegisteredObject<Hero>(id).IsAlive));
+    }
+
     private readonly record struct Search(Quest Local, Quest Mirror, string[] HeroIds, int Gold);
 
     private Search StartSearch()
@@ -265,6 +336,7 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
         var server = scenario.Server;
         var owner = scenario.ClientA;
         var success = expected == IssueOutcome.QuestSuccess;
+        var failed = expected == IssueOutcome.QuestFail || expected == IssueOutcome.QuestTimeOut;
         Assert.Equal(expected, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Assert.True(search.Mirror.IsFinalized);
         Assert.True(search.Local.IsFinalized);
@@ -280,8 +352,14 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
             {
                 Assert.Null(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue);
                 var town = instance.GetRegisteredObject<Town>(townId);
-                Assert.Equal(success ? 60f : 45f, town.Security);
-                Assert.Equal(success ? 1000f : 995f, town.Prosperity);
+                var security = expected switch
+                {
+                    IssueOutcome.QuestSuccess => 60f,
+                    IssueOutcome.QuestCancel => 50f,
+                    _ => 45f,
+                };
+                Assert.Equal(security, town.Security);
+                Assert.Equal(failed ? 995f : 1000f, town.Prosperity);
                 Assert.All(search.HeroIds, id =>
                 {
                     var hero = instance.GetRegisteredObject<Hero>(id);
