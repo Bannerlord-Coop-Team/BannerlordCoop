@@ -1,0 +1,51 @@
+using Coop.Api.Messaging;
+using Missions.Messages;
+using SandBox.Missions.MissionLogics;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Library;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.Locations;
+
+/// <summary>Exercise the starter's pending callback and the server's release in the same network tick.</summary>
+public class LocationFightWithdrawalTests : SettlementTestEnvironment
+{
+    public LocationFightWithdrawalTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void WithdrawBeforeGrant_CancelsForSpectatorWithoutStartingOrCallingBack()
+    {
+        var (instance, _) = CreateSettlement("A", "B");
+        var clients = Clients.ToArray();
+        var owner = EnterLocation(clients[0], instance);
+        var enemy = SpawnNpc(owner, CreateRegisteredObject<CharacterObject>(), new Vec3(2f, 0f, 0f), new Vec2(0f, 1f));
+        var spectator = clients[1];
+        var received = new List<NetworkLocationFight>();
+        ConnectRegisteredPlayer(spectator, "B");
+        spectator.Call(() => spectator.Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => received.Add(p.What)));
+        MakeLocationMissionReady(spectator, instance);
+
+        var fight = owner.Controller.Fight;
+        int calls = 0;
+        void Finished(bool won) => calls++;
+        owner.Instance.Call(() =>
+        {
+            owner.Mission.Shell.MissionBehaviors.Add(new MissionFightHandler());
+            fight.StartRefused += _ => calls++;
+            fight.Request(new() { owner.PlayerAgent }, new() { enemy }, _ => calls++, Finished);
+            fight.WithdrawPending(_ => calls++);
+            Assert.True(fight.Busy);
+            // The network flush on return delivers the grant after the caller has finished.
+            fight.WithdrawPending(Finished);
+            Assert.False(fight.Busy);
+            Assert.Empty(received);
+        });
+
+        Assert.Collection(received,
+            grant => Assert.Equal(LocationFightState.Start, grant.State),
+            cancel => Assert.Equal(LocationFightState.Cancelled, cancel.State));
+        Assert.Equal(received[0].FightId, received[1].FightId);
+        Assert.False(fight.Busy);
+        Assert.Equal(0, calls);
+    }
+}

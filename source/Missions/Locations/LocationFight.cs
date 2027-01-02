@@ -32,8 +32,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private readonly ILocationAgentBindingMap bindings;
     private readonly ILocationConversationAgentGuard conversations;
     private LocationFightMember[] members = Array.Empty<LocationFightMember>();
-    private readonly HashSet<Guid> defeated = new();
-    private readonly Dictionary<Agent, Team> oldTeams = new();
+    private readonly Dictionary<Guid, LocationDespawnReason> casualties = new();
+    private readonly Dictionary<Agent, (Team Team, Guid Id)> oldTeams = new();
     private readonly Dictionary<Guid, LocationFighter> pendingSpawns = new();
     private NetworkLocationFight pending;
     private NetworkLocationFight active;
@@ -150,7 +150,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         if (alleyId == null) return;
         foreach (var member in members)
         {
-            if (member.AlleyId != alleyId || defeated.Contains(member.AgentId)) continue;
+            if (member.AlleyId != alleyId || casualties.ContainsKey(member.AgentId)) continue;
             if (!registry.TryGetAgentInfo(member.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive() ||
                 info.Agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley != waitingAlley) return;
         }
@@ -281,7 +281,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 }
 
                 var agent = info.Agent;
-                oldTeams[agent] = agent.Team;
+                oldTeams[agent] = (agent.Team, fighter.AgentId);
                 spawner.SetFighting(info.AgentId, true);
                 Prepare(agent);
                 if (fighter.IsNpc) SetAuthority(info, message.StarterId);
@@ -331,6 +331,12 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         }
     }
 
+    public void WithdrawPending(MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        // A late grant is cancelled by Handle_Fight using its original fight id.
+        if (pending != null && endFight != null && finish == endFight) ClearRequest();
+    }
+
     private void RefusePending()
     {
         var callback = finish;
@@ -371,6 +377,13 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         }
     }
 
+    // Agent.Die can deregister the victim before the next health report.
+    public void RecordCasualty(Agent agent, LocationDespawnReason reason)
+    {
+        if (active != null && session.IsOwn(active.StarterId) && oldTeams.TryGetValue(agent, out var fighter))
+            casualties[fighter.Id] = reason;
+    }
+
     private void Report(LocationFightState state)
     {
         var fighters = active.Fighters;
@@ -378,15 +391,19 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         for (int i = 0; i < fighters.Length; i++)
         {
             var previous = fighters[i];
-            if (previous.Health <= 0) continue;
-            registry.TryGetAgentInfo(previous.AgentId, out var info);
-            var agent = info?.Agent;
-            float health = agent != null && agent.IsActive() ? agent.Health : 0;
-            float limit = agent?.HealthLimit ?? previous.HealthLimit;
-            if (health == previous.Health && limit == previous.HealthLimit) continue;
+            if (previous.IsCasualty) continue;
+            float health = 0;
+            float limit = previous.HealthLimit;
+            if (!casualties.TryGetValue(previous.AgentId, out var reason))
+            {
+                if (!registry.TryGetAgentInfo(previous.AgentId, out var info) || info.Agent == null ||
+                    !info.Agent.IsActive() || info.Agent.Health <= 0) continue;
+                health = info.Agent.Health;
+                limit = info.Agent.HealthLimit;
+                if (health == previous.Health && limit == previous.HealthLimit) continue;
+            }
             changed ??= (LocationFighter[])fighters.Clone();
-            if (health <= 0) defeated.Add(previous.AgentId);
-            changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc);
+            changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc, reason);
         }
 
         if (changed == null && state == LocationFightState.Progress) return;
@@ -404,7 +421,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     private void ApplyOrBuffer(LocationFighter fighter, bool ended)
     {
-        if (fighter.Health <= 0) defeated.Add(fighter.AgentId);
+        if (fighter.IsCasualty) casualties[fighter.AgentId] = fighter.RemovalReason;
         if (ApplySpectator(fighter, ended)) pendingSpawns.Remove(fighter.AgentId);
         else pendingSpawns[fighter.AgentId] = fighter;
     }
@@ -412,11 +429,12 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private bool ApplySpectator(LocationFighter fighter, bool ended)
     {
         if (spawner.IsTombstoned(fighter.AgentId)) return true;
-        if (fighter.Health <= 0)
+        if (fighter.IsCasualty)
         {
-            spawner.Despawn(new[] { fighter.AgentId });
+            spawner.Despawn(fighter.AgentId, fighter.RemovalReason);
             return true;
         }
+        if (fighter.Health <= 0) return true;
 
         if (!registry.TryGetAgentInfo(fighter.AgentId, out var info)) return false;
         var agent = info.Agent;
@@ -424,7 +442,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
         if (!ended && !oldTeams.ContainsKey(agent))
         {
-            oldTeams.Add(agent, agent.Team);
+            oldTeams.Add(agent, (agent.Team, fighter.AgentId));
             Prepare(agent);
             if (fighter.IsNpc) SetAuthority(info, active.StarterId);
             agent.SetTeam(fighter.PlayerSide ? Mission.Current.PlayerTeam : Mission.Current.PlayerEnemyTeam, sync: false);
@@ -443,7 +461,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             var agent = pair.Key;
             if (!registry.TryGetAgentInfo(agent, out var info) || info.Agent == null || !agent.IsActive()) continue;
             if (!session.IsOwn(active.StarterId))
-                agent.SetTeam(pair.Value, sync: false);
+                agent.SetTeam(pair.Value.Team, sync: false);
             if (!party.Contains(info.AgentId) && session.HostControllerId != null)
                 SetAuthority(info, session.HostControllerId);
         }

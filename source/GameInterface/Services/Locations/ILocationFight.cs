@@ -23,6 +23,9 @@ public interface ILocationFight
     /// <summary>Undo caller setup or retry on a later tick. The end delegate identifies the attempt and is never invoked for refusal.</summary>
     event Action<MissionFightHandler.OnFightEndDelegate> StartRefused;
 
+    /// <summary>Forget this caller's pending start without firing either callback. An active fight continues.</summary>
+    void WithdrawPending(MissionFightHandler.OnFightEndDelegate endFight);
+
     bool CanHit(Agent attacker, Agent victim);
     void Request(List<Agent> allies, List<Agent> enemies,
         Action<MissionFightHandler.OnFightEndDelegate> start, MissionFightHandler.OnFightEndDelegate finish);

@@ -1,5 +1,6 @@
 ﻿using Common.Network;
 using Coop.Api.Messaging;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Players;
 using Missions.Messages;
 using Xunit.Abstractions;
@@ -9,6 +10,9 @@ namespace E2E.Tests.Services.Locations;
 /// <summary>Exercise fight admission, catch-up and release on the same network as location elections.</summary>
 public class LocationFightTests : LocationHostTestEnvironment
 {
+    // MessageBroker holds subscribers weakly, so a bare lambda can be collected mid-test.
+    private readonly List<Delegate> handlers = new();
+
     public LocationFightTests(ITestOutputHelper output) : base(output, numClients: 3) { }
 
     [Fact]
@@ -24,7 +28,7 @@ public class LocationFightTests : LocationHostTestEnvironment
             var inbox = received[i] = new List<NetworkLocationFight>();
             string controllerId = ids[i];
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
-            client.Call(() => client.Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => inbox.Add(p.What)));
+            Record(client, inbox);
         }
 
         MakeLocationMissionReady(clients[0], instance);
@@ -76,8 +80,8 @@ public class LocationFightTests : LocationHostTestEnvironment
             string id = new[] { "A", "B", "C" }[i];
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
         }
-        clients[0].Call(() => clients[0].Resolve<IMessageBroker>().Subscribe<NetworkLocationFight>(p => requests.Add(p.What)));
-        clients[1].Call(() => clients[1].Resolve<IMessageBroker>().Subscribe<NetworkLocationFightRoster>(p => snapshots.Add(p.What)));
+        Record(clients[0], requests);
+        Record(clients[1], snapshots);
 
         void Populate(int host, Guid first, Guid second)
         {
@@ -106,7 +110,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         fightId = Guid.NewGuid();
         Send(LocationFightState.Start, thug, new LocationFighter(second, false, 100, 100, true));
         Assert.Equal(LocationFightState.Start, requests.Last().State);
-        Send(LocationFightState.Lost, new LocationFighter(first, false, 0, 100, true),
+        Send(LocationFightState.Lost, new LocationFighter(first, false, 0, 100, true, LocationDespawnReason.Unconscious),
             new LocationFighter(second, false, 34, 100, true));
         DepartBattle("A", instance);
         MakeLocationMissionReady(clients[1], instance);
@@ -118,8 +122,17 @@ public class LocationFightTests : LocationHostTestEnvironment
         Populate(1, freshFirst, freshSecond);
         Assert.Equal(2, snapshots.Count);
         var updated = snapshots.Last();
-        Assert.Equal(0f, Assert.Single(updated.Results, f => f.AgentId == freshFirst).Health);
+        var casualty = Assert.Single(updated.Results, f => f.AgentId == freshFirst);
+        Assert.Equal(0f, casualty.Health);
+        Assert.Equal(LocationDespawnReason.Unconscious, casualty.RemovalReason);
         Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
         Assert.Equal(2, updated.Results.Length);
+    }
+
+    private void Record<T>(EnvironmentInstance client, List<T> inbox) where T : IMessage
+    {
+        Action<MessagePayload<T>> handler = payload => inbox.Add(payload.What);
+        handlers.Add(handler);
+        client.Call(() => client.Resolve<IMessageBroker>().Subscribe(handler));
     }
 }
