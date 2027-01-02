@@ -18,14 +18,14 @@ internal class TheSpyPartyDuelPatches
 {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartFightWithSpy))]
-    private static bool Challenge(Quest __instance) =>
-        __instance.IsOngoing && !__instance._startFightWithSpy && Mission.Current != null &&
-        MobileParty.MainParty != null && Settlement.CurrentSettlement == __instance._selectedSettlement &&
-        LocationComplex.Current != null;
+    private static bool Challenge(Quest __instance)
+    {
+        if (!__instance.IsOngoing || __instance._startFightWithSpy) return false;
 
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Quest), nameof(Quest.AddAgentToAlreadySpokenList))]
-    private static bool RememberAgent(Quest __instance) => __instance.IsOngoing;
+        // A siege or capture can move the owner or take their party before the conversation ends.
+        var stillInQuestTown = MobileParty.MainParty != null && Settlement.CurrentSettlement == __instance._selectedSettlement;
+        return stillInQuestTown && Mission.Current != null && LocationComplex.Current != null;
+    }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(Quest), nameof(Quest.BeforeGameMenuOpenedEvent))]
@@ -35,7 +35,7 @@ internal class TheSpyPartyDuelPatches
             LocationComplex.Current != __instance._selectedSettlement.LocationComplex))
             ClearPendingArena(__instance);
 
-        return MobileParty.MainParty != null && (__instance._checkForBattleResult || __instance._startFightWithSpy);
+        return __instance._startFightWithSpy;
     }
 
     [HarmonyPrefix]
@@ -49,8 +49,8 @@ internal class TheSpyPartyDuelPatches
 
     private static void ClearPendingArena(Quest quest)
     {
-        // PreInit normally consumes NextLocation before the co-op town menu checks it.
         if (!quest._startFightWithSpy) return;
+        // Left set, NextLocation would send the co-op town menu to the arena for a normal visit.
         if (Campaign.Current.GameMenuManager.NextLocation == quest._selectedSettlement.LocationComplex?.GetLocationWithId("arena"))
             Campaign.Current.GameMenuManager.NextLocation = null;
         quest._startFightWithSpy = false;

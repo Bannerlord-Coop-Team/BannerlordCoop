@@ -43,10 +43,6 @@ internal class TheSpyPartyOwnerPatches
     private static bool TrackCenter() => PlayerEncounter.LocationEncounter != null;
 
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(Quest), nameof(Quest.OnSettlementLeft))]
-    private static bool Leave(MobileParty party) => party != null;
-
-    [HarmonyPrefix]
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnMissionStarted))]
     private static bool PopulateCenter(Quest __instance, out IDisposable __state)
     {
