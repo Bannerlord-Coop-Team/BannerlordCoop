@@ -64,7 +64,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         broker.Subscribe<NetworkLocationFight>(Handle_Fight);
     }
 
-    public bool Busy => waitingAlley != null || pending != null || active != null;
+    public bool Busy => !disposed && (waitingAlley != null || pending != null || active != null);
     public bool CollectingAlley { get; private set; }
     public bool Starting { get; private set; }
 

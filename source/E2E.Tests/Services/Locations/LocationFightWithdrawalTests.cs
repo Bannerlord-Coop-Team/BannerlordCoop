@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using Missions.Messages;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem;
@@ -11,6 +11,60 @@ namespace E2E.Tests.Services.Locations;
 public class LocationFightWithdrawalTests : SettlementTestEnvironment
 {
     public LocationFightWithdrawalTests(ITestOutputHelper output) : base(output) { }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GrantedFight_ReturnsSurvivingNpcToHostOnWinOrDisconnect(bool disconnect)
+    {
+        var (instance, _) = CreateSettlement("A", "B");
+        var clients = Clients.ToArray();
+        var host = EnterLocation(clients[0], instance);
+        var starter = EnterLocation(clients[1], instance);
+        var npc = SpawnNpc(host, CreateRegisteredObject<CharacterObject>(), new Vec3(2f, 0f, 0f), Vec2.Forward);
+        DrainNetwork();
+        Tick(0f);
+
+        var id = GetAgentInfo(host, npc).AgentId;
+        var borrowed = GetAgentInfo(starter, id).Agent;
+        var originalTeam = GetAgentState(npc).Team;
+        var results = new List<bool>();
+        MissionFightHandler.OnFightEndDelegate complete = null;
+        starter.Instance.Call(() =>
+        {
+            starter.Mission.Shell.MissionBehaviors.Add(new MissionFightHandler());
+            starter.Controller.Fight.Request(new() { starter.PlayerAgent }, new() { borrowed },
+                callback => complete = callback, results.Add);
+        });
+
+        Assert.NotNull(complete);
+        Assert.True(host.Controller.Fight.Busy);
+        Assert.True(starter.Controller.Fight.Busy);
+        Assert.Equal("B", GetAgentInfo(host, id).CurrentAuthority);
+        Assert.Equal("B", GetAgentInfo(starter, id).CurrentAuthority);
+        starter.Instance.Call(() => borrowed.Health = 37f);
+        starter.Tick(0f);
+        Assert.Equal(37f, GetAgentState(borrowed).Health);
+        Assert.Equal(37f, GetAgentState(npc).Health);
+
+        if (disconnect)
+        {
+            Disconnect(starter.Instance);
+            Assert.Empty(results);
+        }
+        else
+        {
+            starter.Instance.Call(() => complete(true));
+            Assert.True(Assert.Single(results));
+            Assert.Equal("A", GetAgentInfo(starter, id).CurrentAuthority);
+        }
+
+        Assert.False(starter.Controller.Fight.Busy);
+        Assert.False(host.Controller.Fight.Busy);
+        Assert.Equal("A", GetAgentInfo(host, id).CurrentAuthority);
+        Assert.Same(originalTeam, GetAgentState(npc).Team);
+        Assert.Equal(37f, GetAgentState(npc).Health);
+    }
 
     [Fact]
     public void WithdrawBeforeGrant_CancelsForSpectatorWithoutStartingOrCallingBack()

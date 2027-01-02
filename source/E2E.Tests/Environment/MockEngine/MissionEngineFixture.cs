@@ -126,6 +126,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "get_Character", nameof(Agent_get_Character));
         Prefix(typeof(BasicCharacterObject), nameof(BasicCharacterObject.GetStepSize), nameof(BasicCharacterObject_GetStepSize));
         Prefix(typeof(Agent), "get_Team", nameof(Agent_get_Team));
+        Prefix(typeof(Agent), nameof(Agent.SetTeam), nameof(Agent_SetTeam));
         Prefix(typeof(Agent), "get_Position", nameof(Agent_get_Position));
         Prefix(typeof(Agent), "get_Equipment", nameof(Agent_get_Equipment));
         Prefix(typeof(Agent), "get_SpawnEquipment", nameof(Agent_get_SpawnEquipment));
@@ -700,6 +701,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!TryActiveMock(out _)) return true;
         __result = 0.5f;
+        return false;
+    }
+
+    private static bool Agent_SetTeam(Agent __instance, Team team)
+    {
+        if (!AgentMirror.TryGet(__instance, out var m)) return true;
+        m.Team = team;
         return false;
     }
 
