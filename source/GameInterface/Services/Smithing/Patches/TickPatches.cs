@@ -107,5 +107,14 @@ internal class TickPatches
 internal static class SmithingMachinePatches
 {
     [HarmonyPrefix]
-    private static bool Prefix() => Mission.Current?.MissionEnded != true;
+    private static bool Prefix(SmithingMachine __instance)
+    {
+        if (Mission.Current?.MissionEnded == true) return false;
+
+        // Only Working resets both the bellows and the anvil when the smith leaves.
+        if (__instance._state == SmithingMachine.State.Paused && !__instance._machineUsePoint.HasUser)
+            __instance._state = SmithingMachine.State.Working;
+
+        return true;
+    }
 }
