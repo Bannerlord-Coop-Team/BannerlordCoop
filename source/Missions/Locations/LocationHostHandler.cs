@@ -3,7 +3,6 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
-using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
 using GameInterface.Services.ObjectManager;
@@ -16,7 +15,6 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using CharacterObject = TaleWorlds.CampaignSystem.CharacterObject;
 
 namespace Missions.Locations;
 
@@ -46,7 +44,6 @@ internal class LocationHostHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
-    private readonly ILocationMissionCharacters missionCharacters;
     private readonly ILocationHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
 
@@ -67,14 +64,12 @@ internal class LocationHostHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         ILocationHostRegistry hostRegistry,
-        IControllerIdProvider controllerIdProvider,
-        ILocationMissionCharacters missionCharacters)
+        IControllerIdProvider controllerIdProvider)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
-        this.missionCharacters = missionCharacters;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
 
@@ -84,7 +79,6 @@ internal class LocationHostHandler : IHandler
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Subscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
-        messageBroker.Subscribe<NetworkLocationCharacters>(Handle_Characters);
     }
 
     public void Dispose()
@@ -95,7 +89,6 @@ internal class LocationHostHandler : IHandler
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
-        messageBroker.Unsubscribe<NetworkLocationCharacters>(Handle_Characters);
     }
 
     private LocationFightHistory History(string instanceId)
@@ -398,37 +391,6 @@ internal class LocationHostHandler : IHandler
             if (isMigrationToUs)
                 Logger.Information("[LocationHost] Became NPC host of {InstanceId} via migration from {Old}", message.InstanceId, previousHost);
         }
-    }
-
-    private void Handle_Characters(MessagePayload<NetworkLocationCharacters> payload)
-    {
-        var message = payload.What;
-        GameThread.RunSafe(() =>
-        {
-            if (ModInformation.IsClient)
-            {
-                missionCharacters.Reply(message.RequestId, message.Approved);
-                return;
-            }
-
-            var peer = payload.Who as NetPeer;
-            if (!playerManager.TryGetCurrentController(peer, out var id)) return;
-            bool approved = hostRegistry.TryGet(message.InstanceId, out var assignment) &&
-                (assignment.HostControllerId == id || assignment.SuccessorControllerIds.Contains(id)) &&
-                IsRequesterInInstanceSettlement(message.InstanceId, id) && CanPlace(message.CharacterIds);
-            network.Send(peer, new NetworkLocationCharacters(message.InstanceId, message.RequestId, null, approved));
-        }, context: nameof(Handle_Characters));
-    }
-
-    private bool CanPlace(string[] ids)
-    {
-        if (ids == null || ids.Length == 0) return false;
-        foreach (var id in ids)
-        {
-            if (!objectManager.TryGetObjectWithLogging(id, out CharacterObject character)) return false;
-            if (character.IsHero && (character.HeroObject.IsPlayerHero() || !character.HeroObject.IsAlive)) return false;
-        }
-        return true;
     }
 
     // True if the requesting controller's player party is currently in the instance's settlement. The

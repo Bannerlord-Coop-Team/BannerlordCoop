@@ -198,6 +198,9 @@ public class MissionModule : Module
         builder.RegisterType<LocationAgentSpawnBatchCodec>()
             .As<ILocationAgentSpawnBatchCodec>()
             .SingleInstance();
+        builder.RegisterType<LocationMissionCharacterSpawner>()
+            .As<ILocationMissionCharacterSpawner>()
+            .InstancePerDependency();
         builder.RegisterType<LocationPartyPuppetRegistrar>()
             .As<ILocationPartyPuppetRegistrar>()
             .InstancePerDependency();

@@ -11,6 +11,7 @@ using Missions.Agents.Packets;
 using SandBox;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -99,6 +100,11 @@ public sealed class MissionEngineFixture : IDisposable
             AccessTools.Method(typeof(MissionAgentHandler), nameof(MissionAgentHandler.SpawnLocationCharacters)),
             prefix: new HarmonyMethod(
                 AccessTools.Method(typeof(MissionEngineFixture), nameof(MissionAgentHandler_SpawnLocationCharacters)),
+                Priority.Last));
+        harmony.Patch(
+            AccessTools.Method(typeof(MissionAgentHandler), nameof(MissionAgentHandler.SpawnDefaultLocationCharacter)),
+            prefix: new HarmonyMethod(
+                AccessTools.Method(typeof(MissionEngineFixture), nameof(MissionAgentHandler_SpawnDefaultLocationCharacter)),
                 Priority.Last));
         foreach (string methodName in new[]
         {
@@ -474,6 +480,17 @@ public sealed class MissionEngineFixture : IDisposable
             mock.NativeLocationPopulationCalls++;
             mock.NativeLocationPopulation?.Invoke();
         }
+        return false;
+    }
+
+    private static bool MissionAgentHandler_SpawnDefaultLocationCharacter(
+        MissionAgentHandler __instance, LocationCharacter locationCharacter, bool __runOriginal, ref Agent __result)
+    {
+        if (!TryActiveMock(out var mock) || !ReferenceEquals(__instance, mock.LocationAgentHandler))
+            return true;
+
+        if (__runOriginal)
+            __result = Mission.Current.SpawnAgent(locationCharacter.GetAgentBuildData().Controller(AgentControllerType.AI));
         return false;
     }
 
