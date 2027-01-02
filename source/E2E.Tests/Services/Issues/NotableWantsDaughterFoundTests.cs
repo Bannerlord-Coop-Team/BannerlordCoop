@@ -231,6 +231,11 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
     {
         var search = StartSearch();
         using var nativeState = new NativeHeroStateScope();
+        scenario.Server.Call(() =>
+        {
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            using (new AllowedThread()) owner.Clan.SetLeader(owner);
+        });
         scenario.ClientA.Call(() =>
         {
             search.Local._isQuestTargetMission = true;
