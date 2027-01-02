@@ -376,19 +376,22 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
 
     public enum Seats { CaptainAndTwoSupporters, TwoSupporters, SupporterUnderNpcCaptain, Unseated, TwoSlots }
 
-    public static TheoryData<Seats, bool> SeatCases()
+    public enum Drop { None, LeaderBeforeReady, SupporterRejoinsAfterStart }
+
+    public static TheoryData<Seats, Drop> SeatCases()
     {
-        var cases = new TheoryData<Seats, bool>();
+        var cases = new TheoryData<Seats, Drop>();
         foreach (var seats in Enum.GetValues<Seats>())
-            foreach (bool leaderDrops in new[] { false, true })
-                cases.Add(seats, leaderDrops);
+            foreach (var drop in new[] { Drop.None, Drop.LeaderBeforeReady })
+                cases.Add(seats, drop);
+        cases.Add(Seats.CaptainAndTwoSupporters, Drop.SupporterRejoinsAfterStart);
         return cases;
     }
 
     // Every client puts its own hero on the same local formation spot, so shared formations started with heroes inside each other.
     [Theory]
     [MemberData(nameof(SeatCases))]
-    public void OnlyTheFirstPlayerHeroOfAFormationKeepsItsPlaceAndAllStartBattleApart(Seats seats, bool leaderDrops)
+    public void OnlyTheFirstPlayerHeroOfAFormationKeepsItsPlaceAndAllStartBattleApart(Seats seats, Drop drop)
     {
         using var fixture = new MissionEngineFixture();
         EnterBattle(fixture, "A");
@@ -435,7 +438,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             PumpAll();
         }
         Assert.Equal(claims.Length, battles[B].ArmyDeployment.LocalPlan.Claims?.Length ?? 0);
-        if (leaderDrops)
+        if (drop == Drop.LeaderBeforeReady)
         {
             Leave(A, connectionLost: false);
             PumpAll();
@@ -486,6 +489,25 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
                 is { } spot ? $"{spot.Slot.Slot}:{spot.Index}" : "stays"));
         }).ToArray();
         Assert.All(spots, spot => Assert.Equal(spots[0], spot));
+
+        if (drop != Drop.SupporterRejoinsAfterStart) return;
+        // A supporter rejoining the live battle keeps its hero where it stands, never back at the deployment line.
+        Leave(C, connectionLost: false);
+        PumpAll();
+        Return(fixture, C, connectionLost: false, heroCharacter: characters[C]);
+        Commit(C);
+        PumpAll();
+        var standing = new Vec3(50f, 50f, 0f);
+        Agent rejoined = null!;
+        clients[C].Call(() =>
+        {
+            rejoined = PartyHero(C);
+            rejoined.TeleportToPosition(standing);
+            rejoined.Controller = AgentControllerType.Player;
+            Mission.Current.MainAgent = rejoined;
+            battles[C].OnAfterDeploymentFinished();
+        });
+        Assert.Equal(standing.AsVec2, rejoined.Position.AsVec2);
     }
 
     // The leader's Order of Battle places both slots side by side, as the native view captures them.

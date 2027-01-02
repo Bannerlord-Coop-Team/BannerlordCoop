@@ -15,8 +15,7 @@ namespace Missions.Battles;
 /// <summary>Gives the local player's hero its own place at Start Battle when other player heroes share its formation.</summary>
 public interface IArmyHeroSpacing
 {
-    /// <summary>[Game thread] Moves the local hero, and its horse, to the spot the frozen plan gives it, if any. A player
-    /// rejoining after Start Battle also lines up there, at the deployment line.</summary>
+    /// <summary>[Game thread] Moves the local hero, and its horse, to the spot the frozen plan gives it, if any.</summary>
     void Apply(NetworkArmyPlan plan, BattleArmy army, string ownControllerId);
 }
 

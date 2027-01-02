@@ -26,6 +26,8 @@ public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
     bool IsRosterReady { get; }
     bool IsLeader { get; }
     bool IsActive { get; }
+    /// <summary>Whether this mission applied the frozen plan at Ready. A player rejoining a live battle never does.</summary>
+    bool AppliedReadyPlan { get; }
     bool CanClaim { get; }
     bool CanEdit { get; }
     bool CanReady { get; }
@@ -73,6 +75,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private IArmyCommand Command => command();
     public bool IsLeader => Army != null && session.IsOwn(Army.LeaderId);
     public bool IsActive => LocalPlan?.Phase == ArmyPlanPhase.Active;
+    public bool AppliedReadyPlan { get; private set; }
     public IArmyDeploymentView View { get; private set; }
     public bool CanEdit => IsLeader && open && !disposed && !plans.IsLayoutLocked;
     public bool CanClaim => open && !disposed && !plans.IsLayoutLocked && plans.HasCurrentLayout(Army);
@@ -358,7 +361,11 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             return;
         }
         if (plan.Phase == ArmyPlanPhase.Editing) return;
-        if (plan.Phase == ArmyPlanPhase.Frozen && plan.Layout != null) Command.Apply(plan);
+        if (plan.Phase == ArmyPlanPhase.Frozen && plan.Layout != null)
+        {
+            Command.Apply(plan);
+            AppliedReadyPlan = true;
+        }
         plans.Submit(new NetworkArmyPlanApplied(session.InstanceId, session.OwnControllerId, plan.HostEpoch, plan.Revision));
     }
 
