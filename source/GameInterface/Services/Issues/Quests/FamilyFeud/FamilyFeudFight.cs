@@ -40,9 +40,15 @@ internal sealed class FamilyFeudFight
     public static void Cancel(Quest quest)
     {
         if (!Attempts.TryGetValue(quest, out var attempt)) return;
-        attempt.fight.Cancel(attempt.Finished);
-        attempt.Unsubscribe();
-        if (Mission.Current != null) attempt.Restore();
+        try
+        {
+            attempt.fight.Cancel(attempt.Finished);
+        }
+        finally
+        {
+            attempt.Unsubscribe();
+            if (Mission.Current != null) attempt.Restore();
+        }
     }
 
     public void Start(bool betray)
@@ -129,7 +135,7 @@ internal sealed class FamilyFeudFight
 
     private void MissionEnded(IMission mission)
     {
-        fight.Cancel(Finished);
+        fight.WithdrawPending(Finished);
         Unsubscribe();
     }
 
