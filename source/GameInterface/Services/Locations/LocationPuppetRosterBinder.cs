@@ -74,12 +74,12 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
             return false;
         }
 
-        // Prefer an unbound local entry with this character and entry id, such as a synced hero or
-        // NPC, so the puppet attaches to exactly the entry the rest of the sync stack manages.
         Alley alley = null;
         if (!string.IsNullOrEmpty(rosterData.AlleyId))
             objectManager.TryGetObjectWithLogging(rosterData.AlleyId, out alley);
 
+        // Prefer an unbound local entry with this character and entry id, such as a synced hero or
+        // NPC, so the puppet attaches to exactly the entry the rest of the sync stack manages.
         foreach (var candidate in location.GetCharacterList() ?? (IEnumerable<LocationCharacter>)new List<LocationCharacter>())
         {
             if (candidate?.Character != character) continue;
