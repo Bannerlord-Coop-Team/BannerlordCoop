@@ -19,9 +19,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
+
 namespace GameInterface.Services.Issues.Framework.AcceptCoordination;
 
 /// <summary>
@@ -47,10 +47,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
     private readonly IQuestHeroCleanup cleanup;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly ConditionalWeakTable<IssueBase, List<Action>> pendingAccepts = new();
-    // Replies identify the issue, so an abandoned request still owns its reply until it arrives.
-    private readonly HashSet<(string GiverId, string IssueId)> abandonedHeroAccepts = new();
-    private (string GiverId, string IssueId, Hero Giver, Timer Timer) pendingHeroAccept;
-    private Queue<Hero> questHeroes;
+    private readonly IQuestHeroAcceptCoordinator heroAccept;
 
     public QuestSolutionAcceptCoordinator(
         IMessageBroker messageBroker,
@@ -64,6 +61,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         IIssueAcceptPreconditions acceptPreconditions,
         IQuestJournalOwnerResolver journal,
         IIssueJournalPeerCache journalPeers,
+        IQuestHeroAcceptCoordinator heroAccept,
         IQuestHeroCleanup cleanup,
         IIssueConversationGuard conversationGuard)
     {
@@ -78,6 +76,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         this.acceptPreconditions = acceptPreconditions;
         this.journal = journal;
         this.journalPeers = journalPeers;
+        this.heroAccept = heroAccept;
         this.cleanup = cleanup;
         this.conversationGuard = conversationGuard;
 
@@ -101,18 +100,9 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Unsubscribe<RequestQuestAcceptanceJournal>(Handle_RequestQuestAcceptanceJournal);
         acceptingQuests.Clear();
-        pendingHeroAccept.Timer?.Dispose();
-        pendingHeroAccept = default;
         messageBroker.Unsubscribe<RequestQuestSolutionAccept>(Handle_RequestQuestSolutionAccept);
         messageBroker.Unsubscribe<NetworkQuestSolutionAccepted>(Handle_NetworkQuestSolutionAccepted);
         messageBroker.Unsubscribe<NetworkQuestSolutionAcceptRejected>(Handle_NetworkQuestSolutionAcceptRejected);
-    }
-
-    public bool TryTakeQuestHero(out Hero hero)
-    {
-        // An extra call during replay must fail rather than create an unregistered hero.
-        hero = questHeroes?.Dequeue();
-        return hero != null;
     }
 
     public void RunWhenAccepted(IssueBase issue, Action request)
@@ -138,28 +128,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
 
         if (descriptor.QuestSolutionAcceptStrategy is IQuestHeroAcceptStrategy)
         {
-            if (pendingHeroAccept.Giver != null) return;
-            if (abandonedHeroAccepts.Contains((issueOwnerId, issue.StringId)))
-            {
-                conversationGuard.EndUnavailableAccept(issue.IssueOwner);
-                return;
-            }
-
-            var difficulty = Campaign.Current.Models.IssueModel.GetIssueDifficultyMultiplier();
-            // Campaign time can be paused in dialogue. A queued timeout belongs to this offer only.
-            Timer timer = null;
-            timer = new Timer(_ => GameThread.EnqueueSafe(() =>
-            {
-                if (pendingHeroAccept.Timer == timer) AbandonHeroAccept();
-            }, context: nameof(QuestSolutionAcceptCoordinator)), null, TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
-            pendingHeroAccept = (issueOwnerId, issue.StringId, issue.IssueOwner, timer);
-
-            // DoOption defers the giver's answer until OnConversationActivate.
-            var conversation = Campaign.Current.ConversationManager;
-            if (conversation.IsConversationInProgress && conversation.OneToOneConversationHero == issue.IssueOwner)
-                conversation.OnConversationDeactivate();
-
-            network.SendAll(new RequestQuestSolutionAccept(issueOwnerId, issue.StringId, difficulty, Array.Empty<byte>()));
+            heroAccept.Request(issue, issueOwnerId);
             return;
         }
 
@@ -197,7 +166,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         else
         {
             acceptingQuests.Clear();
-            AbandonHeroAccept();
+            heroAccept.Abandon();
         }
     }
 
@@ -453,12 +422,12 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
             var isOwner = data.ControllerId == controllerIdProvider.ControllerId;
-            if (isOwner && abandonedHeroAccepts.Remove((data.IssueOwnerId, data.IssueId))) return;
+            if (isOwner && heroAccept.ConsumeAbandoned(data.IssueOwnerId, data.IssueId)) return;
 
             if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out var descriptor))
             {
                 if (isOwner && data.CreatedHeroIds != null)
-                    CancelHeroAccept(data.IssueOwnerId, data.IssueId, TakeHeroAccept(data.IssueOwnerId, data.IssueId));
+                    heroAccept.CancelMissingOffer(data.IssueOwnerId, data.IssueId);
                 if (issue?.StringId == data.IssueId)
                     pendingAccepts.Remove(issue);
                 return;
@@ -470,7 +439,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             {
                 if (descriptor.QuestSolutionAcceptStrategy is IQuestHeroAcceptStrategy strategy)
                 {
-                    StartWithServerHeroes(issue, strategy, data);
+                    heroAccept.StartWithServerHeroes(issue, strategy, data);
                     return;
                 }
 
@@ -502,99 +471,6 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         }, data.IssueOwnerId), context: nameof(QuestSolutionAcceptCoordinator));
     }
 
-    private void StartWithServerHeroes(IssueBase issue, IQuestHeroAcceptStrategy strategy, NetworkQuestSolutionAccepted data)
-    {
-        if (issue.IssueQuest != null) return;
-
-        var giver = TakeHeroAccept(data.IssueOwnerId, data.IssueId);
-        var accepted = false;
-        try
-        {
-            if (giver == null) return;
-
-            var heroes = new Queue<Hero>();
-            foreach (var id in data.CreatedHeroIds ?? Array.Empty<string>())
-            {
-                if (!objectManager.TryGetObjectWithLogging<Hero>(id, out var hero)) return;
-                heroes.Enqueue(hero);
-            }
-
-            using (new AllowedThread())
-            using (new IssueDifficultyOverride(data.DifficultyMultiplier))
-            {
-                questHeroes = heroes;
-                try
-                {
-                    issue.StartIssueWithQuest();
-                    if (heroes.Count != 0)
-                        throw new InvalidOperationException("The quest did not use all of the server's heroes.");
-                }
-                finally
-                {
-                    questHeroes = null;
-                }
-
-                strategy.Apply(issue, data.Captured);
-                if (data.HasQuestDueTime)
-                    issue.IssueQuest.ChangeQuestDueTime(new CampaignTime(data.QuestDueTimeTicks));
-            }
-
-            // Run the offer consequence with patches live so the owner's start journal reaches the server.
-            var conversation = Campaign.Current.ConversationManager;
-            if (conversation.IsConversationInProgress && conversation.OneToOneConversationHero == giver)
-                conversation.OnConversationActivate();
-            accepted = true;
-        }
-        finally
-        {
-            if (!accepted) CancelHeroAccept(data.IssueOwnerId, data.IssueId, giver);
-        }
-
-        messageBroker.Publish(this, new QuestSolutionAcceptedOnClient(issue, data.ControllerId));
-    }
-
-    private Hero TakeHeroAccept(string giverId, string issueId)
-    {
-        if (pendingHeroAccept.GiverId != giverId || pendingHeroAccept.IssueId != issueId) return null;
-
-        var giver = pendingHeroAccept.Giver;
-        pendingHeroAccept.Timer.Dispose();
-        pendingHeroAccept = default;
-        return giver;
-    }
-
-    private void AbandonHeroAccept()
-    {
-        if (pendingHeroAccept.Giver == null) return;
-        var (giverId, issueId, _, _) = pendingHeroAccept;
-        abandonedHeroAccepts.Add((giverId, issueId));
-        // Cancel follows the request on the ordered channel even if its answer never comes.
-        CancelHeroAccept(giverId, issueId, TakeHeroAccept(giverId, issueId));
-    }
-
-    private void CancelHeroAccept(string giverId, string issueId, Hero giver)
-    {
-        try
-        {
-            network.SendAll(new RequestQuestOutcome(giverId, issueId, IssueOutcome.QuestCancel));
-        }
-        finally
-        {
-            if (giver != null) CloseHeroOffer(giver);
-        }
-    }
-
-    private void CloseHeroOffer(Hero giver)
-    {
-        var conversation = Campaign.Current.ConversationManager;
-        // A forced exit must not continue the option in the next conversation.
-        conversation._executeDoOptionContinue = false;
-        if (!conversation.IsConversationInProgress || conversation.OneToOneConversationHero != giver) return;
-
-        conversationGuard.EndUnavailableAccept(giver);
-        conversation.EndConversation();
-    }
-
     private void Handle_NetworkQuestSolutionAcceptRejected(MessagePayload<NetworkQuestSolutionAcceptRejected> payload)
     {
         if (ModInformation.IsServer)
@@ -606,14 +482,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
 
         GameThread.RunSafe(() =>
         {
-            // Neither a paused nor an abandoned offer constructed a local quest to cancel.
-            if (abandonedHeroAccepts.Remove((data.IssueOwnerId, data.IssueId))) return;
-            var giver = TakeHeroAccept(data.IssueOwnerId, data.IssueId);
-            if (giver != null)
-            {
-                CloseHeroOffer(giver);
-                return;
-            }
+            if (heroAccept.TryReject(data.IssueOwnerId, data.IssueId)) return;
 
             // Cancelling the stray quest takes its dialog lines, which the player may still be answering
             conversationGuard.RunWhenNotTalkingTo(() => CancelStrayQuest(data), data.IssueOwnerId);

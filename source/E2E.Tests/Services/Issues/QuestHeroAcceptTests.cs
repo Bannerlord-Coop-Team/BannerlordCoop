@@ -101,8 +101,10 @@ public sealed class QuestHeroAcceptTests : IDisposable
         }, Obituary);
     }
 
-    [Fact]
-    public void ClosingAndRetryingBeforeTheReplyCancelsOnceWithoutStartingTheQuest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosingOrTimingOutBeforeTheReplyCancelsOnceWithoutStartingTheQuest(bool timeOut)
     {
         var server = scenario.Server;
         var owner = scenario.ClientA;
@@ -110,9 +112,19 @@ public sealed class QuestHeroAcceptTests : IDisposable
         var router = server.Resolve<TestNetworkRouter>();
         router.PauseLink(server.NetPeer, owner.NetPeer);
 
+        var coordinator = Assert.IsType<QuestHeroAcceptCoordinator>(owner.Resolve<IQuestHeroAcceptCoordinator>());
+        Action expire = null!;
+        TimeSpan delay = default;
+        coordinator.Schedule = (after, callback) => (delay, expire) = (after, callback);
         ChooseQuest(owner);
         var serverQuest = scenario.QuestOf(server);
-        owner.Call(() => Campaign.Current.ConversationManager.EndConversation());
+        Assert.Equal(TimeSpan.FromSeconds(15), delay);
+        owner.Call(() =>
+        {
+            if (timeOut) expire();
+            else Campaign.Current.ConversationManager.EndConversation();
+            Assert.False(Campaign.Current.ConversationManager.IsConversationInProgress);
+        });
         ChooseQuest(owner, reopen: true);
         Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestSolutionAccept>());
         owner.Call(() => Assert.False(Campaign.Current.ConversationManager.IsConversationInProgress));
