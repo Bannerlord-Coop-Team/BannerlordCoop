@@ -61,6 +61,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         this.conversations = conversations;
         broker.Subscribe<LocationHostMigrated>(Handle_Migration);
         broker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
+        broker.Subscribe<NetworkLocationFightRefused>(Handle_Refused);
         broker.Subscribe<NetworkLocationFight>(Handle_Fight);
     }
 
@@ -76,6 +77,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             MissionFightHandler._onFightEnd = null;
         broker.Unsubscribe<LocationHostMigrated>(Handle_Migration);
         broker.Unsubscribe<NetworkLocationFightRoster>(Handle_Roster);
+        broker.Unsubscribe<NetworkLocationFightRefused>(Handle_Refused);
         broker.Unsubscribe<NetworkLocationFight>(Handle_Fight);
     }
 
@@ -213,12 +215,20 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         finish = endFight;
         pending = new NetworkLocationFight(session.InstanceId, Guid.NewGuid(), session.OwnControllerId,
             fighters.ToArray(), LocationFightState.Start);
-        network.SendAll(pending);
+        network.SendAll(new NetworkRequestLocationFight(pending.InstanceId, pending.FightId, pending.Fighters));
     }
 
     private bool IsOtherParty(Agent agent)
         => agent != null && registry.TryGetAgentInfo(agent, out var info) &&
            party.Contains(info.AgentId) && !session.IsOwn(info.CurrentAuthority);
+
+    private void Handle_Refused(MessagePayload<NetworkLocationFightRefused> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (!disposed && pending?.FightId == payload.What.FightId) RefusePending("Server refused");
+        }, context: nameof(Handle_Refused));
+    }
 
     private void Handle_Fight(MessagePayload<NetworkLocationFight> payload)
     {
@@ -227,28 +237,17 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         GameThread.RunSafe(() =>
         {
             if (disposed || Mission.Current == null || !session.HasInstance || message.Fighters == null) return;
-            if (message.State == LocationFightState.Denied)
+            if (session.IsOwn(message.StarterId))
             {
-                if (pending?.FightId == message.FightId) RefusePending("Server refused");
+                if (message.State != LocationFightState.Start || active?.FightId == message.FightId) return;
+                if (pending?.FightId == message.FightId) StartGranted(message);
+                else network.SendAll(message.WithState(LocationFightState.Cancelled));
                 return;
             }
 
-            // A competing starter can depart before our request is processed. Only our reply consumes it.
-            if (message.State == LocationFightState.Start)
-            {
-                if (active?.FightId == message.FightId) return;
-                if (session.IsOwn(message.StarterId))
-                {
-                    if (pending?.FightId == message.FightId) StartGranted(message);
-                    else network.SendAll(message.WithState(LocationFightState.Cancelled));
-                    return;
-                }
-            }
-            else if (active?.FightId != message.FightId || session.IsOwn(message.StarterId))
-            {
-                return;
-            }
-
+            // A late join can open on Progress. Only a matching result can release an active fight.
+            if (message.IsOver && active?.FightId != message.FightId) return;
+            if (message.State == LocationFightState.Start && active?.FightId == message.FightId) return;
             active = message;
             bool ended = message.IsOver;
             foreach (var fighter in message.Fighters)

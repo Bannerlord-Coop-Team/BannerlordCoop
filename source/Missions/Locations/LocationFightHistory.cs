@@ -15,20 +15,21 @@ internal sealed class LocationFightHistory
     private readonly Dictionary<Guid, LocationFighter> originals = new();
     public NetworkLocationFight Active { get; private set; }
 
-    public NetworkLocationFight Apply(NetworkLocationFight fight, bool ready)
+    public NetworkLocationFight TryStart(NetworkRequestLocationFight request, string controllerId, bool ready)
     {
-        if (fight.State == LocationFightState.Start)
-        {
-            if (!ready || Active != null || fight.Fighters == null || !CanStart(fight.Fighters))
-                return fight.WithState(LocationFightState.Denied);
+        if (!ready || Active != null || request.Fighters == null || !CanStart(request.Fighters)) return null;
 
-            originals.Clear();
-            foreach (var fighter in fight.Fighters) originals[fighter.AgentId] = fighter;
-            Active = fight;
-            return fight;
-        }
+        originals.Clear();
+        foreach (var fighter in request.Fighters) originals[fighter.AgentId] = fighter;
+        Active = new NetworkLocationFight(request.InstanceId, request.FightId, controllerId,
+            request.Fighters, LocationFightState.Start);
+        return Active;
+    }
 
-        if (!ready || Active?.FightId != fight.FightId || Active.StarterId != fight.StarterId) return null;
+    public NetworkLocationFight Apply(NetworkLocationFight fight)
+    {
+        if (fight.State == LocationFightState.Start || Active?.FightId != fight.FightId ||
+            Active.StarterId != fight.StarterId) return null;
         if (fight.State == LocationFightState.Cancelled) return Cancel();
 
         Record(fight);

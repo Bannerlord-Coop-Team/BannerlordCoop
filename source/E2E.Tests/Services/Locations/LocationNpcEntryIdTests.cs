@@ -454,9 +454,9 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             DrainNetwork();
         }
 
-        // A joining spectator gets the latest progress as Start, including fighters already down.
+        // A joining spectator can receive progress before seeing any start.
         var fight = new NetworkLocationFight(receiver.InstanceId, Guid.NewGuid(), owner.ControllerId,
-            new[] { new LocationFighter(id, false, 0, 100, true, reason) }, LocationFightState.Start);
+            new[] { new LocationFighter(id, false, 0, 100, true, reason) }, LocationFightState.Progress);
         var harmony = new Harmony($"{nameof(LocationNpcEntryIdTests)}.{Guid.NewGuid()}");
         var die = AccessTools.Method(typeof(Agent), nameof(Agent.Die));
         try

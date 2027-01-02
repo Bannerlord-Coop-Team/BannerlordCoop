@@ -11,8 +11,7 @@ public enum LocationFightState
     Progress,
     Won,
     Lost,
-    Cancelled,
-    Denied
+    Cancelled
 }
 
 /// <summary>Mission ids distinguish even two thugs of the same character type.</summary>
@@ -42,7 +41,32 @@ public readonly struct LocationFighter
     }
 }
 
-/// <summary>The starter proposes a fight and reports changes. The server echoes accepted snapshots to mission members.</summary>
+/// <summary>The server identifies the proposed starter from the sending peer.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkRequestLocationFight : IEvent
+{
+    [ProtoMember(1)] public readonly string InstanceId;
+    [ProtoMember(2)] public readonly Guid FightId;
+    [ProtoMember(3)] public readonly LocationFighter[] Fighters;
+
+    public NetworkRequestLocationFight(string instanceId, Guid fightId, LocationFighter[] fighters)
+    {
+        InstanceId = instanceId;
+        FightId = fightId;
+        Fighters = fighters;
+    }
+}
+
+/// <summary>Only the requesting player needs to release the pending start.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkLocationFightRefused : IEvent
+{
+    [ProtoMember(1)] public readonly Guid FightId;
+
+    public NetworkLocationFightRefused(Guid fightId) => FightId = fightId;
+}
+
+/// <summary>Snapshot of a granted fight, including the starter's progress and final result.</summary>
 [ProtoContract(SkipConstructor = true)]
 public sealed class NetworkLocationFight : IEvent
 {

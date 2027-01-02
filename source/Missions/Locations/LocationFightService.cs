@@ -37,12 +37,14 @@ internal sealed class LocationFightService : ILocationFightService, IDisposable
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
         messageBroker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
+        messageBroker.Subscribe<NetworkRequestLocationFight>(Handle_Request);
         messageBroker.Subscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<NetworkLocationFightRoster>(Handle_Roster);
+        messageBroker.Unsubscribe<NetworkRequestLocationFight>(Handle_Request);
         messageBroker.Unsubscribe<NetworkLocationFight>(Handle_NetworkLocationFight);
     }
 
@@ -51,7 +53,7 @@ internal sealed class LocationFightService : ILocationFightService, IDisposable
         // A catch-up spawn can have been sent before the death, on the independent mission channel.
         if (requester == null || !histories.TryGetValue(instanceId, out var history)) return;
         network.Send(requester, history.Snapshot(instanceId));
-        if (history.Active != null) network.Send(requester, history.Active.WithState(LocationFightState.Start));
+        if (history.Active != null) network.Send(requester, history.Active);
     }
 
     public void Depart(string instanceId, string controllerId, bool isInstanceEmpty)
@@ -93,32 +95,43 @@ internal sealed class LocationFightService : ILocationFightService, IDisposable
         }, context: nameof(Handle_Roster));
     }
 
-    private void Handle_NetworkLocationFight(MessagePayload<NetworkLocationFight> payload)
+    private void Handle_Request(MessagePayload<NetworkRequestLocationFight> payload)
     {
-        if (ModInformation.IsClient) return;
-
-        var fight = payload.What;
+        var request = payload.What;
         var sender = payload.Who as NetPeer;
         GameThread.RunSafe(() =>
         {
-            if (!playerManager.TryGetCurrentController(sender, out var controllerId) ||
-                controllerId != fight.StarterId) return;
+            if (!playerManager.TryGetCurrentController(sender, out var controllerId)) return;
 
-            string instanceId = fight.InstanceId;
-            bool ready = hostRegistry.TryGet(instanceId, out var assignment) &&
+            var ready = hostRegistry.TryGet(request.InstanceId, out var assignment) &&
                 (assignment.HostControllerId == controllerId || assignment.SuccessorControllerIds.Contains(controllerId));
-            var history = History(instanceId);
-            var result = history.Apply(fight, ready);
-            if (result == null) return;
-            if (result.State == LocationFightState.Denied)
+            histories.TryGetValue(request.InstanceId, out var history);
+            if (ready && history == null) history = History(request.InstanceId);
+            var grant = history?.TryStart(request, controllerId, ready);
+            if (grant != null)
             {
-                Logger.Warning("[LocationFight] Refused {FightId} in {InstanceId} from {Controller}, ready {Ready}, active {Active}",
-                    fight.FightId, instanceId, controllerId, ready, history.Active != null);
-                network.Send(sender, result);
+                BroadcastFight(assignment, grant);
                 return;
             }
 
-            BroadcastFight(assignment, result);
+            Logger.Warning("[LocationFight] Refused {FightId} in {InstanceId} from {Controller}, ready {Ready}, active {Active}",
+                request.FightId, request.InstanceId, controllerId, ready, history?.Active != null);
+            network.Send(sender, new NetworkLocationFightRefused(request.FightId));
+        }, context: nameof(Handle_Request));
+    }
+
+    private void Handle_NetworkLocationFight(MessagePayload<NetworkLocationFight> payload)
+    {
+        if (ModInformation.IsClient) return;
+        var fight = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.TryGetCurrentController(payload.Who as NetPeer, out var controllerId) ||
+                controllerId != fight.StarterId || !hostRegistry.TryGet(fight.InstanceId, out var assignment) ||
+                !histories.TryGetValue(fight.InstanceId, out var history)) return;
+
+            var result = history.Apply(fight);
+            if (result != null) BroadcastFight(assignment, result);
         }, context: nameof(Handle_NetworkLocationFight));
     }
 
