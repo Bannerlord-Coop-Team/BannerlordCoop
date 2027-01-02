@@ -1,6 +1,11 @@
 ﻿using GameInterface.Policies;
+using GameInterface.Services.Kingdoms.Extentions;
 using HarmonyLib;
+using System;
+using System.Collections.Generic;
+using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Election;
 
 namespace GameInterface.Services.Kingdoms.Patches;
@@ -8,6 +13,32 @@ namespace GameInterface.Services.Kingdoms.Patches;
 [HarmonyPatch]
 internal class KingdomElectionPatches
 {
+    // Limit only the override at the point of payment. Vanilla still prices every supporter separately.
+    [HarmonyPatch(typeof(KingdomElection), nameof(KingdomElection.HandleInfluenceCosts))]
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> HandleInfluenceCostsTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var overridePrice = AccessTools.Method(typeof(ClanPoliticsModel), nameof(ClanPoliticsModel.GetInfluenceRequiredToOverrideKingdomDecision));
+        int matches = 0;
+        foreach (var instruction in instructions)
+        {
+            yield return instruction;
+            if (!instruction.Calls(overridePrice)) continue;
+
+            matches++;
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
+            yield return CodeInstruction.Call(typeof(KingdomElectionPatches), nameof(LimitOverrideCost));
+        }
+
+        if (matches != 1)
+            throw new InvalidOperationException($"Expected one override price call in HandleInfluenceCosts, found {matches}.");
+    }
+
+    private static int LimitOverrideCost(int finalCost, KingdomElection election)
+    {
+        return election is CoopKingdomElection coop ? coop.LimitOverrideCost(finalCost) : finalCost;
+    }
+
     [HarmonyPatch(typeof(KingdomElection), nameof(KingdomElection.OnPlayerSupport))]
     [HarmonyPrefix]
     private static bool Prefix(KingdomElection __instance, DecisionOutcome decisionOutcome, Supporter.SupportWeights supportWeight)

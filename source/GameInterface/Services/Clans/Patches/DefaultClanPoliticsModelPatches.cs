@@ -1,10 +1,15 @@
 ﻿using Common;
 using GameInterface.Configuration;
+using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
 using HarmonyLib;
+using System;
+using System.Collections.Generic;
+using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.CampaignSystem.GameComponents;
 
 namespace GameInterface.Services.Clans.Patches;
@@ -12,6 +17,36 @@ namespace GameInterface.Services.Clans.Patches;
 [HarmonyPatch(typeof(DefaultClanPoliticsModel))]
 internal class DefaultClanPoliticsModelPatches
 {
+    // Vanilla checks PlayerClan for both the ruler's support prices and the AI discount.
+    [HarmonyPatch(nameof(DefaultClanPoliticsModel.GetInfluenceRequiredToOverrideKingdomDecision))]
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> OverridePriceTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var playerClan = AccessTools.PropertyGetter(typeof(Clan), nameof(Clan.PlayerClan));
+        var playerRuler = AccessTools.Method(typeof(DefaultClanPoliticsModelPatches), nameof(GetPlayerRuler));
+        int replacements = 0;
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(playerClan))
+            {
+                yield return new CodeInstruction(OpCodes.Ldarg_3).MoveLabelsFrom(instruction);
+                instruction.operand = playerRuler;
+                replacements++;
+            }
+            yield return instruction;
+        }
+
+        if (replacements != 5)
+            throw new InvalidOperationException($"Expected five Clan.PlayerClan reads in GetInfluenceRequiredToOverrideKingdomDecision, found {replacements}.");
+    }
+
+    private static Clan GetPlayerRuler(KingdomDecision decision)
+    {
+        Clan ruler = decision.Kingdom.RulingClan;
+        // For AI rulers, keep vanilla's comparison against the local player clan.
+        return ruler.IsPlayerClan() ? ruler : Clan.PlayerClan;
+    }
+
     [HarmonyPatch(nameof(DefaultClanPoliticsModel.CanHeroBeGovernor))]
     [HarmonyPrefix]
     public static bool CanHeroBeGovernorPrefix(Hero hero, ref bool __result)

@@ -374,17 +374,10 @@ namespace GameInterface.Services.Kingdoms.Patches
         [HarmonyPostfix]
         private static void InitValuesPostfix(DecisionItemBaseVM __instance)
         {
-            bool isLocalPlayerChooser = __instance.KingdomDecisionMaker._chooser == Clan.PlayerClan;
-
-            __instance.CurrentStageIndex = isLocalPlayerChooser ? 1 : 0;
-            __instance.IsPlayerSupporter = !isLocalPlayerChooser;
-
-            __instance.TitleText = isLocalPlayerChooser
-                ? __instance.KingdomDecisionMaker._decision.GetChooseTitle().ToString()
-                : __instance.KingdomDecisionMaker._decision.GetSupportTitle().ToString();
-            __instance.DescriptionText = isLocalPlayerChooser
-                ? __instance.KingdomDecisionMaker._decision.GetChooseDescription().ToString()
-                : __instance.KingdomDecisionMaker._decision.GetSupportDescription().ToString();
+            if (ContainerProvider.TryResolve<IKingdomDecisionRoundPresentation>(out var presentation))
+            {
+                presentation.ApplyChooserRole(__instance);
+            }
         }
     }
 

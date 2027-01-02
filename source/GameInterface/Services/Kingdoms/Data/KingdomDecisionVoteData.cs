@@ -1,4 +1,4 @@
-using ProtoBuf;
+﻿using ProtoBuf;
 
 namespace GameInterface.Services.Kingdoms.Data
 {
@@ -11,6 +11,7 @@ namespace GameInterface.Services.Kingdoms.Data
         public int DecisionIndex { get; }
         [ProtoMember(3)]
         public int OutcomeIndex { get; }
+        // For a non-abstaining ballot, Choose means sent as ruler. Supporters send SlightlyFavor or higher.
         [ProtoMember(4)]
         public int SupportWeight { get; }
         [ProtoMember(5)]

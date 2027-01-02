@@ -12,6 +12,10 @@ namespace GameInterface.Services.Kingdoms.Extentions
     public class CoopKingdomElection : KingdomElection
     {
         private float? randomFloat;
+
+        // AI rulers pay vanilla's price (null). Player rulers start at zero until they confirm an override price.
+        private int? OverrideCostLimit { get; set; }
+
         public static readonly HashSet<KingdomDecision> _opponentProposedAllianceDecisions = new();
         public float RandomFloat
         {
@@ -28,6 +32,47 @@ namespace GameInterface.Services.Kingdoms.Extentions
         public CoopKingdomElection(KingdomDecision decision, float? randomFloat = null) : base(decision)
         {
             this.randomFloat = randomFloat;
+            ClearRulerChoice();
+        }
+
+        internal void ChangeChooser(Clan chooser)
+        {
+            _chooser = chooser;
+            // A new ruler's earlier support vote never authorized an override.
+            ClearRulerChoice();
+        }
+
+        internal void ClearRulerChoice()
+        {
+            _chosenOutcome = null;
+            OverrideCostLimit = _chooser.IsPlayerClan() ? 0 : null;
+        }
+
+        internal void AuthorizeOverride(Supporter.SupportWeights weight)
+        {
+            // A support ballot sent before succession can arrive after the clan becomes ruler.
+            if (weight != Supporter.SupportWeights.Choose || _chosenOutcome == null)
+            {
+                OverrideCostLimit = 0;
+                return;
+            }
+
+            DetermineOfficialSupport();
+            var popular = TaleWorlds.Core.Extensions.MaxBy(_possibleOutcomes, outcome => outcome.TotalSupportPoints);
+            OverrideCostLimit = GetInfluenceRequiredToOverrideDecision(popular, _chosenOutcome);
+        }
+
+        internal int LimitOverrideCost(int finalCost)
+        {
+            return OverrideCostLimit is int limit
+                ? LimitOverrideCost(finalCost, limit, _chooser.Influence)
+                : finalCost;
+        }
+
+        internal static int LimitOverrideCost(int finalCost, int confirmedCost, float influence)
+        {
+            int available = System.Math.Max(0, (int)influence);
+            return System.Math.Min(finalCost, System.Math.Min(confirmedCost, available));
         }
 
         public void StartElectionCoop()
@@ -71,34 +116,6 @@ namespace GameInterface.Services.Kingdoms.Extentions
             {
                 this.IsCancelled = true;
             }
-        }
-
-        public void ApplyClanVote(Clan clan, int outcomeIndex, Supporter.SupportWeights supportWeight, bool isAbstain)
-        {
-            Supporter supporter = new Supporter(clan);
-            supporter.SupportWeight = supportWeight;
-
-            foreach (DecisionOutcome outcome in this._possibleOutcomes)
-            {
-                outcome.ResetSupport(supporter);
-            }
-
-            if (isAbstain || outcomeIndex < 0 || outcomeIndex >= this._possibleOutcomes.Count)
-            {
-                if (this._chooser == clan)
-                {
-                    this._chosenOutcome = null;
-                }
-                return;
-            }
-
-            DecisionOutcome selectedOutcome = this._possibleOutcomes[outcomeIndex];
-            if (this._chooser == clan && this._decision.IsKingsVoteAllowed)
-            {
-                this._chosenOutcome = selectedOutcome;
-            }
-
-            selectedOutcome.AddSupport(supporter);
         }
 
         public DecisionOutcome ResolveWithCurrentVotes()
