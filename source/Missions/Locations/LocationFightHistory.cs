@@ -12,6 +12,35 @@ internal sealed class LocationFightHistory
     private readonly Dictionary<Guid, LocationFighter> results = new();
     private readonly Dictionary<string, LocationFighter> bySlot = new();
 
+    public NetworkLocationFight Active { get; private set; }
+
+    public NetworkLocationFight Apply(NetworkLocationFight fight, bool ready)
+    {
+        if (fight.State == LocationFightState.Start)
+        {
+            if (!ready || Active != null || fight.Fighters == null || !CanStart(fight.Fighters))
+                return fight.WithState(LocationFightState.Denied);
+
+            Active = fight;
+            return fight;
+        }
+
+        if (!ready || Active?.FightId != fight.FightId || Active.StarterId != fight.StarterId) return null;
+        if (fight.State == LocationFightState.Cancelled) return Cancel();
+
+        Record(fight);
+        Active = fight.IsOver ? null : fight;
+        return fight;
+    }
+
+    public NetworkLocationFight Cancel()
+    {
+        // A timeout can carry the original request. Keep the latest health instead.
+        var cancelled = Active.WithState(LocationFightState.Cancelled);
+        Active = null;
+        return cancelled;
+    }
+
     public void Populate(LocationFightMember[] population)
     {
         // A fresh population replaces the previous mission ids. Preserve the slot outcomes.
@@ -25,7 +54,7 @@ internal sealed class LocationFightHistory
         }
     }
 
-    public void Record(NetworkLocationFight fight)
+    private void Record(NetworkLocationFight fight)
     {
         foreach (var fighter in fight.Fighters)
         {

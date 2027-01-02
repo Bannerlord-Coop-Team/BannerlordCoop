@@ -55,7 +55,6 @@ internal class LocationHostHandler : IHandler
     private readonly Dictionary<string, int> issuedEpochs = new Dictionary<string, int>();
 
     // MissionFightHandler has a single callback and a single pair of sides per mission.
-    private readonly Dictionary<string, NetworkLocationFight> fights = new();
     private readonly Dictionary<string, LocationFightHistory> histories = new();
 
     public LocationHostHandler(
@@ -130,35 +129,18 @@ internal class LocationHostHandler : IHandler
             string instanceId = fight.InstanceId;
             bool ready = hostRegistry.TryGet(instanceId, out var assignment) &&
                 (assignment.HostControllerId == controllerId || assignment.SuccessorControllerIds.Contains(controllerId));
-            fights.TryGetValue(instanceId, out var active);
-            if (fight.State == LocationFightState.Start)
+            var history = History(instanceId);
+            var result = history.Apply(fight, ready);
+            if (result == null) return;
+            if (result.State == LocationFightState.Denied)
             {
-                if (!ready || active != null || fight.Fighters == null ||
-                    !History(instanceId).CanStart(fight.Fighters))
-                {
-                    Logger.Warning("[LocationFight] Refused {FightId} in {InstanceId} from {Controller}, ready {Ready}, active {Active}",
-                        fight.FightId, instanceId, controllerId, ready, active != null);
-                    network.Send(sender, fight.WithState(LocationFightState.Denied));
-                    return;
-                }
-            }
-            else if (!ready || active == null || active.FightId != fight.FightId || active.StarterId != controllerId)
-            {
+                Logger.Warning("[LocationFight] Refused {FightId} in {InstanceId} from {Controller}, ready {Ready}, active {Active}",
+                    fight.FightId, instanceId, controllerId, ready, history.Active != null);
+                network.Send(sender, result);
                 return;
             }
 
-            if (!fight.IsOver)
-                fights[instanceId] = fight;
-            else
-                fights.Remove(instanceId);
-
-            // A timeout cancellation carries the original request. Never replace newer health with it.
-            if (fight.State == LocationFightState.Cancelled)
-                fight = active.WithState(LocationFightState.Cancelled);
-            if (fight.State != LocationFightState.Start)
-                History(instanceId).Record(fight);
-
-            BroadcastFight(assignment, fight);
+            BroadcastFight(assignment, result);
         }, context: nameof(Handle_NetworkLocationFight));
     }
 
@@ -248,10 +230,9 @@ internal class LocationHostHandler : IHandler
             }
 
             // A catch-up spawn can have been sent before the death, on the independent mission channel.
-            if (requester != null && histories.TryGetValue(instanceId, out var history))
-                network.Send(requester, history.Snapshot(instanceId));
-            if (requester != null && fights.TryGetValue(instanceId, out var active))
-                network.Send(requester, active.WithState(LocationFightState.Start));
+            if (requester == null || !histories.TryGetValue(instanceId, out var history)) return;
+            network.Send(requester, history.Snapshot(instanceId));
+            if (history.Active != null) network.Send(requester, history.Active.WithState(LocationFightState.Start));
         });
     }
 
@@ -268,11 +249,7 @@ internal class LocationHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
-            if (isInstanceEmpty)
-            {
-                fights.Remove(instanceId);
-                histories.Remove(instanceId);
-            }
+            if (isInstanceEmpty) histories.Remove(instanceId);
 
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
@@ -288,11 +265,8 @@ internal class LocationHostHandler : IHandler
                 return;
             }
 
-            if (fights.TryGetValue(instanceId, out var fight) && fight.StarterId == controllerId)
-            {
-                fights.Remove(instanceId);
-                BroadcastFight(assignment, fight.WithState(LocationFightState.Cancelled));
-            }
+            if (histories.TryGetValue(instanceId, out var history) && history.Active?.StarterId == controllerId)
+                BroadcastFight(assignment, history.Cancel());
 
             var successors = new List<string>(assignment.SuccessorControllerIds);
 
