@@ -35,7 +35,7 @@ public sealed class LocationConversationPatchLifecycleTests
         Assert.True(state.TryBeginPending(NewAgent(), "location", "after-reentry", out var currentGeneration));
 
         LocationConversationPatches.StartApprovedConversation(state, staleGeneration);
-        Assert.False(LocationConversationPatches.CancelPending(state, staleGeneration));
+        Assert.False(state.TryTakePending(staleGeneration, out _));
         Assert.True(state.TryTakePending(currentGeneration, out var pending));
         Assert.Equal("after-reentry", pending.CharacterId);
     }
