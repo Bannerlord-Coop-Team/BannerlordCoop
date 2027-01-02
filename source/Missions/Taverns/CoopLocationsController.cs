@@ -450,7 +450,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     private void DrainPendingJoinInfos()
     {
-        foreach (var join in pendingJoinInfos) ProcessJoinInfo(join);
+        foreach (var join in pendingJoinInfos)
+            GameThread.RunSafe(() => ProcessJoinInfo(join), context: nameof(DrainPendingJoinInfos));
         pendingJoinInfos.Clear();
     }
 
@@ -598,18 +599,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         // player/companion instead of adopting it as settlement population.
         partyAgentMap.Record(agentData.AgentId);
 
-        // Keep spawn and registration in one queued action. A host-authority population replay can be in
-        // the same game-thread drain and must not see the spawned puppet before the registry can identify it.
-        GameThread.RunSafe(
-            () => ProcessAgentOnGameThread(controllerId, agentData),
-            blocking: true,
-            context: nameof(ProcessAgent));
-    }
-
-    private void ProcessAgentOnGameThread(string controllerId, CoopAgentSpawnData agentData)
-    {
-        // Only a former host's population survives. Its party and scripted visitors leave together.
-        if (withdrawalState.IsWithdrawn(controllerId, out _)) return;
         var agentRegistry = coopMissionComponent.AgentRegistry;
 
         // Dedupe across all peers: NAT punch can yield more than one connection to the same remote
