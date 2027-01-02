@@ -94,6 +94,7 @@ internal class IssuesModule : Module
         builder.RegisterType<LordsNeedsTutorService>().As<ILordsNeedsTutorService>().InstancePerDependency();
         builder.RegisterType<LordsNeedsTutorProgress>().As<ILordsNeedsTutorProgress>().InstancePerDependency();
         builder.RegisterType<TutorFarewellConversation>().As<ITutorFarewellConversation>().InstancePerDependency();
+        builder.RegisterType<QuestHeroCleanup>().As<IQuestHeroCleanup>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<IssueJournalCloser>().As<IIssueJournalCloser>().InstancePerDependency();
         builder.RegisterType<OwnerQuestJournalReplayer>().As<IOwnerQuestJournalReplayer>().InstancePerDependency();
