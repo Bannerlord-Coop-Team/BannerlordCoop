@@ -1,18 +1,14 @@
-﻿using Autofac;
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
-using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
-using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.FamilyFeud;
 using GameInterface.Services.Locations.Messages.Conversation;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Tests.Services.Issues;
@@ -21,9 +17,11 @@ using Helpers;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit.Abstractions;
 using Issue = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssue;
@@ -31,7 +29,7 @@ using Quest = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 
 namespace E2E.Tests.Services.Issues;
 
-/// <summary>Exercise creation on different registries and removal before the disabled quest purge drops the mirror.</summary>
+/// <summary>Follow the culprit through pickup, mission results and issue-first dismissal.</summary>
 public sealed class FamilyFeudTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
@@ -39,6 +37,7 @@ public sealed class FamilyFeudTests : IDisposable
     private readonly string notableId;
     private readonly string villageId;
     private readonly string counterId;
+    private IEnumerable<EnvironmentInstance> Instances => environment.Clients.Prepend(scenario.Server);
 
     public FamilyFeudTests(ITestOutputHelper output)
     {
@@ -132,20 +131,15 @@ public sealed class FamilyFeudTests : IDisposable
         Assert.Equal(3, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkAllowLocationConversation>()).Generation);
     }
 
-    [Theory]
-    [InlineData(false, IssueOutcome.QuestSuccess, 1250, 60f, 1000f)]
-    [InlineData(true, IssueOutcome.QuestFail, 0, 45f, 995f)]
-    public void TheOwnerReportsTheFightOnceAndBothClientsSeeTheTownChange(
-        bool knockedOut, IssueOutcome outcome, int reward, float security, float prosperity)
+    private (string CulpritId, string TownId) SetUpFeud(bool joined)
     {
-        var server = scenario.Server;
         var owner = scenario.ClientA;
         var culpritId = environment.CreateRegisteredObject<Hero>();
         var townId = environment.CreateRegisteredObject<Town>();
         var boundId = environment.CreateRegisteredObject<Settlement>();
         var giverVillageId = environment.CreateRegisteredObject<Village>();
         var settlementId = environment.CreateRegisteredObject<Settlement>();
-        foreach (var instance in new[] { server, owner, scenario.ClientB })
+        foreach (var instance in Instances)
         {
             instance.Call(() =>
             {
@@ -164,115 +158,205 @@ public sealed class FamilyFeudTests : IDisposable
                 giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
                 Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
                     scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
+                var player = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+                player.Clan.SetLeader(player);
+                var culprit = instance.GetRegisteredObject<Hero>(culpritId);
+                culprit.Occupation = Occupation.Wanderer;
+                culprit.Clan = null;
+                if (joined)
+                {
+                    culprit.CompanionOf = player.Clan;
+                    player.PartyBelongedTo.MemberRoster.AddToCounts(culprit.CharacterObject, 1);
+                }
                 if (instance == scenario.ClientB) return;
+                Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
+                Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
 
                 // The native constructor requires settlement cultures, equipment and conversation assets.
                 var quest = (Quest)RuntimeHelpers.GetUninitializedObject(typeof(Quest));
                 quest.StringId = "family_feud";
                 quest.QuestGiver = giver;
                 quest._targetNotable = instance.GetRegisteredObject<Hero>(notableId);
-                quest._culprit = instance.GetRegisteredObject<Hero>(culpritId);
-                quest._culpritJoinedPlayerParty = true;
+                quest._targetNotable.Clan.SetLeader(quest._targetNotable);
+                quest._targetSettlement = instance.GetRegisteredObject<Settlement>(villageId);
+                quest._culprit = culprit;
+                quest._culpritJoinedPlayerParty = joined;
                 quest._rewardGold = 1250;
                 quest._taskList = new MBList<QuestTaskBase>();
                 AccessTools.Field(typeof(QuestBase), nameof(QuestBase._journalEntries)).SetValue(quest, new MBList<JournalLog>());
                 giver.Issue.IssueQuest = quest;
                 giver.Issue.IsTriedToSolveBefore = true;
                 if (instance != owner) return;
+                Game.Current.PlayerTroop = player.CharacterObject;
+                Campaign.Current.MainParty = player.PartyBelongedTo;
+                Campaign.Current.PlayerDefaultFaction = player.Clan;
                 Campaign.Current.VisualTrackerManager ??= new VisualTrackerManager();
                 quest.StartQuest();
             });
         }
 
+        return (culpritId, townId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PickupAddsOneCompanionOrCancelsWhenTheOwnerHasNoSlot(bool full)
+    {
+        var (culpritId, _) = SetUpFeud(joined: false);
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
+        var localQuest = (Quest)scenario.QuestOf(owner);
+        var serverQuest = (Quest)scenario.QuestOf(server);
+        if (full)
+        {
+            server.Call(() =>
+            {
+                var clan = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Clan;
+                var slots = clan.CompanionLimit - clan.Companions.Count;
+                for (var i = 0; i < slots; i++)
+                    AddCompanionAction.Apply(clan, GameObjectCreator.CreateInitializedObject<Hero>());
+                Assert.Equal(clan.CompanionLimit, clan.Companions.Count);
+                Assert.True(serverQuest.IsOngoing);
+            });
+        }
+
+        using var effects = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.SetCharacterProperties)),
+            AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.ApplyByRemove)));
+        owner.Call(() => localQuest.CulpritJoinedPlayersArmy());
+        var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)FamilyFeudBranch.Recruit, request.Proof);
+        server.SimulateMessage(owner.NetPeer, request);
+        environment.FlushCoalescer();
+
+        Assert.True(serverQuest._culpritJoinedPlayerParty);
+        var endings = server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>();
+        if (full)
+        {
+            Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(endings).Outcome);
+            Assert.True(localQuest.IsFinalized);
+            Assert.Single(effects.CallsFor(server), name => name == nameof(KillCharacterAction.ApplyByRemove));
+        }
+        else
+        {
+            Assert.Empty(endings);
+            Assert.True(localQuest.IsOngoing);
+            Assert.True(localQuest._culpritJoinedPlayerParty);
+            Assert.Single(serverQuest.JournalEntries);
+            Assert.Single(localQuest.JournalEntries);
+        }
+
+        foreach (var instance in Instances)
+        {
+            var culprit = instance.GetRegisteredObject<Hero>(culpritId);
+            var clan = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Clan;
+            Assert.Same(full ? null : clan, culprit.CompanionOf);
+            Assert.Equal(full ? 0 : 1, instance.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId)
+                .MemberRoster.GetTroopCount(culprit.CharacterObject));
+            Assert.False(instance.GetRegisteredObject<MobileParty>(scenario.OtherPartyId).MemberRoster.Contains(culprit.CharacterObject));
+        }
+    }
+
+    [Theory]
+    [InlineData((byte)FamilyFeudBranch.Success, IssueOutcome.QuestSuccess, 1250, 60f, 1000f, -5)]
+    [InlineData((byte)FamilyFeudBranch.OwnerKnockedOut, IssueOutcome.QuestFail, 0, 45f, 995f, 0)]
+    [InlineData((byte)FamilyFeudBranch.CulpritDied, IssueOutcome.QuestFail, 0, 45f, 995f, 0)]
+    [InlineData((byte)FamilyFeudBranch.CulpritBetrayed, IssueOutcome.QuestFail, 0, 45f, 995f, 5)]
+    public void TheOwnerReportsTheFightOnceAndBothClientsSeeTheTownChange(
+        byte branch, IssueOutcome outcome, int reward, float security, float prosperity, int notableRelation)
+    {
+        var (culpritId, townId) = SetUpFeud(joined: true);
+        var server = scenario.Server;
+        var owner = scenario.ClientA;
         using var effects = new MethodCallRecorder(Priority.First,
             AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.SetCharacterProperties)),
             AccessTools.Method(typeof(GainRenownAction), nameof(GainRenownAction.ApplyInternal)),
-            AccessTools.Method(typeof(ChangeRelationAction), nameof(ChangeRelationAction.ApplyPlayerRelation)),
             AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.ApplyByRemove)));
         var player = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
         var observer = server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
+        var target = server.GetRegisteredObject<Hero>(notableId);
+        var relation = 0;
+        server.Call(() => relation = player.GetRelation(target));
         var gold = player.Gold;
         var otherGold = observer.Gold;
         var localQuest = (Quest)scenario.QuestOf(owner);
         owner.Call(() =>
         {
-            if (knockedOut)
+            if (branch == (byte)FamilyFeudBranch.OwnerKnockedOut)
             {
                 // No main agent in the test mission. The owner's knockout takes priority over a knockdown.
                 localQuest._checkForMissionEvents = true;
                 localQuest._isNotableKnockedDownInMissionFight = true;
                 localQuest.OnMissionEnd(null!);
             }
-            else
-            {
-                // The culprit won while the player watched. The server has no Agent.Main either.
-                owner.Resolve<IOutcomeDispatcher>().BeforeQuestBranch(localQuest,
-                    (byte)(FamilyFeudBranch.Betrayed | FamilyFeudBranch.NotableKnockedDown));
-            }
+            else owner.Resolve<IOutcomeDispatcher>().BeforeQuestBranch(localQuest, branch);
         });
         var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal(branch, request.Proof);
         server.SimulateMessage(owner.NetPeer, request);
         environment.FlushCoalescer();
 
         Assert.Equal(outcome, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Assert.Equal(gold + reward, player.Gold);
         Assert.Equal(otherGold, observer.Gold);
-        foreach (var instance in new[] { server, owner, scenario.ClientB })
+        server.Call(() => Assert.Equal(relation + notableRelation, player.GetRelation(target)));
+        var calls = effects.CallsFor(server);
+        Assert.Single(calls, name => name == nameof(KillCharacterAction.ApplyByRemove));
+        if (outcome == IssueOutcome.QuestSuccess)
+            Assert.Single(calls, name => name == nameof(GainRenownAction.ApplyInternal));
+        else Assert.DoesNotContain(nameof(GainRenownAction.ApplyInternal), calls);
+        foreach (var client in environment.Clients)
+        {
+            Assert.DoesNotContain(nameof(KillCharacterAction.ApplyByRemove), effects.CallsFor(client));
+            Assert.DoesNotContain(nameof(GainRenownAction.ApplyInternal), effects.CallsFor(client));
+        }
+        foreach (var instance in Instances)
         {
             var town = instance.GetRegisteredObject<Town>(townId);
             Assert.Equal(security, town.Security);
             Assert.Equal(prosperity, town.Prosperity);
+            var culprit = instance.GetRegisteredObject<Hero>(culpritId);
+            Assert.Null(culprit.CompanionOf);
+            Assert.False(instance.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster.Contains(culprit.CharacterObject));
         }
         Assert.True(localQuest.IsFinalized);
     }
 
-    [Fact]
-    public void LoadingWithQuestsOffRemovesTheSavedCompanionBeforeThePurgeDetachesTheQuest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EndingTheIssueFirstRemovesTheCompanionWithoutChargingFailure(bool questsDisabled)
     {
+        var (culpritId, townId) = SetUpFeud(joined: true);
         var server = scenario.Server;
-        var clanId = environment.CreateRegisteredObject<Clan>();
+        var quest = (Quest)scenario.QuestOf(server);
         server.Call(() =>
         {
             var giver = server.GetRegisteredObject<Hero>(scenario.NotableId);
-            var culprit = HeroCreator.CreateSpecialHero(giver.Template);
-            var party = server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
-            var clan = server.GetRegisteredObject<Clan>(clanId);
-            var quest = (Quest)RuntimeHelpers.GetUninitializedObject(typeof(Quest));
-            using (new AllowedThread())
+            var culprit = server.GetRegisteredObject<Hero>(culpritId);
+            var owner = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            Assert.Same(owner.Clan, culprit.CompanionOf);
+            Assert.Same(owner.PartyBelongedTo, culprit.PartyBelongedTo);
+            if (questsDisabled)
             {
-                culprit.Occupation = Occupation.Wanderer;
-                culprit.ChangeState(Hero.CharacterStates.Active);
-                culprit.CompanionOf = clan;
-                party.MemberRoster.AddToCounts(culprit.CharacterObject, 1);
-                quest.QuestGiver = giver;
-                quest._culprit = culprit;
-                quest._culpritJoinedPlayerParty = true;
-                giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
-                giver.Issue.IssueQuest = quest;
+                var registry = new QuestTypeRegistry(server.Resolve<IEnumerable<IQuestTypeDescriptor>>(), TestQuestFeatureFlag.Off);
+                using var purger = new UnregisteredIssuePurger(server.Resolve<IMessageBroker>(), registry,
+                    TestQuestFeatureFlag.Off, server.Resolve<IIssueDismisser>());
+                purger.Purge();
             }
-
-            // Only the restarted registry and purger should receive CampaignReady in this test.
-            var builder = new ContainerBuilder();
-            builder.RegisterInstance(TestQuestFeatureFlag.Off).As<IQuestFeatureFlag>();
-            builder.RegisterType<MessageBroker>().As<IMessageBroker>().SingleInstance();
-            builder.RegisterInstance(server.ObjectManager).As<IObjectManager>().ExternallyOwned();
-            builder.RegisterInstance(server.Resolve<IIssueDismisser>()).ExternallyOwned();
-            builder.RegisterInstance(server.Resolve<IIssueOwnerResolver>()).ExternallyOwned();
-            builder.RegisterType<FamilyFeudCreationCaptureStrategy>();
-            builder.RegisterType<FamilyFeudQuestSolutionAcceptStrategy>().SingleInstance();
-            builder.RegisterType<FamilyFeudAlternativeSolutionAcceptStrategy>();
-            builder.RegisterType<FamilyFeudFinalizationProofStrategy>();
-            builder.RegisterType<FamilyFeudDescriptor>().As<IQuestTypeDescriptor>();
-            builder.RegisterType<QuestTypeRegistry>().As<IQuestTypeRegistry>();
-            builder.RegisterType<UnregisteredIssuePurger>().SingleInstance().AutoActivate();
-            using var restarted = builder.Build();
-            restarted.Resolve<IMessageBroker>().Publish(this, new CampaignReady());
+            else giver.Issue.IssueFinalized();
 
             Assert.Null(giver.Issue);
+            Assert.True(quest.IsFinalized);
             Assert.True(culprit.IsDead);
             Assert.Null(culprit.CompanionOf);
-            Assert.DoesNotContain(culprit, clan.Companions);
-            Assert.False(party.MemberRoster.Contains(culprit.CharacterObject));
+            Assert.DoesNotContain(culprit, owner.Clan.Companions);
+            Assert.False(owner.PartyBelongedTo.MemberRoster.Contains(culprit.CharacterObject));
+            var town = server.GetRegisteredObject<Town>(townId);
+            Assert.Equal(50f, town.Security);
+            Assert.Equal(1000f, town.Prosperity);
+            Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
         }, new[] { AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.CreateObituary)) });
     }
 }

@@ -19,35 +19,47 @@ internal sealed class FamilyFeudFinalizationProofStrategy : IFinalizationProofSt
     {
         if (quest is not Quest feud || !feud.IsOngoing) return false;
         var branch = (FamilyFeudBranch)proof;
-        if (branch == FamilyFeudBranch.Recruit)
-        {
-            if (feud._culpritJoinedPlayerParty || Hero.MainHero.PartyBelongedTo == null)
-            {
-                Logger.Warning("Skipping repeated pickup or missing party for {quest}", feud.StringId);
-                return true;
-            }
+        return branch == FamilyFeudBranch.Recruit ? Recruit(feud) : EndMission(feud, branch);
+    }
 
-            feud.CulpritJoinedPlayersArmy();
-            // OnNewCompanionAdded fires between the clan and roster writes. Finish both before cancelling.
-            feud.CheckCompanionLimit();
+    private static bool Recruit(Quest feud)
+    {
+        if (feud._culpritJoinedPlayerParty)
+        {
+            Logger.Debug("Skipping repeated culprit pickup for {quest}", feud.StringId);
+            return true;
+        }
+        if (Hero.MainHero.PartyBelongedTo == null)
+        {
+            Logger.Warning("Cannot pick up the culprit for {quest}, the owner has no party", feud.StringId);
             return true;
         }
 
+        feud.CulpritJoinedPlayersArmy();
+        // OnNewCompanionAdded fires between the clan and roster writes. Finish both before cancelling.
+        feud.CheckCompanionLimit();
+        return true;
+    }
+
+    private static bool EndMission(Quest feud, FamilyFeudBranch branch)
+    {
         if (!feud._culpritJoinedPlayerParty)
         {
             Logger.Warning("The culprit has not joined the owner of {quest}", feud.StringId);
             return true;
         }
 
-        switch (MissionResult(branch))
+        switch (branch)
         {
             case FamilyFeudBranch.OwnerKnockedOut:
                 feud._isPlayerKnockedOutMissionFight = true;
                 feud.AddLog(feud.PlayerDiedInNotableBattle);
-                break;
-            case FamilyFeudBranch.CulpritDead:
+                FailWithTownPenalty(feud);
+                return true;
+            case FamilyFeudBranch.CulpritDied:
+            case FamilyFeudBranch.CulpritBetrayed:
                 feud._isCulpritDiedInMissionFight = true;
-                if ((branch & FamilyFeudBranch.Betrayed) != 0)
+                if (branch == FamilyFeudBranch.CulpritBetrayed)
                 {
                     feud.AddLog(feud.FailQuestLogText);
                     TraitLevelingHelper.OnIssueSolvedThroughBetrayal(Hero.MainHero,
@@ -55,29 +67,23 @@ internal sealed class FamilyFeudFinalizationProofStrategy : IFinalizationProofSt
                     ChangeRelationAction.ApplyPlayerRelation(feud._targetNotable, 5);
                 }
                 else feud.AddLog(feud.CulpritDiedQuestFail);
-                break;
-            case FamilyFeudBranch.Persuaded:
-            case FamilyFeudBranch.NotableKnockedDown:
+                FailWithTownPenalty(feud);
+                return true;
+            case FamilyFeudBranch.Success:
                 feud.AddLog(feud.SuccessQuestSolutionLogText);
                 feud.ApplySuccessConsequences();
                 return true;
             default:
                 return false;
         }
+    }
 
+    private static void FailWithTownPenalty(Quest feud)
+    {
         feud.RelationshipChangeWithQuestGiver = -10;
         var town = feud.QuestGiver.CurrentSettlement.Village.Bound.Town;
         TownProsperity.SetProsperity(town, town.Prosperity - 5f);
         town.Security -= 5f;
         feud.CompleteQuestWithFail();
-        return true;
-    }
-
-    internal static FamilyFeudBranch MissionResult(FamilyFeudBranch facts)
-    {
-        if ((facts & FamilyFeudBranch.OwnerKnockedOut) != 0) return FamilyFeudBranch.OwnerKnockedOut;
-        if ((facts & FamilyFeudBranch.CulpritDead) != 0) return FamilyFeudBranch.CulpritDead;
-        if ((facts & FamilyFeudBranch.Persuaded) != 0) return FamilyFeudBranch.Persuaded;
-        return facts & FamilyFeudBranch.NotableKnockedDown;
     }
 }
