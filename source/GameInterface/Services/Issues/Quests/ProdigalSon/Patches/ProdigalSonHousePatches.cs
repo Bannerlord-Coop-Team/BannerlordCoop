@@ -4,6 +4,7 @@ using HarmonyLib;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using Issue = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssue;
 using Quest = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
@@ -26,6 +27,15 @@ internal class ProdigalSonHousePatches
         if (house?.IsReserved != true) return;
         __result = Campaign.Current.IssueManager.Issues.Values.Any(issue =>
             issue is Issue rescue && rescue.IsSolvingWithQuest && rescue._targetHouse == house);
+    }
+
+    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.OnHeroCanMoveToSettlementInfoIsRequested))]
+    [HarmonyPostfix]
+    private static void KeepSonInHouse(IssueBase __instance, Hero hero, ref bool result)
+    {
+        // IssueManager sees the same issue on machines where QuestManager has no running rescue.
+        if (__instance is Issue rescue && rescue.IsSolvingWithQuest && rescue._prodigalSon == hero)
+            result = false;
     }
 
     // A rejected accept cancels a stray quest while the real issue still owns the house.

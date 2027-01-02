@@ -43,10 +43,13 @@ internal class ProdigalSonConstructorPatch
             throw new InvalidOperationException($"Expected one house selection and one disable, found {selections} and {disables}");
     }
 
-    private static Location SelectHouse(Location localHouse) =>
-        ModInformation.IsClient && ContainerProvider.TryResolve<ProdigalSonCreationCaptureStrategy>(out var creation)
-            ? creation.CapturedHouse ?? localHouse
-            : localHouse;
+    private static Location SelectHouse(Location localHouse)
+    {
+        if (ModInformation.IsServer ||
+            !ContainerProvider.TryResolve<ProdigalSonCreationCaptureStrategy>(out var creation)) return localHouse;
+
+        return creation.CapturedHouse;
+    }
 
     private static void DisableOnServer(Hero son)
     {
