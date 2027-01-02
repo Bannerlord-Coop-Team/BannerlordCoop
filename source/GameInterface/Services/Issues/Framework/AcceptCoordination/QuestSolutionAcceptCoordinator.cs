@@ -21,7 +21,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 namespace GameInterface.Services.Issues.Framework.AcceptCoordination;
 
@@ -45,6 +44,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
     private readonly IQuestJournalOwnerResolver journal;
     private readonly IIssueJournalPeerCache journalPeers;
     private readonly Dictionary<QuestBase, int> acceptingQuests = new();
+    private readonly IQuestHeroCleanup cleanup;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly ConditionalWeakTable<IssueBase, List<Action>> pendingAccepts = new();
     // Replies identify the issue, so an abandoned request still owns its reply until it arrives.
@@ -64,6 +64,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         IIssueAcceptPreconditions acceptPreconditions,
         IQuestJournalOwnerResolver journal,
         IIssueJournalPeerCache journalPeers,
+        IQuestHeroCleanup cleanup,
         IIssueConversationGuard conversationGuard)
     {
         this.messageBroker = messageBroker;
@@ -77,6 +78,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         this.acceptPreconditions = acceptPreconditions;
         this.journal = journal;
         this.journalPeers = journalPeers;
+        this.cleanup = cleanup;
         this.conversationGuard = conversationGuard;
 
         messageBroker.Subscribe<QuestSolutionAcceptTriggered>(Handle_QuestSolutionAcceptTriggered);
@@ -296,53 +298,82 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             return;
         }
 
-        var dueTime = issue.IssueDueTime;
-        var captured = data.Captured;
         var strategy = descriptor.QuestSolutionAcceptStrategy;
-        var heroStrategy = strategy as IQuestHeroAcceptStrategy;
-        var created = heroStrategy == null ? null : new List<Hero>();
-        string[] heroIds = null;
+        if (strategy is IQuestHeroAcceptStrategy heroes)
+            StartQuestWithHeroes(peer, player, playerHero, data, issue, heroes);
+        else
+            StartQuest(peer, player, playerHero, data, issue, strategy);
+    }
 
+    private void StartQuest(NetPeer peer, Player player, Hero playerHero, RequestQuestSolutionAccept data,
+        IssueBase issue, IQuestSolutionAcceptStrategy strategy)
+    {
+        var dueTime = issue.IssueDueTime;
         try
         {
-            // Creates the quest object the owner's outcomes run on, unless its accept strategy starts it, it registers no events
             using (new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo))
+            using (new IssueDifficultyOverride(data.DifficultyMultiplier))
             {
-                using (new IssueDifficultyOverride(data.DifficultyMultiplier))
-                {
-                    if (heroStrategy == null) issue.StartIssueWithQuest();
-                    else
-                    {
-                        heroIds = CreateQuestHeroes(issue, heroStrategy, created);
-                        captured = strategy.Capture(issue);
-                    }
-                }
+                issue.StartIssueWithQuest();
             }
 
             if (issue.IssueQuest.IsTrackEnabled) issue.IssueQuest.ToggleTrackedObjects();
-
-            if (heroStrategy == null) strategy.Apply(issue, captured);
+            strategy.Apply(issue, data.Captured);
         }
         catch (Exception e)
         {
             Logger.Error(e, "Starting the quest of {issue} failed", data.IssueId);
             ownership.Remove(data.IssueOwnerId);
-            using var owner = heroStrategy == null ? null : new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo);
-            OfferAgain(issue, dueTime, created);
+            OfferAgain(issue, dueTime, quest =>
+            {
+                using (new AllowedThread()) quest.CompleteQuestWithCancel();
+            });
             Reject(peer, data);
             return;
         }
 
         journalPeers.Remember(issue, player.ControllerId);
-        var accepted = new NetworkQuestSolutionAccepted(data.IssueOwnerId, data.IssueId, player.ControllerId,
-            data.DifficultyMultiplier, captured, issue.IssueQuest?.QuestDueTime.NumTicks ?? 0, issue.IssueQuest != null, heroIds);
-        if (heroStrategy == null) network.SendAll(accepted);
-        else
+        network.SendAll(new NetworkQuestSolutionAccepted(data.IssueOwnerId, data.IssueId, player.ControllerId,
+            data.DifficultyMultiplier, data.Captured, issue.IssueQuest?.QuestDueTime.NumTicks ?? 0, issue.IssueQuest != null));
+        messageBroker.Publish(this, new QuestSolutionAcceptedOnServer(
+            data.IssueOwnerId, data.IssueId, player.ControllerId));
+    }
+
+    private void StartQuestWithHeroes(NetPeer peer, Player player, Hero playerHero, RequestQuestSolutionAccept data,
+        IssueBase issue, IQuestHeroAcceptStrategy strategy)
+    {
+        var dueTime = issue.IssueDueTime;
+        var created = new List<Hero>();
+        string[] heroIds;
+        byte[] captured;
+        try
         {
-            network.Send(peer, accepted);
-            network.SendAllBut(peer, new NetworkQuestSolutionAccepted(data.IssueOwnerId, data.IssueId,
-                player.ControllerId, data.DifficultyMultiplier, Array.Empty<byte>()));
+            using (new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo))
+            using (new IssueDifficultyOverride(data.DifficultyMultiplier))
+            {
+                heroIds = CreateQuestHeroes(issue, strategy, created);
+                captured = strategy.Capture(issue);
+            }
+
+            if (issue.IssueQuest.IsTrackEnabled) issue.IssueQuest.ToggleTrackedObjects();
         }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Starting the quest of {issue} failed", data.IssueId);
+            ownership.Remove(data.IssueOwnerId);
+            using var owner = new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo);
+            // The new heroes already replicated, so cancellation must replicate their removal too.
+            OfferAgain(issue, dueTime, quest => quest.CompleteQuestWithCancel());
+            cleanup.Remove(created);
+            Reject(peer, data);
+            return;
+        }
+
+        journalPeers.Remember(issue, player.ControllerId);
+        network.Send(peer, new NetworkQuestSolutionAccepted(data.IssueOwnerId, data.IssueId, player.ControllerId,
+            data.DifficultyMultiplier, captured, issue.IssueQuest?.QuestDueTime.NumTicks ?? 0, issue.IssueQuest != null, heroIds));
+        network.SendAllBut(peer, new NetworkQuestSolutionAccepted(data.IssueOwnerId, data.IssueId,
+            player.ControllerId, data.DifficultyMultiplier, Array.Empty<byte>()));
         messageBroker.Publish(this, new QuestSolutionAcceptedOnServer(
             data.IssueOwnerId, data.IssueId, player.ControllerId));
     }
@@ -378,7 +409,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
     }
 
     // Undoes a half-finished accept on the server, so the refused client's reopened offer can still be taken
-    private void OfferAgain(IssueBase issue, CampaignTime dueTime, List<Hero> created)
+    private void OfferAgain(IssueBase issue, CampaignTime dueTime, Action<QuestBase> cancel)
     {
         try
         {
@@ -390,11 +421,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             issue.IsTriedToSolveBefore = false;
             issue.IssueDueTime = dueTime;
 
-            if (strayQuest != null && strayQuest.IsOngoing)
-            {
-                using var suppression = created == null ? new AllowedThread() : null;
-                strayQuest.CompleteQuestWithCancel();
-            }
+            if (strayQuest?.IsOngoing == true) cancel(strayQuest);
         }
         catch (Exception e)
         {
@@ -403,19 +430,6 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         finally
         {
             journal.DiscardArchive(issue);
-        }
-
-        if (created == null) return;
-        foreach (var hero in created)
-        {
-            try
-            {
-                if (hero.IsAlive) KillCharacterAction.ApplyByRemove(hero);
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, "Removing a hero of refused quest {issue} failed", issue.StringId);
-            }
         }
     }
 
