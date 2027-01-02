@@ -274,7 +274,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             {
                 if (!registry.TryGetAgentInfo(fighter.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive())
                 {
-                    Report(LocationFightState.Cancelled);
+                    End(LocationFightState.Cancelled);
                     StartRefused?.Invoke(callback);
                     return;
                 }
@@ -292,7 +292,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             begin(won =>
             {
                 if (disposed || active?.FightId != message.FightId) return;
-                Report(won ? LocationFightState.Won : LocationFightState.Lost);
+                End(won ? LocationFightState.Won : LocationFightState.Lost);
                 callback?.Invoke(won);
             });
             Starting = false;
@@ -318,7 +318,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 }
                 finally
                 {
-                    Report(LocationFightState.Cancelled);
+                    End(LocationFightState.Cancelled);
                     StartRefused?.Invoke(callback);
                 }
             }
@@ -388,9 +388,37 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             casualties[fighter.Id] = reason;
     }
 
+    private void End(LocationFightState state)
+    {
+        try
+        {
+            Report(state);
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
     private void Report(LocationFightState state)
     {
-        var fighters = active.Fighters;
+        var changed = ChangedFighters(active.Fighters, casualties, ReadHealth);
+        if (changed == null && state == LocationFightState.Progress) return;
+        active = new NetworkLocationFight(session.InstanceId, active.FightId, session.OwnControllerId,
+            changed ?? active.Fighters, state);
+        network.SendAll(active);
+    }
+
+    private (float Health, float Limit)? ReadHealth(Guid id)
+    {
+        if (!registry.TryGetAgentInfo(id, out var info) || info.Agent == null ||
+            !info.Agent.IsActive() || info.Agent.Health <= 0) return null;
+        return (info.Agent.Health, info.Agent.HealthLimit);
+    }
+
+    internal static LocationFighter[] ChangedFighters(LocationFighter[] fighters,
+        IReadOnlyDictionary<Guid, LocationDespawnReason> casualties, Func<Guid, (float Health, float Limit)?> readHealth)
+    {
         LocationFighter[] changed = null;
         for (int i = 0; i < fighters.Length; i++)
         {
@@ -400,21 +428,15 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             float limit = previous.HealthLimit;
             if (!casualties.TryGetValue(previous.AgentId, out var reason))
             {
-                if (!registry.TryGetAgentInfo(previous.AgentId, out var info) || info.Agent == null ||
-                    !info.Agent.IsActive() || info.Agent.Health <= 0) continue;
-                health = info.Agent.Health;
-                limit = info.Agent.HealthLimit;
+                var current = readHealth(previous.AgentId);
+                if (!current.HasValue) continue;
+                (health, limit) = current.Value;
                 if (health == previous.Health && limit == previous.HealthLimit) continue;
             }
             changed ??= (LocationFighter[])fighters.Clone();
             changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc, reason);
         }
-
-        if (changed == null && state == LocationFightState.Progress) return;
-        active = new NetworkLocationFight(session.InstanceId, active.FightId, session.OwnControllerId,
-            changed ?? fighters, state);
-        network.SendAll(active);
-        if (active.IsOver) Release();
+        return changed;
     }
 
     private void Prepare(Agent agent)
