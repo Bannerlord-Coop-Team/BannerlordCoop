@@ -143,7 +143,7 @@ public class ActiveIssueDismisserTests : IDisposable
 
         Assert.False(HasIssue(Server, notableId));
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        // Startup does not restore issue ownership, so dismissal drops the unowned open journal row.
+        // The save held no owner for this issue, so dismissal drops the open journal row.
         Server.Call(() => Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs));
     }
 
@@ -286,6 +286,54 @@ public class ActiveIssueDismisserTests : IDisposable
 
         Assert.True(HasIssue(Server, idleNotableId));
         Assert.True(HasIssue(Server, unregisteredNotableId));
+    }
+
+    [Fact]
+    public void SaveAndRestart_KeepsATroopsIssueWhoseOwnerIsOffline()
+    {
+        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        RegisterPlayer(ControllerId);
+        AddIssue(Server, notableId, IssueBase.IssueState.SolvingWithAlternativeSolution);
+        SetOwner(notableId, ControllerId);
+
+        ReloadOwners(notableId);
+        PublishServerStarted(Server);
+
+        Assert.True(HasIssue(Server, notableId));
+        Assert.True(HasOwner(notableId));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Theory]
+    [InlineData(IssueBase.IssueState.SolvingWithQuestSolution)]
+    [InlineData(IssueBase.IssueState.SolvingWithLordSolution)]
+    public void SaveAndRestart_DropsTheOwnerOfADismissedQuest(IssueBase.IssueState state)
+    {
+        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        RegisterPlayer(ControllerId);
+        AddIssue(Server, notableId, state);
+        SetOwner(notableId, ControllerId);
+
+        ReloadOwners(notableId);
+        PublishServerStarted(Server);
+
+        Assert.False(HasIssue(Server, notableId));
+        Server.Call(() => Assert.Empty(Server.Resolve<IIssueOwnershipRegistry>().GetAll()));
+    }
+
+    // Saves the owners through vanilla's behavior, forgets them as a stopped server does, and loads them again
+    private void ReloadOwners(string notableId)
+    {
+        Server.Call(() =>
+        {
+            var records = new Dictionary<string, object>();
+            var ownership = Server.Resolve<IIssueOwnershipRegistry>();
+            new IssuesCampaignBehavior().SyncData(new TestDataStore(true, records));
+            ownership.Remove(notableId);
+            Assert.Empty(ownership.GetAll());
+            new IssuesCampaignBehavior().SyncData(new TestDataStore(false, records));
+        });
+        Assert.True(HasOwner(notableId));
     }
 
     [Fact]
@@ -442,5 +490,30 @@ public class ActiveIssueDismisserTests : IDisposable
 
         Assert.True(HasIssue(Client, notableId));
         Assert.Empty(Client.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    private sealed class TestDataStore : IDataStore
+    {
+        private readonly Dictionary<string, object> records;
+        public bool IsSaving { get; }
+        public bool IsLoading => !IsSaving;
+
+        public TestDataStore(bool isSaving, Dictionary<string, object> records)
+        {
+            IsSaving = isSaving;
+            this.records = records;
+        }
+
+        public bool SyncData<T>(string key, ref T data)
+        {
+            if (IsSaving)
+            {
+                records[key] = data!;
+                return true;
+            }
+            if (!records.TryGetValue(key, out var value)) return false;
+            data = (T)value;
+            return true;
+        }
     }
 }
