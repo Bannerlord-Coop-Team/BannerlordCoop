@@ -90,14 +90,7 @@ public sealed partial class MangonelLoadReplicationTests
         AccessTools.Field(typeof(Mission), "_activeAgents").SetValue(mission.Instance, troops);
         Mock.Get(Field<INetworkAgentRegistry>(peer.Sut, "agentRegistry"))
             .Setup(r => r.IsLocallyControlled(It.IsAny<Agent>())).Returns(true);
-        Stub(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI), nameof(NotAi));
-        Stub(typeof(StandingPoint), nameof(StandingPoint.IsDisabledForAgent), nameof(NotAi));
-        Stub(typeof(Agent), "get_IsAIControlled", nameof(Active));
-        Stub(typeof(Agent), nameof(Agent.CanBeAssignedForScriptedMovement), nameof(Active));
-        Stub(typeof(Agent), "get_Position", nameof(Skip));
-        Stub(typeof(ScriptComponentBehavior), "get_GameEntity", nameof(Entity));
-        Stub(typeof(WeakGameEntity), "get_GlobalPosition", nameof(Skip));
-        Stub(typeof(UsableMachine), nameof(UsableMachine.AddAgentAtSlotIndex), nameof(RecordCrewAssignment));
+        StubCrewAssignment(nameof(Skip));
 
         bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
         try
@@ -124,10 +117,96 @@ public sealed partial class MangonelLoadReplicationTests
         }
     }
 
+    [Fact]
+    public void HostReclaimsTrebuchet_BorrowsOneLoaderBeyondGrantRadiusUntilPilotLeaves()
+    {
+        var host = SupplyReplica("host", trebuchet: true);
+        var weapon = host.Machine;
+        int id = weapon.Id.Id;
+        var pilot = New<StandingPoint>();
+        var support = New<StandingPoint>();
+        var pickup = PickupPoint(weapon);
+        var team = New<Team>();
+        var formation = New<Formation>();
+        var soldier = New<Agent>();
+        AccessTools.Property(typeof(Agent), "Team").SetValue(host.Info.Agent, team);
+        AccessTools.Property(typeof(Agent), "Team").SetValue(soldier, team);
+        AccessTools.Field(typeof(Agent), "_formation").SetValue(soldier, formation);
+        AccessTools.Field(typeof(Agent), "_isDetachableFromFormation").SetValue(soldier, true);
+        AccessTools.Field(typeof(Mission), "_activeAgents").SetValue(mission.Instance,
+            new TaleWorlds.MountAndBlade.Missions.AgentList(new[] { soldier }));
+        Mock.Get(Field<INetworkAgentRegistry>(host.Sut, "agentRegistry")).Setup(r => r.IsLocallyControlled(soldier)).Returns(true);
+        AccessTools.Property(typeof(UsableMachine), "PilotStandingPoint").SetValue(weapon, pilot);
+        AccessTools.Property(typeof(UsableMachine), "StandingPoints").SetValue(weapon,
+            new TaleWorlds.Library.MBList<StandingPoint> { pilot, pickup, support });
+        AccessTools.Field(typeof(RangedSiegeWeapon), "CanPickUpAmmoStandingPoints").SetValue(weapon,
+            new List<StandingPoint> { pilot, support });
+        AccessTools.Field(typeof(UsableMachine), "_userFormations").SetValue(weapon,
+            new TaleWorlds.Library.MBList<Formation> { formation });
+        AccessTools.Property(typeof(SiegeWeapon), "ForcedUse").SetValue(weapon, true);
+        StubCrewAssignment(nameof(DistantSoldier));
+        Stub(typeof(SiegeWeapon), "get_IsDeactivated", nameof(NotAi));
+        Stub(typeof(Agent), "get_IsMine", nameof(Active));
+        Stub(typeof(UsableMachine), "IsAgentOnInconvenientNavmesh", nameof(NotAi));
+        Stub(typeof(Agent), nameof(Agent.TryAttachToFormation), nameof(ReturnToFormation));
+        Stop(host.Info.Agent);
+        Use(host.Info.Agent, pilot);
+        Field<Dictionary<int, string>>(host.Sut, "authorityHostControllers")[id] = "host";
+        Field<HashSet<int>>(host.Sut, "proximityGrants").Add(id);
+        Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { id });
+            var poll = AccessTools.Method(typeof(SiegeMachineStateReplicator), "EvaluateProximityCrewGrants");
+            poll.Invoke(host.Sut, new object[] { 0.25f });
+            poll.Invoke(host.Sut, new object[] { 0.25f });
+            Assert.Same(host.Info.Agent, pilot.UserAgent);
+            Assert.Same(soldier, support.MovingAgent);
+            Assert.Null(pickup.MovingAgent);
+            Assert.Same(weapon, soldier.Detachment);
+
+            Stop(host.Info.Agent);
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineGates").Invoke(host.Sut, null);
+            Assert.Null(soldier.Detachment);
+            Assert.Same(formation, Assert.Single(weapon.UserFormations));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private void StubCrewAssignment(string position)
+    {
+        Stub(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI), nameof(NotAi));
+        Stub(typeof(StandingPoint), nameof(StandingPoint.IsDisabledForAgent), nameof(NotAi));
+        Stub(typeof(Agent), "get_IsAIControlled", nameof(Active));
+        Stub(typeof(Agent), nameof(Agent.CanBeAssignedForScriptedMovement), nameof(Active));
+        Stub(typeof(Agent), "get_Position", position);
+        Stub(typeof(ScriptComponentBehavior), "get_GameEntity", nameof(Entity));
+        Stub(typeof(WeakGameEntity), "get_GlobalPosition", nameof(Skip));
+        Stub(typeof(UsableMachine), nameof(UsableMachine.AddAgentAtSlotIndex), nameof(RecordCrewAssignment));
+    }
+
+    private static bool DistantSoldier(ref TaleWorlds.Library.Vec3 __result)
+    {
+        __result = new TaleWorlds.Library.Vec3(60f, 0f, 0f);
+        return false;
+    }
+
+    private static bool ReturnToFormation(Agent __instance)
+    {
+        __instance.Detachment = null;
+        return false;
+    }
+
     private static bool RecordCrewAssignment(UsableMachine __instance, Agent __0, int __1)
     {
         __instance.StandingPoints[__1].AddMovingAgent(__0);
-        __0.Detachment = __instance;
+        AccessTools.Field(typeof(Agent), "_detachment").SetValue(__0, __instance);
         return false;
     }
 
