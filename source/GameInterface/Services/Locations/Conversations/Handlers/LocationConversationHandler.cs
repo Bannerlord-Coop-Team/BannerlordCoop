@@ -60,14 +60,14 @@ internal class LocationConversationHandler : IHandler
         ILocationConversationTracker tracker,
         ILocationConversationClientState clientState,
         IPlayerManager playerManager,
-        IEnumerable<ILocationConversationRestriction> restrictions = null)
+        IEnumerable<ILocationConversationRestriction> restrictions)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.tracker = tracker;
         this.clientState = clientState;
         this.playerManager = playerManager;
-        this.restrictions = restrictions ?? Array.Empty<ILocationConversationRestriction>();
+        this.restrictions = restrictions;
 
         messageBroker.Subscribe<LocationConversationRequested>(Handle_LocationConversationRequested);
         messageBroker.Subscribe<LocationConversationEnded>(Handle_LocationConversationEnded);
@@ -126,8 +126,13 @@ internal class LocationConversationHandler : IHandler
             return;
         }
 
-        tracker.ObjectManager.TryGetObject<CharacterObject>(request.CharacterId, out var character);
-        var target = character?.HeroObject;
+        if (!tracker.ObjectManager.TryGetObjectWithLogging<CharacterObject>(request.CharacterId, out var character))
+        {
+            network.Send(peer, new NetworkLocationConversationDenied(request.Generation));
+            return;
+        }
+
+        var target = character.HeroObject;
         if (target != null && restrictions.Any(rule => !rule.Allows(target, player.ControllerId)))
         {
             network.Send(peer, new NetworkLocationConversationDenied(request.Generation));
