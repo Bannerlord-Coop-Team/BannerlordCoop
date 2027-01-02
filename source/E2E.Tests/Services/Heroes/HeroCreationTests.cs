@@ -7,6 +7,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Utils.NetworkEvents;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -320,19 +321,43 @@ public class HeroCreationTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ServerCreateSpecialHero_ListsTheHeroWithItsCharacterObjectOnClients()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerCreatesHero_BindsCharacterBeforeHitPointsAndListsHeroOnce(bool inlineSetCharacterObject)
     {
-        Hero? serverHero = null;
-        TestEnvironment.Server.Call(() =>
+        var server = TestEnvironment.Server;
+        Hero serverHero = null!;
+        server.Call(() =>
         {
             var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
             characterObject.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
             characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
             characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
-            serverHero = HeroCreator.CreateSpecialHero(characterObject);
+
+            if (inlineSetCharacterObject)
+            {
+                // Run the body of SetCharacterObject directly so the test doesn't depend on the JIT inlining it.
+                serverHero = new Hero { _characterObject = characterObject };
+                serverHero.SetInitialValuesFromCharacter(characterObject);
+                characterObject.HeroObject = serverHero;
+            }
+            else
+            {
+                serverHero = HeroCreator.CreateSpecialHero(characterObject);
+            }
         });
-        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+
+        Assert.True(server.ObjectManager.TryGetId(serverHero, out var heroId));
+        Assert.True(server.ObjectManager.TryGetId(serverHero.CharacterObject, out var characterId));
+        var handle = server.GetHandle(serverHero);
+        var sent = server.NetworkSentMessages.ToArray();
+        var binding = Assert.Single(sent.OfType<NetworkCharacterObjectChanged>(), message => message.HeroId == heroId);
+        Assert.Equal(characterId, binding.CharacterObjectId);
+        int firstHealth = Array.FindIndex(sent, message => message is GenericNetworkEvent<Hero, byte[]> update
+            && update.InstanceId == handle && message.GetType().Name == "Hero_HitPoints_SetNetworkMessage");
+        Assert.True(firstHealth >= 0, "The server did not send hit points for the new hero.");
+        Assert.True(Array.IndexOf(sent, binding) < firstHealth, "Hit points were sent before the character.");
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -340,7 +365,7 @@ public class HeroCreationTests : IDisposable
             client.Call(() =>
             {
                 Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-                Assert.NotNull(hero.CharacterObject);
+                Assert.Same(client.GetRegisteredObject<CharacterObject>(characterId), hero.CharacterObject);
                 Assert.Single(Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes), listed => listed == hero);
             });
         }
