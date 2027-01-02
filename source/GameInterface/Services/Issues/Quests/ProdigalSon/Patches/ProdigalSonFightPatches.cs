@@ -1,13 +1,12 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations.Patches;
 using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
-using SandBox.Missions.MissionLogics;
 using Serilog;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Quest = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
 
@@ -20,49 +19,44 @@ internal class ProdigalSonFightPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ProdigalSonFightPatches>();
 
+    internal enum HouseTick
+    {
+        Wait,
+        CalmSon,
+        StartFight,
+    }
+
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnMissionTick))]
-    [HarmonyPrefix, HarmonyPriority(Priority.Last)]
+    [HarmonyPrefix]
     private static bool BeforeHouseTick(Quest __instance)
     {
         if (!__instance.IsOngoing || CampaignMission.Current?.Location != __instance._targetHouse ||
             Agent.Main == null) return false;
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters) &&
+            !characters.Ready(__instance)) return false;
 
-        if (__instance._isFirstMissionTick && !IsSonPresent(__instance)) return false;
-        if (__instance._isHouseFightFinished) return __instance._isFirstMissionTick;
-        if (__instance._isMissionFightInitialized) return false;
+        var firstTick = __instance._isFirstMissionTick;
+        var tick = Classify(firstTick, firstTick && IsSonPresent(__instance), __instance._isHouseFightFinished,
+            LocationFightPatches.Current?.Busy == false);
+        if (tick == HouseTick.Wait) return false;
 
-        var fight = LocationFightPatches.Current;
-        if (fight == null || fight.Busy) return false;
-
-        // StartCustomFight can refuse synchronously on this very tick.
-        fight.StartRefused -= OnRefused;
-        fight.StartRefused += OnRefused;
+        // Busy covers a pending or active fight. A refused start can retry once the fight is free.
+        if (tick == HouseTick.StartFight) __instance._isMissionFightInitialized = false;
         return true;
     }
 
-    private static void OnRefused(MissionFightHandler.OnFightEndDelegate callback)
+    internal static HouseTick Classify(bool firstTick, bool sonPresent, bool finished, bool fightFree)
     {
-        if (callback?.Target is not Quest quest || callback != quest.HouseFightFinished) return;
-        quest._isMissionFightInitialized = false;
-        var fight = LocationFightPatches.Current;
-        if (fight != null) fight.StartRefused -= OnRefused;
-    }
-
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMissionEnded))]
-    [HarmonyPrefix]
-    private static void MissionEnded(IMission mission)
-    {
-        var fight = (mission as Mission)?.MissionBehaviors?.OfType<ILocationFightSource>().FirstOrDefault()?.Fight;
-        if (fight != null) fight.StartRefused -= OnRefused;
+        // Vanilla uses Agents.First to calm the son, even on a return visit after a win.
+        if (firstTick && !sonPresent) return HouseTick.Wait;
+        if (finished) return firstTick ? HouseTick.CalmSon : HouseTick.Wait;
+        return fightFree ? HouseTick.StartFight : HouseTick.Wait;
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.HouseFightFinished))]
     [HarmonyPrefix]
     private static bool FightFinished(Quest __instance, bool isPlayerSideWon)
     {
-        var fight = LocationFightPatches.Current;
-        if (fight != null) fight.StartRefused -= OnRefused;
-
         // The quest can be cancelled while the starter is waiting for admission or still fighting.
         if (!__instance.IsOngoing) return false;
         if (!isPlayerSideWon) return true;

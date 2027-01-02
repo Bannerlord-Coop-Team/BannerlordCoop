@@ -1,6 +1,8 @@
 ﻿using Common;
+using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -16,6 +18,19 @@ namespace GameInterface.Services.Issues.Quests.ProdigalSon.Patches;
 [HarmonyPatch]
 internal class ProdigalSonHousePatches
 {
+    [HarmonyPatch(typeof(Quest), nameof(Quest.BeforeMissionOpened))]
+    [HarmonyPrefix]
+    private static void CaptureHouse(Quest __instance, out IDisposable __state)
+    {
+        __state = null;
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters))
+            __state = characters.Capture(__instance, () => __instance.IsOngoing);
+    }
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.BeforeMissionOpened))]
+    [HarmonyFinalizer]
+    private static void FinishCapture(IDisposable __state) => __state?.Dispose();
+
     [HarmonyPatch(typeof(DefaultSettlementAccessModel), nameof(DefaultSettlementAccessModel.CanMainHeroAccessLocation))]
     [HarmonyPostfix]
     private static void AllowEntry(Settlement settlement, string locationId, ref bool __result)
