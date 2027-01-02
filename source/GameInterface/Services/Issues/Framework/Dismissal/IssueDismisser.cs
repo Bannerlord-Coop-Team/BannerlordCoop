@@ -19,8 +19,13 @@ internal class IssueDismisser : IIssueDismisser
     private static readonly ILogger Logger = LogManager.GetLogger<IssueDismisser>();
 
     private readonly IIssueResolver issues;
+    private readonly IQuestHeroCleanup questHeroes;
 
-    public IssueDismisser(IIssueResolver issues) => this.issues = issues;
+    public IssueDismisser(IIssueResolver issues, IQuestHeroCleanup questHeroes)
+    {
+        this.issues = issues;
+        this.questHeroes = questHeroes;
+    }
 
     public void Dismiss(IssueBase issue)
     {
@@ -41,6 +46,8 @@ internal class IssueDismisser : IIssueDismisser
             }
         }
 
+        // The quests-off purge runs without the IssueFinalized patch.
+        questHeroes.Dismiss(issue);
         issue.IssueFinalized();
     }
 

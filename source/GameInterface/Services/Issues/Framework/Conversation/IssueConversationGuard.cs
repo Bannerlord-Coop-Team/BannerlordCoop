@@ -71,15 +71,43 @@ internal sealed class IssueConversationGuard : IIssueConversationGuard
         }
     }
 
+    // DoOption defers the giver's answer until OnConversationActivate.
+    public void PauseOffer(Hero giver)
+    {
+        if (IsTalkingTo(giver)) Campaign.Current.ConversationManager.OnConversationDeactivate();
+    }
+
+    public void ResumeOffer(Hero giver)
+    {
+        if (IsTalkingTo(giver)) Campaign.Current.ConversationManager.OnConversationActivate();
+    }
+
+    public void CloseOffer(Hero giver)
+    {
+        var conversation = Campaign.Current.ConversationManager;
+        // A forced exit must not continue the option in the next conversation.
+        conversation._executeDoOptionContinue = false;
+        if (!IsTalkingTo(giver)) return;
+
+        EndUnavailableAccept(giver);
+        conversation.EndConversation();
+    }
+
+    private static bool IsTalkingTo(Hero giver)
+    {
+        var conversation = Campaign.Current?.ConversationManager;
+        return conversation?.IsConversationInProgress == true && conversation.OneToOneConversationHero == giver;
+    }
+
     public void EndUnavailableAccept(Hero issueOwner)
     {
         MBInformationManager.AddQuickInformation(new TextObject(
             "{=str_coop_issue_quest_unavailable}This issue is no longer available as a quest."));
 
         // Vanilla ends the conversation after a player line whose output is close_window
-        var conversation = Campaign.Current?.ConversationManager;
-        if (conversation?.IsConversationInProgress == true && conversation.OneToOneConversationHero == issueOwner)
+        if (IsTalkingTo(issueOwner))
         {
+            var conversation = Campaign.Current.ConversationManager;
             conversation.ActiveToken = conversation.GetStateIndex("close_window");
         }
     }

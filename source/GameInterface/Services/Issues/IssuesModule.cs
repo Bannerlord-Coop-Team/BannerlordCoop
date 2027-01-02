@@ -74,6 +74,7 @@ internal class IssuesModule : Module
         builder.RegisterType<MerchantOutlawsHourlyTick>().As<IMerchantOutlawsHourlyTick>().InstancePerDependency();
         builder.Register(context => context.Resolve<LordSolutionCoordinator>()).As<ILordSolutionCoordinator>();
         builder.Register(context => context.Resolve<FinalizationCoordinator>()).As<IIssueFinalizationReplay>();
+        builder.RegisterType<QuestHeroAcceptCoordinator>().As<IQuestHeroAcceptCoordinator>().SingleInstance();
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
@@ -96,6 +97,7 @@ internal class IssuesModule : Module
         builder.RegisterType<LordsNeedsTutorService>().As<ILordsNeedsTutorService>().InstancePerDependency();
         builder.RegisterType<LordsNeedsTutorProgress>().As<ILordsNeedsTutorProgress>().InstancePerDependency();
         builder.RegisterType<TutorFarewellConversation>().As<ITutorFarewellConversation>().InstancePerDependency();
+        builder.RegisterType<QuestHeroCleanup>().As<IQuestHeroCleanup>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<IssueJournalCloser>().As<IIssueJournalCloser>().InstancePerDependency();
         builder.RegisterType<OwnerQuestJournalReplayer>().As<IOwnerQuestJournalReplayer>().InstancePerDependency();

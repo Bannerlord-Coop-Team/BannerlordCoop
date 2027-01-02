@@ -15,7 +15,7 @@ internal static class QuestHeroCreationPatch
     private static bool Prefix(ref Hero __result)
     {
         if (ModInformation.IsServer || !GameThread.Instance.IsGameThread || !AllowedThread.IsThisThreadAllowed() ||
-            !ContainerProvider.TryResolve<IQuestSolutionAcceptCoordinator>(out var coordinator) ||
+            !ContainerProvider.TryResolve<IQuestHeroAcceptCoordinator>(out var coordinator) ||
             !coordinator.TryTakeQuestHero(out var hero)) return true;
 
         __result = hero;
