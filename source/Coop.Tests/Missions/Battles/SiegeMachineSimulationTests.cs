@@ -315,7 +315,7 @@ public class SiegeMachineSimulationTests : IDisposable
             var pending = ReadField<Dictionary<int, NetworkSiegeMachineState>>(replicator, "pendingByMachineId");
             Assert.Single(pending);
             Assert.False(SiegeMissionAuthorityGate.TryGetRemoteAim(id, out _, out _));
-            var animations = ReadField<Dictionary<int, int>>(replicator, "peerWeaponState");
+            var animations = ReadField<Dictionary<int, int>>(replicator, "remoteWeaponState");
             Assert.Empty(animations);
 
             ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = machine;
@@ -354,7 +354,8 @@ public class SiegeMachineSimulationTests : IDisposable
         using var mission = new MissionCurrentScope().AsSiegeBattle();
         using var broker = new TestMessageBroker();
         var messages = new List<IMessage>();
-        using var successor = CreateReplica("us", false, 5, broker, messages);
+        using var successor = CreateReplica("us", false, 5, broker, messages,
+            weaponPresentation: new RangedSiegeWeaponPresentation());
         var weapon = Uninitialized<Ballista>();
         AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(weapon, new MissionObjectId(22, false));
         ((ICollection<MissionObject>)mission.Instance.MissionObjects).Add(weapon);

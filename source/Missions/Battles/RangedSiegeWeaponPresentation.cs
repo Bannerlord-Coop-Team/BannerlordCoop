@@ -1,12 +1,15 @@
 ﻿using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Missions.Battles;
 
-/// <summary>[Game thread] The animations and stand-in shooter a client that does not simulate a ranged siege weapon
-/// shows its owner's state and shots with, shared by the siege and ship weapon replicators.</summary>
+/// <summary>[Game thread] Shows replicated shots and animations and resumes native simulation on takeover.</summary>
 public interface IRangedSiegeWeaponPresentation
 {
+    /// <summary>[Game thread] Resume a transferred round without replaying a shot or spending another bolt.</summary>
+    void ResumeFromState(RangedSiegeWeapon weapon, WeaponState lastState);
+
     /// <summary>[Game thread] The arm animation a non-simulating client plays when a ranged weapon enters a replicated state.</summary>
     void PlayWeaponStateAnimation(RangedSiegeWeapon rangedWeapon, RangedSiegeWeapon.WeaponState weaponState);
 
@@ -20,6 +23,43 @@ public interface IRangedSiegeWeaponPresentation
 /// <inheritdoc cref="IRangedSiegeWeaponPresentation"/>
 public class RangedSiegeWeaponPresentation : IRangedSiegeWeaponPresentation
 {
+    internal static WeaponState GetResumeState(WeaponState lastState, bool isBallista)
+    {
+        // A ballista waits for a click to reload and spends a bolt on entering Idle.
+        if (isBallista)
+        {
+            return lastState switch
+            {
+                WeaponState.Idle or WeaponState.WaitingBeforeIdle or WeaponState.LoadingAmmo => lastState,
+                WeaponState.WaitingBeforeProjectileLeaving or WeaponState.Shooting or WeaponState.WaitingAfterShooting
+                    => WeaponState.WaitingAfterShooting,
+                _ => WeaponState.WaitingBeforeReloading
+            };
+        }
+
+        // The crew has already placed the boulder at WaitingBeforeIdle.
+        return lastState switch
+        {
+            WeaponState.Idle or WeaponState.WaitingBeforeIdle => WeaponState.Idle,
+            WeaponState.LoadingAmmo => WeaponState.LoadingAmmo,
+            _ => WeaponState.WaitingBeforeReloading
+        };
+    }
+
+    /// <inheritdoc/>
+    public void ResumeFromState(RangedSiegeWeapon weapon, WeaponState lastState)
+    {
+        // The State setter would replay the transition, including the shot or ammo consumption.
+        if (weapon is Ballista ballista) ballista._changeToState = WeaponState.Invalid;
+        weapon._state = GetResumeState(lastState, weapon is Ballista);
+        weapon.AttackClickWillReload = weapon.State == WeaponState.WaitingAfterShooting;
+        weapon._animationTimeElapsed = 0f;
+        weapon.ReloaderAgent = null;
+        weapon.ReloaderAgentOriginalPoint = null;
+        weapon.SetActivationLoadAmmoPoint(weapon.State == WeaponState.LoadingAmmo);
+        weapon.Projectile?.SetVisibleSynched(weapon.State is WeaponState.Idle or WeaponState.WaitingBeforeIdle);
+    }
+
     /// <inheritdoc/>
     public void PlayWeaponStateAnimation(RangedSiegeWeapon rangedWeapon, RangedSiegeWeapon.WeaponState weaponState)
     {
