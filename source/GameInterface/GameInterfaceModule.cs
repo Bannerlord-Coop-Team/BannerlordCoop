@@ -55,6 +55,7 @@ using GameInterface.Services.MapEvents.NavalScenarios;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEventSides;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Commands;
@@ -314,6 +315,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ArmyLeaver>().As<IArmyLeaver>().InstancePerDependency();
         builder.RegisterType<PlayerSiegeTargetScoring>().As<IPlayerSiegeTargetScoring>().InstancePerDependency();
         builder.RegisterType<ArmyFormationPositionConvergence>().As<IArmyFormationPositionConvergence>().InstancePerDependency();
+        builder.RegisterType<ScriptedPartyJoinScope>().As<IScriptedPartyJoinScope>().SingleInstance();
         builder.RegisterType<MapEventLoadCleaner>().As<IMapEventLoadCleaner>().InstancePerDependency();
         // Shared so the per tick Update patch reads it from the provider cache.
         builder.RegisterType<StalledMapEventResolver>().As<IStalledMapEventResolver>().InstancePerLifetimeScope();

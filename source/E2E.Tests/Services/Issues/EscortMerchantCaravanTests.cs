@@ -391,11 +391,16 @@ public class EscortMerchantCaravanTests : IDisposable
         });
     }
 
-    [Fact]
-    public void TheCaravanResumesItsPlannedRouteAfterAnotherPlayerTalksToIt()
+    [Theory]
+    [InlineData(AiBehavior.GoToSettlement)]
+    [InlineData(AiBehavior.GoToPoint)]
+    [InlineData(AiBehavior.EngageParty)]
+    public void TheCaravanResumesItsPlannedRouteAfterAnotherPlayerTalksToIt(AiBehavior route)
     {
         Accept();
         const string requestId = "escort-caravan-conversation";
+        var point = new CampaignVec2(new Vec2(20f, 30f), true);
+        var movement = route == AiBehavior.EngageParty ? MoveModeType.Party : MoveModeType.Point;
         var destinationId = environment.CreateRegisteredObject<Settlement>();
         var caravanPartyId = string.Empty;
         var otherPartyId = string.Empty;
@@ -408,12 +413,25 @@ public class EscortMerchantCaravanTests : IDisposable
             Assert.True(Server.ObjectManager.TryGetId(otherParty.Party, out otherPartyId));
 
             QuestOn(Server)._questCaravanMobileParty = caravan;
-            destination.GatePosition = new CampaignVec2(new Vec2(20f, 30f), true);
-            SetPartyAiAction.GetActionForVisitingSettlement(caravan, destination,
-                MobileParty.NavigationType.Default, isFromPort: false, isTargetingPort: false);
+            switch (route)
+            {
+                case AiBehavior.GoToSettlement:
+                    destination.GatePosition = point;
+                    SetPartyAiAction.GetActionForVisitingSettlement(caravan, destination,
+                        MobileParty.NavigationType.Default, isFromPort: false, isTargetingPort: false);
+                    break;
+                case AiBehavior.GoToPoint:
+                    caravan.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+                    break;
+                case AiBehavior.EngageParty:
+                    var target = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+                    target._position = point;
+                    caravan.SetMoveEngageParty(target, MobileParty.NavigationType.Default);
+                    break;
+            }
             caravan.Ai.SetDoNotMakeNewDecisions(true);
             caravan.Ai.CheckPartyNeedsUpdate();
-            Assert.Equal(MoveModeType.Point, caravan.PartyMoveMode);
+            Assert.Equal(movement, caravan.PartyMoveMode);
         });
 
         // Skip the client dialog so the test can end the server hold directly.
@@ -443,11 +461,13 @@ public class EscortMerchantCaravanTests : IDisposable
             // Run the AI update the next tick would, applying the route ReleaseParty queued.
             caravan.Ai.CheckPartyNeedsUpdate();
             Assert.False(caravan.Ai.IsDisabled);
-            Assert.Same(destination, caravan.TargetSettlement);
             Assert.True(caravan.Ai.DoNotMakeNewDecisions);
-            Assert.Equal(AiBehavior.GoToSettlement, caravan.ShortTermBehavior);
-            Assert.Equal(MoveModeType.Point, caravan.PartyMoveMode);
-            Assert.Equal(destination.GatePosition, caravan.MoveTargetPoint);
+            Assert.Equal(route, caravan.ShortTermBehavior);
+            Assert.Equal(movement, caravan.PartyMoveMode);
+            Assert.Equal(point, caravan.MoveTargetPoint);
+            if (route == AiBehavior.GoToSettlement) Assert.Same(destination, caravan.TargetSettlement);
+            if (route == AiBehavior.EngageParty)
+                Assert.Same(Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId), caravan.MoveTargetParty);
         });
     }
 

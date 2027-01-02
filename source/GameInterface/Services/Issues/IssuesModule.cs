@@ -14,6 +14,7 @@ using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Issues.Quests.LadysKnightOut;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble;
+using GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommons;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
@@ -47,6 +48,7 @@ internal class IssuesModule : Module
         builder.RegisterType<IssueEndingClaimRegistry>().As<IIssueEndingClaimRegistry>().SingleInstance();
         builder.RegisterType<IssueEndingCoordinator>().As<IIssueEndingCoordinator>().SingleInstance();
         builder.RegisterType<AlternativeSolutionTroopValidator>().As<IAlternativeSolutionTroopValidator>().InstancePerDependency();
+        builder.Register(context => context.Resolve<QuestPartyCleanup>()).As<IQuestPartyCleanup>();
         builder.Register(context => context.Resolve<AlternativeSolutionCommitments>()).As<IAlternativeSolutionCommitments>();
         builder.Register(context => context.Resolve<AlternativeSolutionPicker>()).As<IAlternativeSolutionPicker>();
         builder.RegisterType<IssueAcceptPreconditions>().As<IIssueAcceptPreconditions>().InstancePerDependency();
@@ -61,6 +63,8 @@ internal class IssuesModule : Module
         builder.RegisterType<CaravanAmbushMapConversation>().As<ICaravanAmbushMapConversation>().InstancePerDependency();
         builder.RegisterType<CaravanAmbushProgress>().As<ICaravanAmbushProgress>().InstancePerLifetimeScope();
         builder.RegisterType<CaravanAmbushWorldEventService>().As<ICaravanAmbushWorldEventService>().InstancePerLifetimeScope();
+        builder.RegisterType<VillageCommonsParties>().As<IVillageCommonsParties>().InstancePerDependency();
+        builder.Register(context => context.Resolve<VillageCommonsWorldEventService>()).As<IVillageCommonsWorldEventService>();
         builder.RegisterType<HeadmanHerdCleanup>().As<IHeadmanHerdCleanup>().SingleInstance();
         builder.RegisterType<IssueCancellationCoordinator>().As<IIssueCancellationCoordinator>().InstancePerLifetimeScope();
         builder.RegisterType<IssueConversationTracker>().As<IIssueConversationTracker>().SingleInstance();

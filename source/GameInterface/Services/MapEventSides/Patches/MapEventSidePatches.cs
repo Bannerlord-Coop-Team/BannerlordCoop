@@ -55,8 +55,10 @@ internal class MapEventSidePatches
 
             // Walk-in joins set MapEventSide without asking CanPartyJoinBattle
             var mobileParty = party?.MobileParty;
-            if (mobileParty != null && !mobileParty.IsPlayerParty() && mobileParty.AttachedTo?.MapEventSide != __instance &&
-                InteractionPatches.IsClosedToAiJoins(__instance.MapEvent))
+            if (mobileParty != null && !mobileParty.IsPlayerParty() &&
+                mobileParty.AttachedTo?.MapEventSide != __instance &&
+                InteractionPatches.IsClosedToAiJoins(__instance.MapEvent) &&
+                !(ContainerProvider.TryResolve<IScriptedPartyJoinScope>(out var joins) && joins.IsJoining(party)))
             {
                 RaidAiInterventionSuppression.BlockJoin(__instance, party);
                 return false;

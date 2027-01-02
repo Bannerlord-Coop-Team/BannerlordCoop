@@ -115,8 +115,8 @@ internal sealed class ConversationPartyTracker : IHandler
         /// <summary>Whether the party's AI was already disabled before the hold, so release preserves that state.</summary>
         public readonly bool WasAiDisabled;
 
-        /// <summary>Whether the party had a scripted settlement route when the engagement began.</summary>
-        public readonly bool PreserveSettlementRoute;
+        /// <summary>Whether the party had a scripted route when the engagement began.</summary>
+        public readonly bool PreserveScriptedRoute;
 
         /// <summary>Conversation request that currently owns this engagement.</summary>
         public readonly string RequestId;
@@ -128,14 +128,14 @@ internal sealed class ConversationPartyTracker : IHandler
             bool engagerIsDefender,
             bool wasAiDisabled,
             string requestId,
-            bool preserveSettlementRoute)
+            bool preserveScriptedRoute)
         {
             EngagerKey = engagerKey;
             EngagerPartyId = engagerPartyId;
             PartyId = partyId;
             EngagerIsDefender = engagerIsDefender;
             WasAiDisabled = wasAiDisabled;
-            PreserveSettlementRoute = preserveSettlementRoute;
+            PreserveScriptedRoute = preserveScriptedRoute;
             RequestId = requestId;
         }
     }
@@ -152,7 +152,7 @@ internal sealed class ConversationPartyTracker : IHandler
         bool wasAiDisabled,
         bool engagerIsDefender = false,
         string requestId = null,
-        bool preserveSettlementRoute = false)
+        bool preserveScriptedRoute = false)
     {
         if (engagerKey == null || partyId == null) return false;
 
@@ -170,7 +170,7 @@ internal sealed class ConversationPartyTracker : IHandler
                     current.EngagerIsDefender || engagerIsDefender,
                     current.WasAiDisabled,
                     requestId,
-                    current.PreserveSettlementRoute);
+                    current.PreserveScriptedRoute);
                 return true;
             }
 
@@ -184,7 +184,7 @@ internal sealed class ConversationPartyTracker : IHandler
                 engagerIsDefender,
                 wasAiDisabled,
                 requestId,
-                preserveSettlementRoute));
+                preserveScriptedRoute));
             isEmpty = false;
             return true;
         }
