@@ -1,5 +1,5 @@
 ﻿using GameInterface.Services.Issues.Framework;
-using GameInterface.Services.Issues.Quests.HeadmanNeedsGrain.Patches;
+using GameInterface.Services.Towns;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
@@ -9,7 +9,7 @@ using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest
 
 namespace GameInterface.Services.Issues.Quests.TheSpyParty.Patches;
 
-/// <summary>Use the grain quest's AutoSync writer so neither success can inline the prosperity setter.</summary>
+/// <summary>Route both success paths through the town's synced prosperity writer.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TheSpyPartyProsperityPatches
@@ -24,5 +24,5 @@ internal class TheSpyPartyProsperityPatches
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
         IssueTranspilerHelper.ReplaceSingleCall(instructions,
             AccessTools.PropertySetter(typeof(Town), nameof(Town.Prosperity)),
-            AccessTools.Method(typeof(HeadmanNeedsGrainProsperityPatches), nameof(HeadmanNeedsGrainProsperityPatches.SetProsperity)));
+            AccessTools.Method(typeof(TownProsperity), nameof(TownProsperity.SetProsperity)));
 }
