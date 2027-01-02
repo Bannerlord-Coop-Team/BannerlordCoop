@@ -1,5 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
@@ -18,8 +19,6 @@ namespace GameInterface.Services.Issues.Quests.LadysKnightOut.Patches;
 [HarmonyPatch]
 internal class LadysKnightOutEventPatches
 {
-    [ThreadStatic]
-    private static Hero warInitiator;
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))]
     [HarmonyPostfix]
     private static void MapEventPostfix(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)
@@ -33,26 +32,13 @@ internal class LadysKnightOutEventPatches
         });
     }
 
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
-    [HarmonyPrefix]
-    private static void CaptureWarInitiator(out Hero __state)
-    {
-        __state = warInitiator;
-        warInitiator = ResolvedMainHeroContext.ResolvedMainHero;
-    }
-
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]
-    [HarmonyFinalizer]
-    private static void RestoreWarInitiator(Hero __state) => warInitiator = __state;
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnWarDeclared))]
     [HarmonyPrefix]
     private static void WarDeclaredPrefix(ref DeclareWarAction.DeclareWarDetail detail)
     {
         if (ModInformation.IsClient) return;
-        var initiator = warInitiator ?? ResolvedMainHeroContext.ResolvedMainHero;
-        if (detail == DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility && initiator != Hero.MainHero)
-            detail = DeclareWarAction.DeclareWarDetail.Default;
+        var initiator = QuestWarInitiatorPatches.Initiator ?? ResolvedMainHeroContext.ResolvedMainHero;
+        detail = QuestWarInitiatorPatches.DetailForOwner(detail, initiator, Hero.MainHero);
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnSettlementLeft))]
