@@ -1,0 +1,5 @@
+/build/
+/results/
+/native/bin/
+/native/obj/
+__pycache__/

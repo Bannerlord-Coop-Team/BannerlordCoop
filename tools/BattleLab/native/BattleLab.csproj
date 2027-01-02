@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(ServerBin)\TaleWorlds.*.dll;$(ServerBin)\Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(CoopBin)\System.*.dll;$(CoopBin)\Microsoft.Bcl.AsyncInterfaces.dll" Private="false" />
+    <Reference Include="$(CoopBin)\0Harmony.dll;$(CoopBin)\Serilog.dll;$(CoopBin)\Missions.dll;$(CoopBin)\GameInterface.dll;$(CoopBin)\Common.dll;$(CoopBin)\protobuf-net.dll;$(CoopBin)\protobuf-net.Core.dll;$(CoopBin)\LiteNetLib.dll;$(CoopBin)\Moq.dll;$(CoopBin)\Castle.Core.dll" Private="false" />
+  </ItemGroup>
+  <!-- Revisions can replace assemblies with older timestamps at the same staged paths. -->
+  <Target Name="TrackStagedReferences" BeforeTargets="CoreCompile">
+    <GetFileHash Files="@(ReferencePath)">
+      <Output TaskParameter="Items" ItemName="HashedReference" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)staged-references.txt"
+                      Lines="@(HashedReference->'%(Identity) %(FileHash)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)staged-references.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

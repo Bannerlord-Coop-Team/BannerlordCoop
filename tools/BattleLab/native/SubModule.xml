@@ -1,0 +1,19 @@
+<Module>
+  <Name value="BattleLab"/>
+  <Id value="BattleLab"/>
+  <Version value="v1.4.8"/>
+  <SingleplayerModule value="true"/>
+  <MultiplayerModule value="false"/>
+  <DependedModules>
+    <DependedModule Id="Native" DependentVersion="v1.4.8"/>
+    <DependedModule Id="SandBoxCore" DependentVersion="v1.4.8"/>
+  </DependedModules>
+  <SubModules>
+    <SubModule>
+      <Name value="BattleLab"/>
+      <DLLName value="BattleLab.dll"/>
+      <SubModuleClassType value="BattleLab.Entry"/>
+    </SubModule>
+  </SubModules>
+  <Xmls/>
+</Module>
