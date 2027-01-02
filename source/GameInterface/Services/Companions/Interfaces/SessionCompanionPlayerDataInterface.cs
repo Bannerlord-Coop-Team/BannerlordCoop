@@ -1,0 +1,93 @@
+﻿using GameInterface.CoopSessionData;
+using GameInterface.Services.Companions.Data;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehavior;
+
+namespace GameInterface.Services.Companions.Interfaces;
+
+/// <summary>
+/// [Server] Grievances are returned as copies, so a change is only kept through UpdateGrievance or AddHeroGrievance
+/// </summary>
+public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
+{
+    void UpdateGrievance(string playerHeroId, Grievance grievance);
+    Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId);
+    void AddHeroGrievance(string playerHeroId, Grievance grievance);
+    CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type);
+    void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time);
+}
+
+internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerDataInterface
+{
+    private readonly ICoopSessionProvider coopSessionProvider;
+    private readonly IGrievanceInterface grievanceInterface;
+
+    private CompanionPlayerData CompanionPlayerData => coopSessionProvider.CoopSession.CompanionPlayerData;
+
+    public SessionCompanionPlayerDataInterface(
+        ICoopSessionProvider coopSessionProvider,
+        IGrievanceInterface grievanceInterface)
+    {
+        this.coopSessionProvider = coopSessionProvider;
+        this.grievanceInterface = grievanceInterface;
+    }
+
+    public void UpdateGrievance(string playerHeroId, Grievance grievance)
+    {
+        if (!CompanionPlayerData.PlayerHeroGrievances.TryGetValue(playerHeroId, out var heroGrievancesData)) return;
+        if (!grievanceInterface.TryConvertGrievanceToGrievanceData(grievance, out var grievanceData)) return;
+
+        heroGrievancesData[grievanceData.GrievingHeroId] = grievanceData;
+    }
+
+    public Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId)
+    {
+        var heroGrievances = new Dictionary<Hero, Grievance>();
+
+        if (!CompanionPlayerData.PlayerHeroGrievances.TryGetValue(playerHeroId, out var heroGrievancesData)) return heroGrievances;
+
+        foreach (var heroGrievanceData in heroGrievancesData)
+        {
+            if (!grievanceInterface.TryConvertGrievanceDataToGrievance(heroGrievanceData.Value, out var grievance)) continue;
+
+            heroGrievances.Add(grievance.GrievingHero, grievance);
+        }
+
+        return heroGrievances;
+    }
+
+    public void AddHeroGrievance(string playerHeroId, Grievance grievance)
+    {
+        if (!grievanceInterface.TryConvertGrievanceToGrievanceData(grievance, out var grievanceData)) return;
+
+        AddPlayerKeys(playerHeroId);
+        CompanionPlayerData.PlayerHeroGrievances[playerHeroId].Add(grievanceData.GrievingHeroId, grievanceData);
+    }
+
+    public CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type)
+    {
+        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType.TryGetValue(playerHeroId, out var nextGrievableTimes)) return CampaignTime.Zero;
+        if (!nextGrievableTimes.TryGetValue(type, out var numTicks)) return CampaignTime.Zero;
+
+        return new CampaignTime(numTicks);
+    }
+
+    public void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time)
+    {
+        AddPlayerKeys(playerHeroId);
+        CompanionPlayerData.PlayerNextGrievableTimeForComplaintType[playerHeroId][type] = time._numTicks;
+    }
+
+    private void AddPlayerKeys(string playerHeroId)
+    {
+        if (!CompanionPlayerData.PlayerHeroGrievances.ContainsKey(playerHeroId))
+        {
+            CompanionPlayerData.PlayerHeroGrievances[playerHeroId] = new Dictionary<string, GrievanceData>();
+        }
+        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType.ContainsKey(playerHeroId))
+        {
+            CompanionPlayerData.PlayerNextGrievableTimeForComplaintType[playerHeroId] = new Dictionary<GrievanceType, long>();
+        }
+    }
+}

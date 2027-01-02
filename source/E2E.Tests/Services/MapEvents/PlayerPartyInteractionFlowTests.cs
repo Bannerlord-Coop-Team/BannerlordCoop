@@ -139,6 +139,22 @@ public class PlayerPartyInteractionFlowTests : PlayerPartyInteractionTestBase
     }
 
     [Fact]
+    public void ClientRequest_PlayerTalkingToOwnParty_DeniesWithoutStartingDialog()
+    {
+        var (client1, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+
+        Server.Call(() => Server.Resolve<ConversationPartyTracker>().BeginOwnPartyConversation(responderPartyId));
+        Server.NetworkSentMessages.Clear();
+
+        RequestInteraction(client1, initiatorPartyId, responderPartyId);
+
+        var denied = Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>().Single();
+        Assert.Equal(ConversationDeniedReason.PlayerUnavailable, denied.Reason);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>());
+    }
+
+    [Fact]
     public void OppositeDirectionInteractionRequest_ForReservedPair_IsIdempotent()
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();

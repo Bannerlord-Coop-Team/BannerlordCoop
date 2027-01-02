@@ -3,6 +3,7 @@ using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Statistics;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Companions;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Incidents;
 using GameInterface.Services.Inventory;
@@ -48,6 +49,7 @@ public interface ICoopSession
     BloodFeudPlayerData BloodFeudPlayerData { get; }
     // The campaign's own UniqueGameId; UniqueGameId above holds the save name.
     string CampaignId { get; }
+    CompanionPlayerData CompanionPlayerData { get; }
 }
 
 [ProtoContract(SkipConstructor = true)]
@@ -110,6 +112,8 @@ public class CoopSession : ICoopSession
     public BloodFeudPlayerData BloodFeudPlayerData { get; }
     [ProtoMember(20)]
     public string CampaignId { get; }
+    [ProtoMember(21)]
+    public CompanionPlayerData CompanionPlayerData { get; }
 
     public CoopSession(
         string uniqueGameId,
@@ -131,7 +135,8 @@ public class CoopSession : ICoopSession
         IncidentsPlayerData incidentsPlayerData = null,
         ViewDataPlayerData viewDataPlayerData = null,
         BloodFeudPlayerData bloodFeudPlayerData = null,
-        string campaignId = null)
+        string campaignId = null,
+        CompanionPlayerData companionPlayerData = null)
     {
         UniqueGameId = uniqueGameId;
         Players = players;
@@ -153,5 +158,6 @@ public class CoopSession : ICoopSession
         ViewDataPlayerData = viewDataPlayerData ?? new ViewDataPlayerData(new());
         BloodFeudPlayerData = bloodFeudPlayerData ?? new BloodFeudPlayerData(new(), new(), new());
         CampaignId = campaignId;
+        CompanionPlayerData = companionPlayerData ?? new CompanionPlayerData(new(), new());
     }
 }

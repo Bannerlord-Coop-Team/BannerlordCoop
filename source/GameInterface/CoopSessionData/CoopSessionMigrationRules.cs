@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.CampaignService.Statistics;
 using GameInterface.Services.Caravans;
+using GameInterface.Services.Companions;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Incidents;
 using GameInterface.Services.Inventory;
@@ -23,6 +24,7 @@ internal static class CoopSessionMigrationRules
 
     public static readonly List<PropertyInfo> ClearWithMigration = new();
 
+    // Please keep extra comments out of the rules to keep this file clean
     static CoopSessionMigrationRules()
     {
         /// Define fields that should transfer existing data to the new player hero id
@@ -59,6 +61,9 @@ internal static class CoopSessionMigrationRules
 
         PreserveWithMigration.Add(AccessTools.Property(typeof(HeroMeetingData), nameof(HeroMeetingData.PlayerLastMeetingTimes)));
 
+        PreserveWithMigration.Add(AccessTools.Property(typeof(CompanionPlayerData), nameof(CompanionPlayerData.PlayerHeroGrievances)));
+        PreserveWithMigration.Add(AccessTools.Property(typeof(CompanionPlayerData), nameof(CompanionPlayerData.PlayerNextGrievableTimeForComplaintType)));
+
         /// Define fields that should have their data cleared
         ClearWithMigration.Add(AccessTools.Property(typeof(CaravansPlayerData), nameof(CaravansPlayerData.PlayerTradeRumorTakenCaravans)));
 
@@ -79,7 +84,6 @@ internal static class CoopSessionMigrationRules
         ClearWithMigration.Add(AccessTools.Property(typeof(AgingPlayerData), nameof(AgingPlayerData.PlayerSuccessions)));
         ClearWithMigration.Add(AccessTools.Property(typeof(AgingPlayerData), nameof(AgingPlayerData.PlayerMarriageOffers)));
 
-        // The heir's party isn't on the dead hero's ferry
         ClearWithMigration.Add(AccessTools.Property(typeof(NavalPlayerData), nameof(NavalPlayerData.PlayerFerryDepartures)));
 
         ClearWithMigration.Add(AccessTools.Property(typeof(PlayerTraitData), nameof(PlayerTraitData.PlayerTraitXp)));
