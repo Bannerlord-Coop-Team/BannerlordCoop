@@ -31,10 +31,9 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private readonly ILocationPuppetSpawner spawner;
     private readonly LocationAlleyChallenge challenge;
     private readonly ILocationConversationAgentGuard conversations;
-    private LocationFightMember[] members = Array.Empty<LocationFightMember>();
+    private readonly LocationFightSpectator spectator;
     private readonly Dictionary<Guid, LocationDespawnReason> casualties = new();
     private readonly Dictionary<Agent, (Team Team, Guid Id)> oldTeams = new();
-    private readonly Dictionary<Guid, LocationFighter> pendingSpawns = new();
     private NetworkLocationFight pending;
     private NetworkLocationFight active;
     private Action<MissionFightHandler.OnFightEndDelegate> start;
@@ -48,7 +47,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     public LocationFight(ILocationSession session, INetwork network, IMessageBroker broker,
         INetworkAgentRegistry registry, ILocationPartyAgentMap party, ILocationAuthorityMigrator migrator,
-        ILocationPuppetSpawner spawner, LocationAlleyChallenge challenge, ILocationConversationAgentGuard conversations)
+        ILocationPuppetSpawner spawner, LocationAlleyChallenge challenge, LocationFightSpectator spectator,
+        ILocationConversationAgentGuard conversations)
     {
         this.session = session;
         this.network = network;
@@ -58,6 +58,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         this.migrator = migrator;
         this.spawner = spawner;
         this.challenge = challenge;
+        this.spectator = spectator;
         this.conversations = conversations;
         broker.Subscribe<LocationHostMigrated>(Handle_Migration);
         broker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
@@ -94,18 +95,15 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         GameThread.RunSafe(() =>
         {
             if (disposed) return;
-            var updated = roster.Members ?? Array.Empty<LocationFightMember>();
-            foreach (var old in members)
-                if (!updated.Any(m => m.AgentId == old.AgentId)) pendingSpawns.Remove(old.AgentId);
-            members = updated;
-            foreach (var fighter in roster.Results ?? Array.Empty<LocationFighter>())
-                ApplyOrBuffer(fighter, ended: true);
+            spectator.ApplyRoster(roster);
         }, context: nameof(Handle_Roster));
     }
 
+    private bool IsDead(Guid id) => casualties.ContainsKey(id) || spectator.IsDead(id);
+
     public void Challenge(Alley alley, Action openingHit = null)
     {
-        if (!Busy) challenge.Begin(alley, openingHit, members, casualties.ContainsKey);
+        if (!Busy) challenge.Begin(alley, openingHit, spectator.Members, IsDead);
     }
 
     private void Handle_Migration(MessagePayload<LocationHostMigrated> payload)
@@ -187,13 +185,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             if (message.IsOver && active?.FightId != message.FightId) return;
             if (message.State == LocationFightState.Start && active?.FightId == message.FightId) return;
             active = message;
-            bool ended = message.IsOver;
-            foreach (var fighter in message.Fighters)
-            {
-                if (!ended) spawner.SetFighting(fighter.AgentId, true);
-                ApplyOrBuffer(fighter, ended);
-            }
-            if (ended) Release();
+            spectator.Apply(message, Borrow);
+            if (message.IsOver) Release();
         }, context: nameof(Handle_Fight));
     }
 
@@ -253,13 +246,10 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             if (!registry.TryGetAgentInfo(fighter.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive())
                 return false;
 
-            var agent = info.Agent;
-            oldTeams[agent] = (agent.Team, fighter.AgentId);
             spawner.SetFighting(info.AgentId, true);
-            Prepare(agent);
-            if (fighter.IsNpc) migrator.TransferNpc(info, message.StarterId);
+            Borrow(info, fighter);
             // Revive settlement AI first. A pre-existing alarmed group would skip adding the settlement behaviors.
-            agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
+            info.Agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
         }
         return true;
     }
@@ -324,17 +314,11 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             network.SendAll(pending.WithState(LocationFightState.Cancelled));
             RefusePending("Timed out waiting for grant of");
         }
-        if (challenge.Waiting) challenge.Tick(active != null, members, casualties.ContainsKey);
+        if (challenge.Waiting) challenge.Tick(active != null, spectator.Members, IsDead);
         if (active != null && session.IsOwn(active.StarterId))
             Report(LocationFightState.Progress);
 
-        // The campaign channel can beat both party join info and the budgeted NPC spawn batches.
-        if (pendingSpawns.Count == 0) return;
-        foreach (var fighter in pendingSpawns.Values.ToArray())
-        {
-            bool ended = active == null || !active.Fighters.Any(f => f.AgentId == fighter.AgentId);
-            if (ApplySpectator(fighter, ended)) pendingSpawns.Remove(fighter.AgentId);
-        }
+        spectator.Tick(active, Borrow);
     }
 
     // Agent.Die can deregister the victim before the next health report.
@@ -395,42 +379,14 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         return changed;
     }
 
-    private void Prepare(Agent agent)
+    private bool Borrow(CoopAgentInfo info, LocationFighter fighter)
     {
+        var agent = info.Agent;
+        if (oldTeams.ContainsKey(agent)) return false;
+        oldTeams.Add(agent, (agent.Team, fighter.AgentId));
         conversations.EndConversationWithAgent(agent);
         if (agent.IsUsingGameObject) agent.StopUsingGameObject(isSuccessful: false);
-    }
-
-    private void ApplyOrBuffer(LocationFighter fighter, bool ended)
-    {
-        if (fighter.IsCasualty) casualties[fighter.AgentId] = fighter.RemovalReason;
-        if (ApplySpectator(fighter, ended)) pendingSpawns.Remove(fighter.AgentId);
-        else pendingSpawns[fighter.AgentId] = fighter;
-    }
-
-    private bool ApplySpectator(LocationFighter fighter, bool ended)
-    {
-        if (spawner.IsTombstoned(fighter.AgentId)) return true;
-        if (fighter.IsCasualty)
-        {
-            spawner.Despawn(fighter.AgentId, fighter.RemovalReason);
-            return true;
-        }
-        if (fighter.Health <= 0) return true;
-
-        if (!registry.TryGetAgentInfo(fighter.AgentId, out var info)) return false;
-        var agent = info.Agent;
-        if (agent == null || !agent.IsActive()) return true;
-
-        if (!ended && !oldTeams.ContainsKey(agent))
-        {
-            oldTeams.Add(agent, (agent.Team, fighter.AgentId));
-            Prepare(agent);
-            if (fighter.IsNpc) migrator.TransferNpc(info, active.StarterId);
-            agent.SetTeam(fighter.PlayerSide ? Mission.Current.PlayerTeam : Mission.Current.PlayerEnemyTeam, sync: false);
-        }
-        agent.HealthLimit = fighter.HealthLimit;
-        agent.Health = fighter.Health;
+        if (fighter.IsNpc) migrator.TransferNpc(info, active.StarterId);
         return true;
     }
 
