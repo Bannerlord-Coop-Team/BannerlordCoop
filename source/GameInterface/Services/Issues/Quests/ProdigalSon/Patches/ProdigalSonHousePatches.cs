@@ -1,6 +1,5 @@
 ﻿using Common;
 using GameInterface.Services.Locations;
-using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using System;
 using System.Linq;
@@ -58,8 +57,9 @@ internal class ProdigalSonHousePatches
     [HarmonyPrefix]
     private static bool FinalizeQuest(Quest __instance)
     {
-        if (ModInformation.IsClient)
-            LocationFightPatches.Current?.WithdrawPending(__instance.HouseFightFinished);
+        // A war or timeout can end the rescue before the fight reports its result.
+        if (ModInformation.IsClient && ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry))
+            registry.Current?.Cancel(__instance.HouseFightFinished);
         return false;
     }
 

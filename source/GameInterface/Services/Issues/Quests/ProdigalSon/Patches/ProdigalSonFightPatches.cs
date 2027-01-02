@@ -2,7 +2,6 @@
 using Common.Logging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations.Patches;
-using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using Serilog;
 using System.Linq;
@@ -35,9 +34,10 @@ internal class ProdigalSonFightPatches
         if (ModInformation.IsClient && ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters) &&
             !characters.Ready(__instance)) return false;
 
+        var fightFree = ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) &&
+            registry.Current?.Busy == false;
         var firstTick = __instance._isFirstMissionTick;
-        var tick = Classify(firstTick, firstTick && IsSonPresent(__instance), __instance._isHouseFightFinished,
-            LocationFightPatches.Current?.Busy == false);
+        var tick = Classify(firstTick, firstTick && IsSonPresent(__instance), __instance._isHouseFightFinished, fightFree);
         if (tick == HouseTick.Wait) return false;
 
         // Busy covers a pending or active fight. A refused start can retry once the fight is free.
