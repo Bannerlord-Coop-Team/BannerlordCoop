@@ -6,7 +6,6 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.ArtisanProducts;
 using GameInterface.Services.Players;
-using GameInterface.Services.GameDebug.Messages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -382,48 +381,30 @@ public class ArtisanProductsTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void LordRefusal_WhenEligibilityChangesReportsTheRefusalAndAllowsAnotherChoice(bool loseInfluence)
+    public void LordRefusal_KeepsTheDecreeAfterLosingInfluenceOrTheTown(bool loseInfluence)
     {
         Owner.Call(() => Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue.StartIssueWithLordSolution());
-        var originalClan = Server.GetRegisteredObject<Clan>(clanId);
+        var expectedInfluence = 0f;
         var replacementClanId = environment.CreateRegisteredObject<Clan>();
         Server.Call(() =>
         {
+            var originalClan = Server.GetRegisteredObject<Clan>(clanId);
             using (new AllowedThread())
             {
                 if (loseInfluence) originalClan.Influence = 0;
                 else Server.GetRegisteredObject<Town>(townId)._ownerClan = Server.GetRegisteredObject<Clan>(replacementClanId);
             }
+            expectedInfluence = originalClan.Influence - Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue.NeededInfluenceForLordSolution;
         });
         var gold = OwnerGold();
-        var influence = originalClan.Influence;
         Owner.Call(() => Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Single(Owner.InternalMessages.GetMessages<NetworkLordSolutionRejected>());
-        Assert.Empty(Other.InternalMessages.GetMessages<NetworkLordSolutionRejected>());
-        Assert.Single(Owner.InternalMessages.GetMessages<SendInformationMessage>(), message =>
-            message.Text.Contains("lord solution decision could not be applied"));
-        Assert.DoesNotContain(Other.InternalMessages.GetMessages<SendInformationMessage>(), message =>
-            message.Text.Contains("lord solution decision could not be applied"));
-        Server.Call(() =>
-        {
-            Assert.Equal(influence, originalClan.Influence);
-            Assert.True(Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IsSolvingWithLordSolution);
-        });
-        Assert.Equal(gold, OwnerGold());
-        Owner.Call(() =>
-        {
-            var issue = Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
-            Assert.True(issue.IsSolvingWithLordSolution);
-            Assert.False(Owner.Resolve<ILordSolutionCoordinator>().IsDecisionPending(issue));
-        });
-        Other.Call(() => Assert.Empty(Other.GetRegisteredObject<Hero>(scenario.NotableId).Issue.JournalEntries));
-        Owner.Call(() => Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer());
-        Owner.Call(() => Assert.Null(Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue));
-        Assert.Equal(gold, OwnerGold());
+
         var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.LordAcceptedCounterOffer, finalized.Outcome);
+        Assert.Equal(IssueOutcome.LordRefusedCounterOffer, finalized.Outcome);
+        Assert.True(OwnerGold() > gold);
+        Server.Call(() => Assert.Equal(expectedInfluence, Server.GetRegisteredObject<Clan>(clanId).Influence));
+        foreach (var instance in new[] { Server, Owner, Other })
+            instance.Call(() => Assert.Null(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue));
     }
 
     [Fact]

@@ -154,13 +154,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                             issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
                             break;
                         case LordSolutionOperation.RefuseCounterOffer:
-                            // Refusal charges influence and pays gold after the delayed merchant conversation.
-                            if (!issue.LordSolutionCondition(out _) ||
-                                (issue.CounterOfferHero != null && Clan.PlayerClan.Influence < issue.NeededInfluenceForLordSolution))
-                            {
-                                Reject(peer, data);
-                                return;
-                            }
+                            // Vanilla checks eligibility when the decree starts and charges influence here.
                             issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer();
                             break;
                         default:
@@ -191,7 +185,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
     {
         var message = data.Operation == LordSolutionOperation.Start
             ? "The lord solution could not be accepted. Check your influence and speak to the issue giver again."
-            : "The lord solution decision could not be applied. Check your influence and try again.";
+            : "The lord solution decision could not be applied. Please try again.";
         network.Send(peer, new SendInformationMessage(message));
         if (data.Operation != LordSolutionOperation.Start)
             network.Send(peer, new NetworkLordSolutionRejected(data.IssueOwnerId, data.IssueId));
