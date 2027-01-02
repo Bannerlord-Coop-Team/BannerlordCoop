@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 
@@ -14,6 +14,13 @@ public enum LocationDespawnReason : byte
 
     /// <summary>The owner reported AgentState.Unconscious.</summary>
     Unconscious = 2,
+}
+
+/// <summary>Removals that need a fallen agent on the other clients.</summary>
+public static class LocationDespawnReasonExtensions
+{
+    public static bool IsCasualty(this LocationDespawnReason reason)
+        => reason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious;
 }
 
 /// <summary>

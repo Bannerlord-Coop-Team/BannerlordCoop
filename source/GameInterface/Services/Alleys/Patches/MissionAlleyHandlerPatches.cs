@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.Alleys.Messages;
-using GameInterface.Services.Locations.Patches;
+using GameInterface.Services.Locations;
 using HarmonyLib;
 using SandBox;
 using SandBox.Missions.AgentBehaviors;
@@ -29,7 +29,7 @@ internal class MissionAlleyHandlerPatches
     private static bool StartCommonAreaBattlePrefix(TaleWorlds.CampaignSystem.Settlements.Alley alley)
     {
         if (ModInformation.IsServer) return true;
-        var fight = LocationFightPatches.Current;
+        var fight = ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) ? registry.Current : null;
         if (fight != null && !fight.CollectingAlley)
         {
             fight.Challenge(alley);
@@ -44,14 +44,15 @@ internal class MissionAlleyHandlerPatches
 
     [HarmonyPrefix]
     [HarmonyPatch("CheckAndTriggerConversationWithRivalThug")]
-    private static bool CheckConversationPrefix() => LocationFightPatches.Current?.Busy != true;
+    private static bool CheckConversationPrefix()
+        => !ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) || registry.Current?.Busy != true;
 
     [HarmonyPrefix]
     [HarmonyPatch("EndFight")]
     private static void EndFightPrefix()
     {
         // A guard puppet still ends the fight by proximity but has no local FightBehavior to disable.
-        if (LocationFightPatches.Current != null)
+        if (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current != null)
             MissionAlleyHandler._guardAgents.RemoveAll(agent => agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator
                 ?.GetBehaviorGroup<AlarmedBehaviorGroup>()?.GetBehavior<FightBehavior>() == null);
     }

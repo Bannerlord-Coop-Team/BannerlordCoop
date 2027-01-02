@@ -33,6 +33,9 @@ public interface ILocationSession
     /// </summary>
     int HostEpoch { get; }
 
+    /// <summary>Zero-based authority revision. Spawns before the first assignment start at zero.</summary>
+    long AuthorityRevision { get; }
+
     /// <summary>
     /// Record the location instance on entry. Returns false (and changes nothing) when the session has
     /// already begun — the entry patches can fire more than once per visit, and the mission must connect once.
@@ -76,6 +79,8 @@ public class LocationSession : ILocationSession
     public int HostEpoch => InstanceId != null && hostRegistry.TryGet(InstanceId, out var assignment)
         ? assignment.Epoch
         : 0;
+
+    public long AuthorityRevision => System.Math.Max(0, HostEpoch - 1L);
 
     public bool TryBegin(string instanceId)
     {

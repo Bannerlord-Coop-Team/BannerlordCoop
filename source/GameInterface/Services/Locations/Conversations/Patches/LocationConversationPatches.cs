@@ -1,11 +1,12 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.Locations.Messages.Conversation;
-using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
+using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade;
@@ -19,6 +20,8 @@ namespace GameInterface.Services.Locations.Conversations.Patches;
 [HarmonyPatch]
 internal static class LocationConversationPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(LocationConversationPatches));
+
     [HarmonyPatch(typeof(MissionConversationLogic), nameof(MissionConversationLogic.OnAgentInteraction))]
     [HarmonyPrefix]
     static bool OnAgentInteractionPrefix(MissionConversationLogic __instance, Agent userAgent, Agent agent)
@@ -40,9 +43,17 @@ internal static class LocationConversationPatches
     internal static void RequestScriptedConversation(Agent agent, Func<bool> stillWanted)
     {
         var mission = Mission.Current;
-        if (!ModInformation.IsClient || mission == null || agent == null || agent._isDeleted || stillWanted == null ||
-            !TryGetLockTarget(agent, out var locationId, out var characterId) ||
-            !ContainerProvider.TryResolve<ILocationConversationClientState>(out var state)) return;
+        if (!ModInformation.IsClient || mission == null || agent == null || agent._isDeleted || stillWanted == null) return;
+        if (!TryGetLockTarget(agent, out var locationId, out var characterId))
+        {
+            Logger.Warning("Cannot start scripted conversation with {Character}, no lock target", agent.Character?.StringId);
+            return;
+        }
+        if (!ContainerProvider.TryResolve<ILocationConversationClientState>(out var state))
+        {
+            Logger.Warning("Cannot start scripted conversation with {Character}, no conversation state", agent.Character?.StringId);
+            return;
+        }
 
         state.QueueScripted(agent, locationId, characterId, () => Mission.Current == mission &&
             stillWanted() && !agent._isDeleted && agent.IsActive());
@@ -54,7 +65,8 @@ internal static class LocationConversationPatches
     {
         if (!ModInformation.IsClient || !ContainerProvider.TryResolve<ILocationConversationClientState>(out var state) ||
             !state.HasScripted || state.HasPendingOrHeld || __instance.ConversationManager?.IsConversationInProgress != false ||
-            LocationFightPatches.Current?.Busy == true || Agent.Main?.IsActive() != true) return;
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
+            Agent.Main?.IsActive() != true) return;
 
         if (state.TryBeginScripted(Mission.Current.CurrentTime, out var request))
             MessageBroker.Instance.Publish(request.Agent,
@@ -118,8 +130,9 @@ internal static class LocationConversationPatches
         var conversationManager = Campaign.Current?.ConversationManager;
 
         if (logic == null || conversationManager == null || conversationManager.IsConversationInProgress ||
-            LocationFightPatches.Current?.Busy == true || pending.Agent == null || pending.Agent._isDeleted ||
-            !pending.Agent.IsActive() || (pending.StillWanted != null &&
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
+            pending.Agent == null || pending.Agent._isDeleted ||
+            !pending.Agent.IsActive() || (pending.IsScripted &&
                 (Agent.Main?.IsActive() != true || !pending.StillWanted())))
         {
             MessageBroker.Instance.Publish(null, new LocationConversationEnded());
@@ -137,13 +150,5 @@ internal static class LocationConversationPatches
             MessageBroker.Instance.Publish(null, new LocationConversationEnded());
             throw;
         }
-    }
-
-    internal static bool CancelPending(
-        ILocationConversationClientState state,
-        int generation)
-    {
-        // Only a manual request needs a busy message. Scripted approaches retry on a later mission tick.
-        return state != null && state.TryTakePending(generation, out var pending) && pending.StillWanted == null;
     }
 }
