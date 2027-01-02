@@ -78,6 +78,7 @@ public sealed partial class MangonelLoadReplicationTests
     [InlineData(WeaponState.LoadingAmmo, 1, WeaponState.LoadingAmmo)]
     [InlineData(WeaponState.Shooting, 0, WeaponState.WaitingBeforeReloading)]
     [InlineData(WeaponState.WaitingBeforeIdle, 0, WeaponState.Idle)]
+    [InlineData(WeaponState.Idle, 0, WeaponState.Idle)]
     public void TrebuchetGrant_TransfersTheRoundSeparatelyFromThePile(WeaponState phase, int loose, WeaponState expected)
     {
         var host = SupplyReplica("host", trebuchet: true);
