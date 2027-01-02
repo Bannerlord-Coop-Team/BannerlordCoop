@@ -1,32 +1,33 @@
-using HarmonyLib;
+﻿using HarmonyLib;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
 /// <summary>
-/// Disables PVP in coop location missions (tavern/indoor, town centre, castle courtyard, village): a blow whose
-/// victim or attacker is a remote player's puppet is suppressed before the engine applies it. Locations sync
-/// presence and movement but have NO damage routing (unlike coop field battles, where
-/// <see cref="MapEvents.Patches.BattleBlowInterceptPatch"/> routes a puppet blow to its owner), so an applied
-/// blow would be local-only: the victim's owner never hears about it and the "dead" player keeps walking on
-/// every other client. Remote players spawn as puppets with <see cref="AgentControllerType.None"/>
-/// (<c>CoopLocationsController.SpawnAgent</c>); native NPCs are AI/Player-controlled and take blows as usual,
-/// so brawling with the locals still works — just not with other players. The attacker side is guarded too:
-/// a puppet's replicated attack animation still produces real melee hits on this client, which would otherwise
-/// damage the local player.
+/// Block blows involving puppets. Only the starter turns the fighting NPCs back into AI.
 /// </summary>
 [HarmonyPatch(typeof(Agent), nameof(Agent.RegisterBlow))]
 internal class LocationPvpBlockPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(Agent __instance, Blow blow)
+    private static bool Prefix(Agent __instance, Blow blow, in AttackCollisionData collisionData)
     {
         var mission = Mission.Current;
         if (!LocationMissionTracker.IsLocationMission(mission)) return true;
 
+        var attacker = blow.OwnerId == -1 ? null : mission.FindAgentWithIndex(blow.OwnerId);
+        var fight = ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) ? registry.Current : null;
+        if (fight != null)
+        {
+            if (fight.Busy) return fight.CanHit(attacker, __instance);
+
+            if (LocationFightPatches.TryChallengeWithOpeningHit(fight, attacker, __instance, blow, collisionData))
+                return false;
+        }
+
         if (IsRemotePlayerPuppet(__instance)) return false;
-        if (IsRemotePlayerPuppet(mission.FindAgentWithIndex(blow.OwnerId))) return false;
+        if (IsRemotePlayerPuppet(attacker)) return false;
 
         return true;
     }

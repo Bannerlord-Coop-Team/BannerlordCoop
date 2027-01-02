@@ -1,0 +1,410 @@
+﻿using Common;
+using Common.Logging;
+using Common.Network;
+using Coop.Api.Messaging;
+using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Conversations;
+using Missions.Messages;
+using SandBox;
+using SandBox.Missions.AgentBehaviors;
+using SandBox.Missions.MissionLogics;
+using Serilog;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
+
+namespace Missions.Locations;
+
+/// <summary>Runs the granted fight on its starter. Other clients animate the same agents without running the callback.</summary>
+internal sealed class LocationFight : ILocationFight, IDisposable
+{
+    private static readonly ILogger Logger = LogManager.GetLogger<LocationFight>();
+    private readonly ILocationSession session;
+    private readonly INetwork network;
+    private readonly IMessageBroker broker;
+    private readonly INetworkAgentRegistry registry;
+    private readonly ILocationPartyAgentMap party;
+    private readonly ILocationAuthorityMigrator migrator;
+    private readonly ILocationPuppetSpawner spawner;
+    private readonly LocationAlleyChallenge challenge;
+    private readonly ILocationConversationAgentGuard conversations;
+    private readonly LocationFightSpectator spectator;
+    private readonly Dictionary<Guid, LocationDespawnReason> casualties = new();
+    private readonly Dictionary<Agent, (Team Team, Guid Id)> oldTeams = new();
+    private NetworkLocationFight pending;
+    private NetworkLocationFight active;
+    private Action<MissionFightHandler.OnFightEndDelegate> start;
+    private MissionFightHandler.OnFightEndDelegate finish;
+    private MissionFightHandler.OnFightEndDelegate activeFinish;
+    private Action opener;
+    private float deadline;
+    private const float AdmissionTimeout = 10f;
+    private bool disposed;
+    public event Action<MissionFightHandler.OnFightEndDelegate> StartRefused;
+
+    public LocationFight(ILocationSession session, INetwork network, IMessageBroker broker,
+        INetworkAgentRegistry registry, ILocationPartyAgentMap party, ILocationAuthorityMigrator migrator,
+        ILocationPuppetSpawner spawner, LocationAlleyChallenge challenge, LocationFightSpectator spectator,
+        ILocationConversationAgentGuard conversations)
+    {
+        this.session = session;
+        this.network = network;
+        this.broker = broker;
+        this.registry = registry;
+        this.party = party;
+        this.migrator = migrator;
+        this.spawner = spawner;
+        this.challenge = challenge;
+        this.spectator = spectator;
+        this.conversations = conversations;
+        broker.Subscribe<LocationHostMigrated>(Handle_Migration);
+        broker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
+        broker.Subscribe<NetworkLocationFightRefused>(Handle_Refused);
+        broker.Subscribe<NetworkLocationFight>(Handle_Fight);
+    }
+
+    public bool Busy => !disposed && (challenge.Waiting || pending != null || active != null);
+    public bool CollectingAlley => challenge.CollectingAlley;
+    public bool Starting { get; private set; }
+
+    public void Dispose()
+    {
+        disposed = true;
+        // The native delegate is static and otherwise retains the entire mission after a disconnect.
+        if (active != null && session.IsOwn(active.StarterId))
+            MissionFightHandler._onFightEnd = null;
+        broker.Unsubscribe<LocationHostMigrated>(Handle_Migration);
+        broker.Unsubscribe<NetworkLocationFightRoster>(Handle_Roster);
+        broker.Unsubscribe<NetworkLocationFightRefused>(Handle_Refused);
+        broker.Unsubscribe<NetworkLocationFight>(Handle_Fight);
+    }
+
+    public bool CanHit(Agent attacker, Agent victim)
+    {
+        return active != null && session.IsOwn(active.StarterId) &&
+            oldTeams.ContainsKey(victim) && (attacker == null || oldTeams.ContainsKey(attacker));
+    }
+
+    private void Handle_Roster(MessagePayload<NetworkLocationFightRoster> payload)
+    {
+        var roster = payload.What;
+        if (roster.InstanceId != session.InstanceId) return;
+        GameThread.RunSafe(() =>
+        {
+            if (disposed) return;
+            spectator.ApplyRoster(roster);
+        }, context: nameof(Handle_Roster));
+    }
+
+    private bool IsDead(Guid id) => casualties.ContainsKey(id) || spectator.IsDead(id);
+
+    public void Challenge(Alley alley, Action openingHit = null)
+    {
+        if (!Busy) challenge.Begin(alley, openingHit, spectator.Members, IsDead);
+    }
+
+    private void Handle_Migration(MessagePayload<LocationHostMigrated> payload)
+    {
+        if (disposed || active == null || payload.What.InstanceId != session.InstanceId) return;
+        foreach (var fighter in active.Fighters)
+            if (fighter.IsNpc && registry.TryGetAgentInfo(fighter.AgentId, out var info) && info.Agent?.IsActive() == true)
+                migrator.TransferNpc(info, active.StarterId);
+    }
+
+    public void Request(List<Agent> allies, List<Agent> enemies,
+        Action<MissionFightHandler.OnFightEndDelegate> startFight, MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        if (Busy || !session.HasInstance || Mission.Current.GetMissionBehavior<MissionFightHandler>().IsThereActiveFight())
+        {
+            StartRefused?.Invoke(endFight);
+            return;
+        }
+
+        // Some callers collect everybody on the player's team. Never enlist a visiting player's party.
+        allies.RemoveAll(IsOtherParty);
+        enemies.RemoveAll(IsOtherParty);
+        if (allies.Count == 0 || enemies.Count == 0)
+        {
+            StartRefused?.Invoke(endFight);
+            return;
+        }
+
+        var fighters = new List<LocationFighter>();
+        foreach (var agent in allies.Concat(enemies))
+        {
+            if (agent == null || !agent.IsActive() || !registry.TryGetAgentInfo(agent, out var info))
+            {
+                Logger.Warning("[LocationFight] Cannot start with a missing participant in {InstanceId}", session.InstanceId);
+                StartRefused?.Invoke(endFight);
+                return;
+            }
+            fighters.Add(new LocationFighter(info.AgentId, allies.Contains(agent), agent.Health, agent.HealthLimit,
+                !party.Contains(info.AgentId)));
+        }
+
+        deadline = Mission.Current.CurrentTime + AdmissionTimeout;
+        opener = challenge.OpeningHit;
+        start = startFight;
+        finish = endFight;
+        pending = new NetworkLocationFight(session.InstanceId, Guid.NewGuid(), session.OwnControllerId,
+            fighters.ToArray(), LocationFightState.Start);
+        network.SendAll(new NetworkRequestLocationFight(pending.InstanceId, pending.FightId, pending.Fighters));
+    }
+
+    private bool IsOtherParty(Agent agent)
+        => agent != null && registry.TryGetAgentInfo(agent, out var info) &&
+           party.Contains(info.AgentId) && !session.IsOwn(info.CurrentAuthority);
+
+    private void Handle_Refused(MessagePayload<NetworkLocationFightRefused> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (!disposed && pending?.FightId == payload.What.FightId) RefusePending("Server refused");
+        }, context: nameof(Handle_Refused));
+    }
+
+    private void Handle_Fight(MessagePayload<NetworkLocationFight> payload)
+    {
+        var message = payload.What;
+        if (message.InstanceId != session.InstanceId) return;
+        GameThread.RunSafe(() =>
+        {
+            if (disposed || Mission.Current == null || !session.HasInstance || message.Fighters == null) return;
+            if (session.IsOwn(message.StarterId))
+            {
+                if (message.State != LocationFightState.Start || active?.FightId == message.FightId) return;
+                if (pending?.FightId == message.FightId) StartGranted(message);
+                else network.SendAll(message.WithState(LocationFightState.Cancelled));
+                return;
+            }
+
+            // A late join can open on Progress. Only a matching result can release an active fight.
+            if (message.IsOver && active?.FightId != message.FightId) return;
+            if (message.State == LocationFightState.Start && active?.FightId == message.FightId) return;
+            active = message;
+            spectator.Apply(message, Borrow);
+            if (message.IsOver) Release();
+        }, context: nameof(Handle_Fight));
+    }
+
+    private void StartGranted(NetworkLocationFight message)
+    {
+        var begin = start;
+        var callback = finish;
+        var openingHit = opener;
+        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
+        var previousMode = Mission.Current.Mode;
+        ClearRequest();
+        activeFinish = callback;
+        active = message;
+        try
+        {
+            if (!TryBorrowFighters(message))
+            {
+                End(LocationFightState.Cancelled);
+                StartRefused?.Invoke(callback);
+                return;
+            }
+
+            Starting = true;
+            begin(won =>
+            {
+                if (disposed || active?.FightId != message.FightId) return;
+                End(won ? LocationFightState.Won : LocationFightState.Lost);
+                callback?.Invoke(won);
+            });
+            openingHit?.Invoke();
+        }
+        catch (Exception error)
+        {
+            Logger.Error(error, "[LocationFight] Failed to start {FightId} in {InstanceId}", message.FightId, session.InstanceId);
+            if (active?.FightId != message.FightId) throw;
+            try
+            {
+                AbortNativeFight(handler, previousMode);
+            }
+            finally
+            {
+                End(LocationFightState.Cancelled);
+                StartRefused?.Invoke(callback);
+            }
+            throw;
+        }
+        finally
+        {
+            Starting = false;
+        }
+    }
+
+    private bool TryBorrowFighters(NetworkLocationFight message)
+    {
+        foreach (var fighter in message.Fighters)
+        {
+            if (!registry.TryGetAgentInfo(fighter.AgentId, out var info) || info.Agent == null || !info.Agent.IsActive())
+                return false;
+
+            spawner.SetFighting(info.AgentId, true);
+            Borrow(info, fighter);
+            // Revive settlement AI first. A pre-existing alarmed group would skip adding the settlement behaviors.
+            info.Agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.AddBehaviorGroup<AlarmedBehaviorGroup>();
+        }
+        return true;
+    }
+
+    private static void AbortNativeFight(MissionFightHandler handler, MissionMode previousMode)
+    {
+        if (!handler.IsThereActiveFight()) return;
+        // Startup can fail halfway through caching teams. End only the initialized participants.
+        MissionFightHandler._onFightEnd = null;
+        handler._finishTimer = null;
+        handler._oldMissionMode = previousMode;
+        handler._playerSideAgents.RemoveAll(a => !handler._playerSideAgentsOldTeamData.ContainsKey(a));
+        handler._opponentSideAgents.RemoveAll(a => !handler._opponentSideAgentsOldTeamData.ContainsKey(a));
+        handler.EndFight();
+    }
+
+    public void WithdrawPending(MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        // A late grant is cancelled by Handle_Fight using its original fight id.
+        if (pending != null && endFight != null && finish == endFight) ClearRequest();
+    }
+
+    public void Cancel(MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        if (disposed || endFight == null) return;
+        WithdrawPending(endFight);
+        if (activeFinish != endFight) return;
+
+        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
+        try
+        {
+            // The server cancels from the last progress it saw, including any hits since the last tick.
+            Report(LocationFightState.Progress);
+            if (handler.IsThereActiveFight()) AbortNativeFight(handler, handler._oldMissionMode);
+        }
+        finally
+        {
+            End(LocationFightState.Cancelled);
+        }
+    }
+
+    private void RefusePending(string reason)
+    {
+        Logger.Warning("[LocationFight] {Reason} fight {FightId} in {InstanceId}", reason, pending.FightId, session.InstanceId);
+        var callback = finish;
+        ClearRequest();
+        StartRefused?.Invoke(callback);
+    }
+
+    private void ClearRequest()
+    {
+        opener = null;
+        pending = null;
+        start = null;
+        finish = null;
+    }
+
+    public void Tick()
+    {
+        if (pending != null && Mission.Current.CurrentTime >= deadline)
+        {
+            network.SendAll(pending.WithState(LocationFightState.Cancelled));
+            RefusePending("Timed out waiting for grant of");
+        }
+        if (challenge.Waiting) challenge.Tick(active != null, spectator.Members, IsDead);
+        if (active != null && session.IsOwn(active.StarterId))
+            Report(LocationFightState.Progress);
+
+        spectator.Tick(active, Borrow);
+    }
+
+    // Agent.Die can deregister the victim before the next health report.
+    public void RecordCasualty(Agent agent, LocationDespawnReason reason)
+    {
+        if (active != null && session.IsOwn(active.StarterId) && oldTeams.TryGetValue(agent, out var fighter))
+            casualties[fighter.Id] = reason;
+    }
+
+    private void End(LocationFightState state)
+    {
+        try
+        {
+            Report(state);
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    private void Report(LocationFightState state)
+    {
+        var changed = ChangedFighters(active.Fighters, casualties, ReadHealth);
+        if (changed == null && state == LocationFightState.Progress) return;
+        active = new NetworkLocationFight(session.InstanceId, active.FightId, session.OwnControllerId,
+            changed ?? active.Fighters, state);
+        network.SendAll(active);
+    }
+
+    private (float Health, float Limit)? ReadHealth(Guid id)
+    {
+        if (!registry.TryGetAgentInfo(id, out var info) || info.Agent == null ||
+            !info.Agent.IsActive() || info.Agent.Health <= 0) return null;
+        return (info.Agent.Health, info.Agent.HealthLimit);
+    }
+
+    internal static LocationFighter[] ChangedFighters(LocationFighter[] fighters,
+        IReadOnlyDictionary<Guid, LocationDespawnReason> casualties, Func<Guid, (float Health, float Limit)?> readHealth)
+    {
+        LocationFighter[] changed = null;
+        for (int i = 0; i < fighters.Length; i++)
+        {
+            var previous = fighters[i];
+            if (previous.IsCasualty) continue;
+            float health = 0;
+            float limit = previous.HealthLimit;
+            if (!casualties.TryGetValue(previous.AgentId, out var reason))
+            {
+                var current = readHealth(previous.AgentId);
+                if (!current.HasValue) continue;
+                (health, limit) = current.Value;
+                if (health == previous.Health && limit == previous.HealthLimit) continue;
+            }
+            changed ??= (LocationFighter[])fighters.Clone();
+            changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc, reason);
+        }
+        return changed;
+    }
+
+    private bool Borrow(CoopAgentInfo info, LocationFighter fighter)
+    {
+        var agent = info.Agent;
+        if (oldTeams.ContainsKey(agent)) return false;
+        oldTeams.Add(agent, (agent.Team, fighter.AgentId));
+        conversations.EndConversationWithAgent(agent);
+        if (agent.IsUsingGameObject) agent.StopUsingGameObject(isSuccessful: false);
+        if (fighter.IsNpc) migrator.TransferNpc(info, active.StarterId);
+        return true;
+    }
+
+    private void Release()
+    {
+        Logger.Information("[LocationFight] {FightId} {State}", active.FightId, active.State);
+        foreach (var fighter in active.Fighters) spawner.SetFighting(fighter.AgentId, false);
+        foreach (var pair in oldTeams)
+        {
+            var agent = pair.Key;
+            if (!registry.TryGetAgentInfo(agent, out var info) || info.Agent == null || !agent.IsActive()) continue;
+            if (!session.IsOwn(active.StarterId))
+                agent.SetTeam(pair.Value.Team, sync: false);
+            if (!party.Contains(info.AgentId) && session.HostControllerId != null)
+                migrator.TransferNpc(info, session.HostControllerId);
+        }
+        oldTeams.Clear();
+        activeFinish = null;
+        active = null;
+    }
+}

@@ -12,6 +12,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -53,13 +54,16 @@ internal class LocationHostHandler : IHandler
     // thread (election and departure both run under GameThread.RunSafe).
     private readonly Dictionary<string, int> issuedEpochs = new Dictionary<string, int>();
 
+    private readonly ILocationFightService fights;
+
     public LocationHostHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
         IPlayerManager playerManager,
         ILocationHostRegistry hostRegistry,
-        IControllerIdProvider controllerIdProvider)
+        IControllerIdProvider controllerIdProvider,
+        ILocationFightService fights)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -67,6 +71,7 @@ internal class LocationHostHandler : IHandler
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
+        this.fights = fights;
 
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
@@ -151,6 +156,8 @@ internal class LocationHostHandler : IHandler
                 Logger.Information("[LocationHost] Elected NPC host {Host} (first mission-ready) for location {InstanceId} at epoch {Epoch}",
                     requesterId, instanceId, epoch);
             }
+
+            fights.CatchUp(instanceId, requester);
         });
     }
 
@@ -167,6 +174,8 @@ internal class LocationHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            fights.Depart(instanceId, controllerId, isInstanceEmpty);
+
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
 
@@ -224,8 +233,11 @@ internal class LocationHostHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var message = payload.What;
+        GameThread.RunSafe(() => ApplyAssignment(payload.What), context: nameof(Handle_NetworkLocationHostAssigned));
+    }
 
+    private void ApplyAssignment(NetworkLocationHostAssigned message)
+    {
         // Capture the host we knew before applying the update, so we can detect a migration TO us.
         string previousHost = null;
         bool wasLocalHost = false;

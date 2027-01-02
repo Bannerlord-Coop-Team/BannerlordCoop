@@ -98,6 +98,7 @@ internal static class LocationConversationPatches
         var conversationManager = Campaign.Current?.ConversationManager;
 
         if (logic == null || conversationManager == null || conversationManager.IsConversationInProgress ||
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
             pending.Agent == null || !pending.Agent.IsActive())
         {
             MessageBroker.Instance.Publish(null, new LocationConversationEnded());

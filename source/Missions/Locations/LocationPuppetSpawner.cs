@@ -1,6 +1,8 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Util;
 using Coop.Api.Messaging;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
@@ -30,6 +32,9 @@ public interface ILocationPuppetSpawner : IDisposable
 {
     /// <summary>[Game thread] Retry buffered puppets (mission loading / render budget).</summary>
     void DrainPendingPuppets();
+    bool IsTombstoned(Guid agentId);
+    void SetFighting(Guid id, bool fighting);
+    void Despawn(Guid id, LocationDespawnReason reason, string destinationLocationId = null);
 
     /// <summary>
     /// The local mission finished setting up (player agent + teams exist). Until then every incoming
@@ -64,6 +69,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private readonly ILocationAgentSpawnBatchCodec spawnBatchCodec;
     private readonly ILocationAuthorityMigrator authorityMigrator;
     private readonly ILocationControllerWithdrawalState withdrawalState;
+    private readonly IMissionAlleyHandlerInterface alleys;
     private readonly ILocationNpcAuthorityState authorityState;
 
     private readonly object pendingPuppetLock = new object();
@@ -96,6 +102,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationAuthorityMigrator authorityMigrator,
         ILocationControllerWithdrawalState withdrawalState,
+        IMissionAlleyHandlerInterface alleys,
         ILocationNpcAuthorityState authorityState)
     {
         this.messageBroker = messageBroker;
@@ -111,6 +118,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         this.spawnBatchCodec = spawnBatchCodec;
         this.authorityMigrator = authorityMigrator;
         this.withdrawalState = withdrawalState;
+        this.alleys = alleys;
         this.authorityState = authorityState;
 
         messageBroker.Subscribe<NetworkSpawnLocationAgents>(Handle_NetworkSpawnLocationAgents);
@@ -131,43 +139,45 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_PeerDisconnected);
     }
 
-    // [Peer] The host's native systems removed NPCs (passage exit, churn, death): fade our puppets
-    // out and tombstone the ids so a still-buffered spawn record cannot resurrect them (SR-026).
     private void Handle_NetworkDespawnLocationAgents(MessagePayload<NetworkDespawnLocationAgents> payload)
     {
-        var ids = payload.What.AgentIds;
-        if (ids == null || ids.Length == 0) return;
+        var message = payload.What;
+        if (message.AgentIds == null) return;
+        for (int i = 0; i < message.AgentIds.Length; i++)
+        {
+            var reason = message.Reasons != null && i < message.Reasons.Length
+                ? (LocationDespawnReason)message.Reasons[i]
+                : LocationDespawnReason.Removed;
+            var destination = message.DestinationLocationIds != null && i < message.DestinationLocationIds.Length
+                ? message.DestinationLocationIds[i]
+                : null;
+            Despawn(message.AgentIds[i], reason, destination);
+        }
+    }
 
+    public void Despawn(Guid id, LocationDespawnReason reason, string destinationLocationId = null)
+    {
+        // The fight update and the mission despawn can arrive in either order, even before spawn.
         lock (tombstoneLock)
         {
-            foreach (var id in ids)
-                despawnedAgentIds.Add(id);
+            if (!despawnedAgentIds.Add(id)) return;
         }
         lock (pendingPuppetLock)
         {
-            pendingPuppets.RemoveAll(data => System.Array.IndexOf(ids, data.AgentId) >= 0);
+            pendingPuppets.RemoveAll(data => data.AgentId == id);
         }
-
-        var destinations = payload.What.DestinationLocationIds;
 
         GameThread.RunSafe(() =>
         {
             var registry = coopMissionComponent.AgentRegistry;
-            int removed = 0;
-            for (int i = 0; i < ids.Length; i++)
-            {
-                var id = ids[i];
-                if (!registry.TryGetAgentInfo(id, out var info)) continue;
+            if (!registry.TryGetAgentInfo(id, out var info)) return;
 
-                var agent = info.Agent;
+            var agent = info.Agent;
+            try
+            {
                 conversationAgentGuard.EndConversationWithAgent(agent);
 
-                // SR-026: a passage exit moved the entry between location rosters on the host —
-                // mirror it here (before the binding is forgotten) or a later promoted host holds
-                // stale passage rosters and this NPC can never be selected to wander back.
-                var destinationLocationId = destinations != null && i < destinations.Length
-                    ? destinations[i]
-                    : null;
+                // Move a passage entry before forgetting its binding so a promoted host can use it.
                 if (!string.IsNullOrEmpty(destinationLocationId)
                     && bindingMap.TryGet(id, out var binding)
                     && binding.RosterEntry != null)
@@ -175,22 +185,39 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
                     rosterBinder.TryMoveBoundEntry(agent, binding.RosterEntry.LocationId, destinationLocationId);
                 }
 
-                if (agent != null && agent.IsActive() && agent.Health > 0)
-                {
-                    bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
-                    agent.FadeOut(false, hideMount);
-                }
-
+                RemoveFromScene(agent, reason);
+            }
+            finally
+            {
                 coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent);
                 registry.RemoveAgent(id);
                 bindingMap.Forget(id);
                 pendingPointUses.Remove(id);
-                removed++;
             }
+            Logger.Information("[LocationSync] Despawned puppet {AgentId} ({Reason})", id, reason);
+        }, context: nameof(Despawn));
+    }
 
-            if (removed > 0)
-                Logger.Information("[LocationSync] Despawned {Count} NPC puppet(s) on the host's broadcast", removed);
-        }, context: nameof(Handle_NetworkDespawnLocationAgents));
+    private static void RemoveFromScene(Agent agent, LocationDespawnReason reason)
+    {
+        if (agent == null || !agent.IsActive()) return;
+        if (reason.IsCasualty())
+        {
+            ReplayDeath(agent, reason);
+            return;
+        }
+        if (agent.Health <= 0) return;
+        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
+        agent.FadeOut(false, hideMount);
+    }
+
+    private static void ReplayDeath(Agent agent, LocationDespawnReason reason)
+    {
+        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
+        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
+        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
+        using (new AllowedThread())
+            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
     }
 
     private void Handle_NetworkSpawnLocationAgents(MessagePayload<NetworkSpawnLocationAgents> payload)
@@ -254,6 +281,15 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         }
     }
 
+    private readonly HashSet<Guid> fighters = new();
+
+    public void SetFighting(Guid id, bool fighting)
+    {
+        pendingPointUses.Remove(id);
+        if (fighting) fighters.Add(id);
+        else fighters.Remove(id);
+    }
+
     // [Peer] The host's NPC started or stopped using a scene point: have our puppet use the SAME
     // local point — it then drives alignment, animation and occupancy natively, replacing the whole
     // replicate-the-outputs pin apparatus (floating/spinning/sliding sitters).
@@ -266,6 +302,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         {
             if (Mission.Current == null) return;
 
+            if (message.InUse && fighters.Contains(message.AgentId)) return;
             if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(message.AgentId, out var info)
                 || info.Agent == null)
             {
@@ -283,7 +320,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     // [Game thread] Resolve the scene point by its deterministic MissionObjectId and use it.
     private void ApplyPointUse(Agent agent, int pointId, Guid agentId, bool resetToPointFrame)
     {
-        if (agent == null || !agent.IsActive()) return;
+        if (agent == null || !agent.IsActive() || fighters.Contains(agentId)) return;
 
         UsableMissionObject point = null;
         foreach (var missionObject in Mission.Current.MissionObjects)
@@ -394,11 +431,11 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         // carry prefabs and special item through the native bookkeeping (SR-023), which adoption's
         // CreateAgentNavigator null-guard then reuses instead of stacking a second attach.
         if (data.Kind == LocationAgentKind.Human)
-            EnsurePuppetNavigator(agent, rosterBoundEntry);
-
-        // Mid-performance catch-up / a use that beat the spawn: have the puppet use its local point.
-        if (data.Kind == LocationAgentKind.Human)
         {
+            EnsurePuppetNavigator(agent, rosterBoundEntry);
+            alleys.AddRivalThug(agent);
+
+            // Mid-performance catch-up or a use that beat the spawn.
             if (pendingPointUses.TryGetValue(data.AgentId, out var pendingPointId))
             {
                 pendingPointUses.Remove(data.AgentId);
@@ -617,12 +654,9 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         if (string.IsNullOrEmpty(controllerId)) return;
         if (instanceId != null && instanceId != session.InstanceId) return;
 
-        // Read the host role BEFORE the promotion broadcast replaces the assignment (the departure
-        // fan-out precedes it on the relay).
-        bool wasHost = session.IsHostController(controllerId);
-
+        // Classify the departing peer on the same queue as the preceding assignment and next promotion.
         GameThread.RunSafe(
-            () => MarkControllerWithdrawn(controllerId, wasHost),
+            () => MarkControllerWithdrawn(controllerId, session.IsHostController(controllerId)),
             context: nameof(QueueControllerWithdrawn));
     }
 
@@ -654,7 +688,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private bool IsWithdrawn(string controllerId, out bool wasHost)
         => withdrawalState.IsWithdrawn(controllerId, out wasHost);
 
-    private bool IsTombstoned(Guid agentId)
+    public bool IsTombstoned(Guid agentId)
     {
         lock (tombstoneLock)
         {

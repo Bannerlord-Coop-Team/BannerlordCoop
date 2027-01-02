@@ -41,6 +41,9 @@ public class LocationCharacterData
     [ProtoMember(13)]
     public string EntryId { get; }
 
+    [ProtoMember(14)]
+    public string AlleyId { get; }
+
     public LocationCharacterData(
         string locationId,
         string characterId,
@@ -54,7 +57,8 @@ public class LocationCharacterData
         bool useCivilianEquipment,
         int[] prefabBones = null,
         string[] prefabNames = null,
-        string entryId = null)
+        string entryId = null,
+        string alleyId = null)
     {
         LocationId = locationId;
         CharacterId = characterId;
@@ -69,5 +73,6 @@ public class LocationCharacterData
         PrefabBones = prefabBones;
         PrefabNames = prefabNames;
         EntryId = entryId;
+        AlleyId = alleyId;
     }
 }

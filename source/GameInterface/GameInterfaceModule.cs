@@ -281,6 +281,7 @@ public class GameInterfaceModule : Module
         }
         // Stays registered while naval is off: MapEventResultsInterface, shared with land battles, takes it.
         builder.RegisterType<LootShipHold>().As<ILootShipHold>().SingleInstance();
+        builder.RegisterType<LocationFightRegistry>().As<ILocationFightRegistry>().InstancePerLifetimeScope();
         builder.RegisterType<LocationHostRegistry>().As<ILocationHostRegistry>().SingleInstance();
         builder.RegisterType<LocationConversationAgentGuard>().As<ILocationConversationAgentGuard>().InstancePerDependency();
         builder.RegisterType<BattleAgentBudget>().As<IBattleAgentBudget>().InstancePerDependency();

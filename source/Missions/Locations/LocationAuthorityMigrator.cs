@@ -32,6 +32,7 @@ public interface ILocationAuthorityMigrator : System.IDisposable
     /// Every peer corrects its registry; the promoted host also revives settlement AI.
     /// </summary>
     void ApplyLateSpawnedPuppet(Agent agent, System.Guid agentId);
+    void TransferNpc(CoopAgentInfo info, string controllerId);
 }
 
 /// <inheritdoc cref="ILocationAuthorityMigrator"/>
@@ -291,6 +292,17 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
         }, context: nameof(AdoptAgentsFrom));
     }
 
+    public void TransferNpc(CoopAgentInfo info, string controllerId)
+    {
+        // A borrowed fighter can keep its controller across migration. Advance its epoch even then.
+        bool changed = info.CurrentAuthority != controllerId;
+        if (!coopMissionComponent.AgentRegistry.TryTransferAuthority(controllerId, info.AgentId, session.AuthorityRevision) || !changed) return;
+        if (session.IsOwn(controllerId))
+            ReviveSettlementAi(info.Agent, info.AgentId, reconnectPointUse: false);
+        else
+            info.Agent.Controller = AgentControllerType.None;
+    }
+
     public void ApplyLateSpawnedPuppet(Agent agent, System.Guid agentId)
     {
         if (agent == null || agentId == System.Guid.Empty) return;
@@ -301,8 +313,8 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
         }
 
         string hostControllerId = session.HostControllerId;
-        long authorityRevision = session.HostEpoch - 1L;
-        if (string.IsNullOrEmpty(hostControllerId) || authorityRevision < 0) return;
+        long authorityRevision = session.AuthorityRevision;
+        if (string.IsNullOrEmpty(hostControllerId)) return;
 
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryTransferAuthority(hostControllerId, agentId, authorityRevision)) return;
@@ -371,7 +383,9 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
 
         if (component.AgentNavigator == null)
             component.CreateAgentNavigator(entry);
-        entry.AddBehaviors(agent);
+        // Returning a borrowed fighter can restore a navigator that already has its settlement behaviors.
+        if (component.AgentNavigator._behaviorGroups.Count == 0)
+            entry.AddBehaviors(agent);
         if (reconnectPointUse)
             ReconnectAdoptedPointUse(agent, component.AgentNavigator);
         return true;
