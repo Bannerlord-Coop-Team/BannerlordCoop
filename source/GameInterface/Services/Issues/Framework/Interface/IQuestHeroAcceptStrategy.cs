@@ -11,4 +11,7 @@ internal interface IQuestHeroAcceptStrategy : IQuestSolutionAcceptStrategy
 {
     // Only heroes created for this quest, in CreateSpecialHero call order. Also used on disconnect.
     Hero[] GetCreatedHeroes(QuestBase quest);
+
+    // A companion may have to leave its party or clan before removal.
+    void RemoveCreatedHeroes(QuestBase quest);
 }

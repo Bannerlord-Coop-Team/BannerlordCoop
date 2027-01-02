@@ -9,7 +9,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Roster;
 
@@ -274,17 +273,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         Logger.Information("Dismissing the quest of {issue} offered by {owner}, its player is gone", issue.StringId, issue.IssueOwner.StringId);
 
-        var quest = issue.IssueQuest;
         issueDismisser.Dismiss(issue);
-
-        // Disconnect skips OnFinalize and there may no longer be an owner to run it as.
-        if (quest?.IsOngoing != true || !registry.TryGet(issue.GetType(), out var descriptor) ||
-            descriptor.QuestSolutionAcceptStrategy is not IQuestHeroAcceptStrategy strategy) return;
-
-        foreach (var hero in strategy.GetCreatedHeroes(quest))
-            if (hero.IsAlive) Step(issue, "Removing a hero of {issue} failed", () => KillCharacterAction.ApplyByRemove(hero));
-
-        quest.ClearRelatedFields();
     }
 
     private void DismissTroops(IssueBase issue)

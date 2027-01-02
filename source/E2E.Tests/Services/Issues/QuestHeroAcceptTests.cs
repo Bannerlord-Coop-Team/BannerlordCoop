@@ -36,7 +36,7 @@ public sealed class QuestHeroAcceptTests : IDisposable
     public QuestHeroAcceptTests(ITestOutputHelper output)
     {
         environment = new E2ETestEnvironment(output, configureDependencies: builder =>
-            builder.RegisterInstance(new Descriptor()).As<IQuestTypeDescriptor>());
+            builder.RegisterType<Descriptor>().As<IQuestTypeDescriptor>());
         scenario = new QuestScenario(environment, giver => new HeroIssue(giver));
     }
 
@@ -96,12 +96,15 @@ public sealed class QuestHeroAcceptTests : IDisposable
         {
             server.Resolve<IPlayerManager>().ClearPeer(owner.NetPeer);
             server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(owner.NetPeer, default));
+            Assert.True(quest.FinalizedBeforeRemoval);
             Assert.All(quest.Heroes, hero => Assert.True(hero.IsDead));
         }, Obituary);
     }
 
-    [Fact]
-    public void ClosingAndRetryingBeforeTheReplyCancelsOnceWithoutStartingTheQuest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosingOrTimingOutBeforeTheReplyCancelsOnceWithoutStartingTheQuest(bool timeOut)
     {
         var server = scenario.Server;
         var owner = scenario.ClientA;
@@ -109,9 +112,19 @@ public sealed class QuestHeroAcceptTests : IDisposable
         var router = server.Resolve<TestNetworkRouter>();
         router.PauseLink(server.NetPeer, owner.NetPeer);
 
+        var coordinator = Assert.IsType<QuestHeroAcceptCoordinator>(owner.Resolve<IQuestHeroAcceptCoordinator>());
+        Action expire = null!;
+        TimeSpan delay = default;
+        coordinator.Schedule = (after, callback) => (delay, expire) = (after, callback);
         ChooseQuest(owner);
         var serverQuest = scenario.QuestOf(server);
-        owner.Call(() => Campaign.Current.ConversationManager.EndConversation());
+        Assert.Equal(TimeSpan.FromSeconds(15), delay);
+        owner.Call(() =>
+        {
+            if (timeOut) expire();
+            else Campaign.Current.ConversationManager.EndConversation();
+            Assert.False(Campaign.Current.ConversationManager.IsConversationInProgress);
+        });
         ChooseQuest(owner, reopen: true);
         Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestSolutionAccept>());
         owner.Call(() => Assert.False(Campaign.Current.ConversationManager.IsConversationInProgress));
@@ -182,6 +195,7 @@ public sealed class QuestHeroAcceptTests : IDisposable
     private sealed class HeroQuest : UnstartedQuest
     {
         public readonly Hero[] Heroes;
+        public bool FinalizedBeforeRemoval;
         public int Roll;
         public int RollAtStart;
 
@@ -204,6 +218,15 @@ public sealed class QuestHeroAcceptTests : IDisposable
     /// <summary>Uses the server's roll to check Apply precedes the owner's offer consequence.</summary>
     private sealed class Descriptor : IQuestTypeDescriptor, IQuestHeroAcceptStrategy
     {
+        private readonly IQuestHeroCleanup cleanup;
+        public Descriptor(IQuestHeroCleanup cleanup) => this.cleanup = cleanup;
+
+        public void RemoveCreatedHeroes(QuestBase quest)
+        {
+            ((HeroQuest)quest).FinalizedBeforeRemoval = quest.IsFinalized;
+            cleanup.Remove(GetCreatedHeroes(quest));
+        }
+
         public Type IssueType => typeof(HeroIssue);
         public ICreationCaptureStrategy CreationCaptureStrategy => null!;
         public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy => this;
