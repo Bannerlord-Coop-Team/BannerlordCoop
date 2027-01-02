@@ -10,6 +10,7 @@ internal readonly struct LocationConversationPending
     public string CharacterId { get; }
     public int Generation { get; }
     public Func<bool> StillWanted { get; }
+    public bool IsScripted => StillWanted != null;
 
     public LocationConversationPending(Agent agent, string locationId, string characterId, int generation,
         Func<bool> stillWanted)

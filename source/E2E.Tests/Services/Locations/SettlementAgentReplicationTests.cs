@@ -1,4 +1,7 @@
-﻿using Missions.Agents.Packets;
+﻿using Coop.Api.Messaging;
+using GameInterface.Services.Players;
+using Missions.Data;
+using Missions.Agents.Packets;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.Core;
@@ -13,6 +16,40 @@ public class SettlementAgentReplicationTests : SettlementTestEnvironment
 {
     public SettlementAgentReplicationTests(ITestOutputHelper output) : base(output, numClients: 2)
     {
+    }
+
+    [Fact]
+    public void PeerLeavesDuringLoading_DiscardsBufferedAndLateJoins_ThenSpawnsOnceOnReentry()
+    {
+        var (instanceId, _) = CreateSettlement("A", "B");
+        var client = Clients.First();
+        Assert.True(client.Resolve<IPlayerManager>().TryGetPlayer("B", out var peer));
+        var broker = client.Resolve<IMessageBroker>();
+        NetworkMissionJoinInfo Join(Guid id) => new("B", true, new[]
+        {
+            new CoopAgentSpawnData(id, peer.CharacterObjectId, Vec3.Zero, 100f, isPlayer: true)
+        });
+
+        var firstVisit = Join(Guid.NewGuid());
+        var receiver = EnterLocation(client, instanceId, beforeMissionReady: _ =>
+        {
+            broker.Publish(null, firstVisit);
+            broker.Publish(null, new MissionPeerLeft("B", instanceId));
+            // A second mesh connection can deliver the same join after the campaign departure.
+            broker.Publish(null, firstVisit);
+        });
+        Assert.Same(receiver.PlayerAgent, Assert.Single(receiver.Mission.Agents));
+
+        var newId = Guid.NewGuid();
+        client.Call(() =>
+        {
+            broker.Publish(null, new NetworkMissionPeerEntered("B", instanceId));
+            broker.Publish(null, Join(newId));
+        });
+
+        var puppet = Assert.Single(receiver.Mission.Agents, agent => agent != receiver.PlayerAgent);
+        Assert.Equal(newId, GetAgentInfo(receiver, puppet).AgentId);
+        Assert.Equal(AgentControllerType.None, GetAgentState(puppet).Controller);
     }
 
     [Fact]
