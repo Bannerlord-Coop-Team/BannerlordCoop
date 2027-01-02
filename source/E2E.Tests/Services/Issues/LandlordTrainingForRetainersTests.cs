@@ -1235,13 +1235,9 @@ public class LandlordTrainingForRetainersTests : IDisposable
         var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
         quest._taskList = new MBList<QuestTaskBase>();
         AcceptOnOwner(quest);
-        Owner.Call(() =>
-        {
-            using (new AllowedThread())
-            {
-                quest.QuestDueTime = overdue ? CampaignTime.Now - CampaignTime.Hours(1) : CampaignTime.Never;
-            }
-        });
+        // The server refuses a timeout before its own copy is overdue too
+        if (overdue) scenario.ExpireQuest(Owner);
+        else Owner.Call(() => quest.ChangeQuestDueTime(CampaignTime.Never));
         SetScreenOpen<MapState>(true);
 
         return quest;
