@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Players;
+using Missions.Locations;
 using Missions.Messages;
 using Xunit.Abstractions;
 
@@ -135,6 +136,30 @@ public class LocationFightTests : LocationHostTestEnvironment
         var nextVisit = Assert.Single(snapshots);
         Assert.Equal(2, nextVisit.Members.Length);
         Assert.Empty(nextVisit.Results ?? Array.Empty<LocationFighter>());
+    }
+
+    [Fact]
+    public void Cancel_RestoresTemporaryHealthButKeepsDamageAndCasualtiesForLateArrivals()
+    {
+        var history = new LocationFightHistory();
+        var notable = new LocationFighter(Guid.NewGuid(), false, 61, 110, true);
+        var guard = new LocationFighter(Guid.NewGuid(), false, 100, 100, true);
+        var ally = new LocationFighter(Guid.NewGuid(), true, 70, 90, true);
+        var start = new NetworkLocationFight("village", Guid.NewGuid(), "A",
+            new[] { notable, guard, ally }, LocationFightState.Start);
+        history.Apply(start, ready: true);
+        var damaged = new LocationFighter(guard.AgentId, false, 42, 100, true);
+        var down = new LocationFighter(ally.AgentId, true, 0, 350, true, LocationDespawnReason.Unconscious);
+        var boosted = new LocationFighter(notable.AgentId, false, 275, 350, true);
+        history.Apply(new NetworkLocationFight(start.InstanceId, start.FightId, start.StarterId,
+            new[] { boosted, damaged, down }, LocationFightState.Progress), ready: true);
+
+        var cancelled = history.Apply(start.WithState(LocationFightState.Cancelled), ready: true);
+        Assert.Equal(new[] { notable, damaged, down }, cancelled.Fighters);
+        var results = history.Snapshot(start.InstanceId).Results;
+        Assert.Equal(notable, Assert.Single(results, f => f.AgentId == notable.AgentId));
+        Assert.Equal(damaged, Assert.Single(results, f => f.AgentId == guard.AgentId));
+        Assert.Equal(down, Assert.Single(results, f => f.AgentId == ally.AgentId));
     }
 
     private void Record<T>(EnvironmentInstance client, List<T> inbox) where T : IMessage

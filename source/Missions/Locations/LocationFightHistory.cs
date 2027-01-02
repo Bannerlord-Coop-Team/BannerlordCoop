@@ -12,6 +12,7 @@ internal sealed class LocationFightHistory
     private readonly Dictionary<Guid, LocationFighter> results = new();
     private readonly Dictionary<string, LocationFighter> bySlot = new();
 
+    private readonly Dictionary<Guid, LocationFighter> originals = new();
     public NetworkLocationFight Active { get; private set; }
 
     public NetworkLocationFight Apply(NetworkLocationFight fight, bool ready)
@@ -21,6 +22,8 @@ internal sealed class LocationFightHistory
             if (!ready || Active != null || fight.Fighters == null || !CanStart(fight.Fighters))
                 return fight.WithState(LocationFightState.Denied);
 
+            originals.Clear();
+            foreach (var fighter in fight.Fighters) originals[fighter.AgentId] = fighter;
             Active = fight;
             return fight;
         }
@@ -35,10 +38,26 @@ internal sealed class LocationFightHistory
 
     public NetworkLocationFight Cancel()
     {
-        // A timeout can carry the original request. Keep the latest health instead.
+        // Timeouts carry the original request. Roll back temporary limits on the latest snapshot only.
         var cancelled = Active.WithState(LocationFightState.Cancelled);
+        if (Active.State == LocationFightState.Progress)
+        {
+            var fighters = Array.ConvertAll(Active.Fighters, RestoreHealth);
+            cancelled = new NetworkLocationFight(Active.InstanceId, Active.FightId, Active.StarterId,
+                fighters, LocationFightState.Cancelled);
+            Record(cancelled);
+        }
         Active = null;
         return cancelled;
+    }
+
+    private LocationFighter RestoreHealth(LocationFighter fighter)
+    {
+        if (fighter.IsCasualty || !originals.TryGetValue(fighter.AgentId, out var original) ||
+            original.HealthLimit == fighter.HealthLimit) return fighter;
+
+        return new LocationFighter(fighter.AgentId, fighter.PlayerSide, original.Health, original.HealthLimit,
+            fighter.IsNpc, fighter.RemovalReason);
     }
 
     public void Populate(LocationFightMember[] population)
