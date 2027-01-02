@@ -28,6 +28,5 @@ public interface ILocationFight
 
     bool CanHit(Agent attacker, Agent victim);
     void Request(List<Agent> allies, List<Agent> enemies,
-        Action<MissionFightHandler.OnFightEndDelegate> start, MissionFightHandler.OnFightEndDelegate finish,
-        IReadOnlyDictionary<Agent, (float Health, float Limit)> healthOnCancel = null);
+        Action<MissionFightHandler.OnFightEndDelegate> start, MissionFightHandler.OnFightEndDelegate finish);
 }

@@ -68,9 +68,10 @@ public class LocationFightTests : LocationHostTestEnvironment
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StarterLeavesBeforeNotableIsHit_RestoresHealthForHostAndLateJoiner(bool guardFell)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void StarterLeavesBeforeNotableIsHit_RestoresHealthForHostAndLateJoiner(bool reportedBoost, bool culpritFell)
     {
         string[] ids = { "A", "B", "C" };
         var (instance, _) = SetupSettlementLocation(ids);
@@ -88,32 +89,40 @@ public class LocationFightTests : LocationHostTestEnvironment
         MakeLocationMissionReady(clients[0], instance);
         MakeLocationMissionReady(clients[1], instance);
 
-        var notable = new LocationFighter(Guid.NewGuid(), false, 350, 350, isNpc: true,
-            healthOnCancel: 71, healthLimitOnCancel: 110);
-        var guard = Guid.NewGuid();
+        var notable = new LocationFighter(Guid.NewGuid(), false, 71, 110, isNpc: true);
+        var culprit = new LocationFighter(Guid.NewGuid(), true, 80, 100, isNpc: true);
         var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
         var fightId = Guid.NewGuid();
-        void Send(LocationFightState state, LocationFighter defender) =>
+        void Send(LocationFightState state, LocationFighter target, LocationFighter ally) =>
             clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
-                new NetworkLocationFight(instance, fightId, "B", new[] { player, notable, defender }, state)));
+                new NetworkLocationFight(instance, fightId, "B", new[] { player, target, ally }, state)));
 
-        Send(LocationFightState.Start, new LocationFighter(guard, false, 100, 100, true));
-        Assert.Equal(350f, Assert.Single(Assert.Single(host).Fighters, f => f.AgentId == notable.AgentId).Health);
-        if (guardFell)
-            Send(LocationFightState.Progress, new LocationFighter(guard, false, 0, 100, true, LocationDespawnReason.Died));
+        Send(LocationFightState.Start, notable, culprit);
+        Assert.Equal(notable, Assert.Single(Assert.Single(host).Fighters, f => f.AgentId == notable.AgentId));
+        var boosted = new LocationFighter(notable.AgentId, false, 350, 350, true);
+        if (reportedBoost)
+        {
+            Send(LocationFightState.Progress, boosted, new LocationFighter(culprit.AgentId, true, 350, 350, true));
+            Assert.Equal(boosted, Assert.Single(host.Last().Fighters, f => f.AgentId == notable.AgentId));
+        }
+        if (culpritFell)
+            Send(LocationFightState.Progress, boosted,
+                new LocationFighter(culprit.AgentId, true, 0, 350, true, LocationDespawnReason.Died));
+
         DepartBattle("B", instance);
         MakeLocationMissionReady(clients[2], instance);
 
-        var cancelled = Assert.Single(host, m => m.State == LocationFightState.Cancelled);
-        var restored = Assert.Single(cancelled.Fighters, f => f.AgentId == notable.AgentId);
-        Assert.Equal(71f, restored.Health);
-        Assert.Equal(110f, restored.HealthLimit);
-        var history = Assert.Single(late).Results ?? Array.Empty<LocationFighter>();
-        if (guardFell)
+        void AssertCancelled(LocationFighter[] fighters)
         {
-            Assert.Equal(restored, Assert.Single(history, f => f.AgentId == notable.AgentId));
-            Assert.Equal(LocationDespawnReason.Died, Assert.Single(history, f => f.AgentId == guard).RemovalReason);
+            Assert.Equal(notable, Assert.Single(fighters, f => f.AgentId == notable.AgentId));
+            var ally = Assert.Single(fighters, f => f.AgentId == culprit.AgentId);
+            if (culpritFell) Assert.Equal(LocationDespawnReason.Died, ally.RemovalReason);
+            else Assert.Equal(culprit, ally);
         }
+
+        AssertCancelled(Assert.Single(host, m => m.State == LocationFightState.Cancelled).Fighters);
+        var history = Assert.Single(late).Results ?? Array.Empty<LocationFighter>();
+        if (reportedBoost) AssertCancelled(history);
         else Assert.Empty(history);
     }
 

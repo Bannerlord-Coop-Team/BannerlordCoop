@@ -159,21 +159,12 @@ internal class LocationHostHandler : IHandler
 
             // A timeout cancellation carries the original request. Never replace newer health with it.
             if (fight.State == LocationFightState.Cancelled)
-                fight = CancelFight(active);
+                fight = active.WithState(LocationFightState.Cancelled);
             if (fight.State != LocationFightState.Start)
                 History(instanceId).Record(fight);
 
             BroadcastFight(assignment, fight);
         }, context: nameof(Handle_NetworkLocationFight));
-    }
-
-    // The starter may already be gone. Undo temporary boosts without undoing any casualties.
-    private static NetworkLocationFight CancelFight(NetworkLocationFight active)
-    {
-        var fighters = Array.ConvertAll(active.Fighters, f => f.HealthLimitOnCancel > 0 && !f.IsCasualty
-            ? new LocationFighter(f.AgentId, f.PlayerSide, f.HealthOnCancel, f.HealthLimitOnCancel, f.IsNpc)
-            : f);
-        return new NetworkLocationFight(active.InstanceId, active.FightId, active.StarterId, fighters, LocationFightState.Cancelled);
     }
 
     private void BroadcastFight(LocationHostAssignment assignment, NetworkLocationFight fight)
@@ -305,9 +296,7 @@ internal class LocationHostHandler : IHandler
             if (fights.TryGetValue(instanceId, out var fight) && fight.StarterId == controllerId)
             {
                 fights.Remove(instanceId);
-                var cancelled = CancelFight(fight);
-                if (fight.State == LocationFightState.Progress) History(instanceId).Record(cancelled);
-                BroadcastFight(assignment, cancelled);
+                BroadcastFight(assignment, fight.WithState(LocationFightState.Cancelled));
             }
 
             var successors = new List<string>(assignment.SuccessorControllerIds);
