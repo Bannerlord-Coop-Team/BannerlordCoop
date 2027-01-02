@@ -18,6 +18,7 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using LiteNetLib;
 using SandBox.View.Map;
 using Serilog;
@@ -66,6 +67,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerManager playerManager;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly INetworkConfig configuration;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
@@ -89,6 +91,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Player party id to the map event its close named; a null id closes any hostile encounter start of that party.
     private readonly Dictionary<string, string> closedHostileEncounterMapEventIds = new Dictionary<string, string>();
     private bool presentationTickRegistered;
+    private IMbEvent<PartyBase, Hero> heroPrisonerTaken;
     private readonly System.Threading.Timer pvpRulesTimer;
     private int isDisposed;
 
@@ -98,6 +101,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
+        IPlayerManager playerManager,
         ConversationPartyTracker conversationPartyTracker,
         INetworkConfig configuration,
         IPlayerPartyHostileEncounterService hostileEncounterService,
@@ -118,6 +122,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.playerManager = playerManager;
         this.conversationPartyTracker = conversationPartyTracker;
         this.configuration = configuration;
         this.hostileEncounterService = hostileEncounterService;
@@ -163,6 +168,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     {
         Interlocked.Exchange(ref isDisposed, 1);
         pvpRulesTimer?.Dispose();
+        heroPrisonerTaken?.ClearListeners(this);
 
         if (presentationTickRegistered && Campaign.Current != null)
             CampaignEvents.TickEvent.ClearListeners(this);
@@ -193,6 +199,12 @@ internal class PlayerPartyInteractionHandler : IHandler
         PartyBase responderParty)
     {
         if (ModInformation.IsClient) return false;
+
+        if (heroPrisonerTaken == null)
+        {
+            heroPrisonerTaken = CampaignEvents.HeroPrisonerTaken;
+            heroPrisonerTaken.AddNonSerializedListener(this, OnHeroPrisonerTaken);
+        }
 
         PlayerPartyInteractionSession session;
         lock (sessionGate)
@@ -371,6 +383,9 @@ internal class PlayerPartyInteractionHandler : IHandler
                 conversationManager.EndConversation();
 
             var hostileEncounterStarted = hostileEncounterSessionIds.Remove(message.SessionId);
+            // Captivity owns the encounter and prisoner menu until release.
+            if (PlayerCaptivity.IsCaptive) return;
+
             if (message.OutcomeType != PlayerPartyInteractionOutcomeType.HostileDemandAccepted || !hostileEncounterStarted)
             {
                 if (conversationWasOpened)
@@ -492,6 +507,18 @@ internal class PlayerPartyInteractionHandler : IHandler
 
         if (session.InitiatorAcceptedTrade && session.ResponderAcceptedTrade)
             EndSession(session, PlayerPartyInteractionOutcomeType.TradeAccepted);
+    }
+
+    private void OnHeroPrisonerTaken(PartyBase capturer, Hero prisoner)
+    {
+        // Sneak-ins and prison breaks remove the hero from the party before capture.
+        if (!playerManager.TryGetPlayer(prisoner, out var player)) return;
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
+        if (!objectManager.TryGetIdWithLogging(party.Party, out var partyId)) return;
+
+        var session = FindExistingSession(partyId);
+        if (session != null)
+            EndSession(session, PlayerPartyInteractionOutcomeType.Left);
     }
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)

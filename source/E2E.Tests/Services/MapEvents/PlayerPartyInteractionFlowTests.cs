@@ -19,6 +19,7 @@ using GameInterface.Services.MobileParties.Interfaces;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
+using GameInterface.Services.Settlements.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Helpers;
@@ -74,6 +75,63 @@ public class PlayerPartyInteractionFlowTests : PlayerPartyInteractionTestBase
             s.Phase == PlayerPartyInteractionPhase.WaitingForProposal &&
             !s.IsInitiator &&
             s.Options.SequenceEqual(new[] { PlayerPartyInteractionOption.Leave }));
+    }
+
+    [Fact]
+    public void ResponderCapturedDuringInteraction_EndsSessionForBothPlayers()
+    {
+        var parties = CreateTwoPlayerPartiesWithHeroes();
+        var responderMobilePartyId = GetMobilePartyId(Server, parties.ResponderPartyId);
+        var captorPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+
+        RequestInteraction(parties.Client1, parties.InitiatorPartyId, parties.ResponderPartyId);
+        var started = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+        parties.Client1.Call(() => Assert.Equal(started.SessionId, PlayerPartyInteractionDialogState.SessionId));
+
+        DefeatPlayerPartyInBattle(parties.ResponderHeroId, responderMobilePartyId, captorPartyId);
+
+        AssertCaptivity(Server, parties.ResponderHeroId, captorPartyId);
+        // The clients share the static dialog state, so check delivery on each client too.
+        foreach (var client in Clients)
+        {
+            var ended = Assert.Single(client.InternalMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
+            Assert.Equal(started.SessionId, ended.SessionId);
+            Assert.Equal(PlayerPartyInteractionOutcomeType.Left, ended.OutcomeType);
+            AssertInteractionStateCleared(client);
+        }
+    }
+
+    [Fact]
+    public void SneakInCapture_EndsInteractionAndBlocksAnotherWhileThePartyWaits()
+    {
+        var parties = CreateTwoPlayerPartiesWithHeroes();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        Server.Call(() => SetupFief(
+            Server.GetRegisteredObject<Settlement>(settlementId),
+            Server.GetRegisteredObject<Town>(townId),
+            Server.GetRegisteredObject<PartyBase>(parties.InitiatorPartyId)));
+        PreparePlayerPartyForCapture(parties.ResponderHeroId, parties.ResponderPartyId);
+        RequestInteraction(parties.Client1, parties.InitiatorPartyId, parties.ResponderPartyId);
+        var started = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+
+        Server.SimulateMessage(parties.Client2.NetPeer,
+            new NetworkTakenPrisonerDuringSneakIn(parties.ResponderHeroId, settlementId));
+
+        Server.Call(() =>
+        {
+            var prisoner = Server.GetRegisteredObject<Hero>(parties.ResponderHeroId);
+            Assert.Same(Server.GetRegisteredObject<Settlement>(settlementId).Party, prisoner.PartyBelongedToAsPrisoner);
+            Assert.True(Server.GetRegisteredObject<PartyBase>(parties.ResponderPartyId).MobileParty.IsActive);
+        });
+        var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
+        Assert.Equal(started.SessionId, ended.SessionId);
+
+        Server.NetworkSentMessages.Clear();
+        RequestInteraction(parties.Client1, parties.InitiatorPartyId, parties.ResponderPartyId);
+        var denied = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+        Assert.Equal(ConversationDeniedReason.PlayerUnavailable, denied.Reason);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
     }
 
     [Fact]

@@ -81,6 +81,10 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+    // A settlement capture removes the leader from the roster but leaves the party active.
+    internal static bool IsAvailableForConversation(this MobileParty party) =>
+        party.IsActive && party.LeaderHero is { IsPrisoner: false };
+
     /// <summary>Whether a player's party at sea stays on water for this target.</summary>
     internal static bool StaysOnWater(this MobileParty party, CampaignVec2 target) =>
         party.IsCurrentlyAtSea &&
