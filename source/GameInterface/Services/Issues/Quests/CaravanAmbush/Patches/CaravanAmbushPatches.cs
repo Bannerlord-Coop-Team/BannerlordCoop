@@ -47,15 +47,6 @@ internal class CaravanAmbushPatches
         if (ContainerProvider.TryResolve<ICaravanAmbushWorldEventService>(out var events)) events.End(quest);
     }
 
-    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
-    [HarmonyPrefix]
-    private static void IssueFinalized(IssueBase __instance)
-    {
-        // The framework dismisses a disconnected owner's issue without finalizing its quest.
-        if (ModInformation.IsClient || !(__instance.IssueQuest is Quest quest) || !quest.IsOngoing) return;
-        if (ContainerProvider.TryResolve<ICaravanAmbushWorldEventService>(out var events)) events.End(quest);
-    }
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.InitializeQuestOnGameLoad))]
     [HarmonyPrefix]
     private static bool LoadQuest(Quest __instance)

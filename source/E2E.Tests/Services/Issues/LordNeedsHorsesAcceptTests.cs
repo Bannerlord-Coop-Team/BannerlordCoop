@@ -1,4 +1,6 @@
-﻿using Common.Util;
+﻿using Common.Network.Messages;
+using Common.Util;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Entity;
@@ -6,6 +8,7 @@ using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using LiteNetLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
@@ -80,6 +83,26 @@ public class LordNeedsHorsesAcceptTests : IDisposable
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
         Assert.Equal(ControllerA, OwnerOnServer(firstNotableId, FirstIssueId));
         Assert.Equal(ControllerB, OwnerOnServer(secondNotableId, SecondIssueId));
+    }
+
+    [Fact]
+    public void DisconnectReleasesTheGiverTrackedByTheUnstartedServerQuest()
+    {
+        Accept(ClientA, firstNotableId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(firstNotableId, out var giver));
+            var quest = giver.Issue.IssueQuest;
+            Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
+            Assert.True(quest.IsTracked(giver));
+
+            Server.Resolve<IPlayerManager>().ClearPeer(ClientA.NetPeer);
+            Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(ClientA.NetPeer, default(DisconnectInfo)));
+
+            Assert.Null(giver.Issue);
+            Assert.False(Campaign.Current.QuestManager.TrackedObjects.ContainsKey(giver));
+            Assert.False(quest.IsFinalized);
+        });
     }
 
     [Fact]

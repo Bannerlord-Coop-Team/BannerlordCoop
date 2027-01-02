@@ -1,9 +1,11 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
+using GameInterface.Registry.Messages;
 using GameInterface.Services.Issues.Framework.Finalization;
 using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Issues;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Issues;
@@ -115,6 +117,31 @@ public class QuestEndingReplayTests : IDisposable
                 Assert.Null(notable.Issue);
             });
         }
+    }
+
+    [Fact]
+    public void StartupFinalizesAnOwnerlessSavedQuestWithoutDispatchingAnotherCancellation()
+    {
+        var server = scenario.Server;
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var giver));
+            var quest = new FinalizationProbeQuest(giver);
+            giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+            giver.Issue.IssueQuest = quest;
+            Campaign.Current.QuestManager.OnQuestStarted(quest);
+            var completions = 0;
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (_, _) => completions++);
+
+            server.Resolve<IMessageBroker>().Publish(this, new AllGameObjectsRegistered());
+
+            Assert.Null(giver.Issue);
+            Assert.True(quest.GameplayFinalized);
+            Assert.True(quest.IsFinalized);
+            Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
+            Assert.Equal(0, completions);
+        });
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Theory]

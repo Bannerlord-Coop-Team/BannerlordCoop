@@ -4,7 +4,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.CaravanAmbushIssueBehavior.Carava
 
 namespace GameInterface.Services.Issues.Quests.CaravanAmbush;
 
-internal class CaravanAmbushDescriptor : IQuestTypeDescriptor
+internal class CaravanAmbushDescriptor : IQuestTypeDescriptor, IFinalizeQuestOnIssueEndDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }

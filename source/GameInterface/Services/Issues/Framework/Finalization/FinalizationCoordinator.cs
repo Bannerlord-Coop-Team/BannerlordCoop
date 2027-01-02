@@ -34,6 +34,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IIssueResolver issueResolver;
+    private readonly IIssueDismisser issueDismisser;
     private readonly IIssueOwnershipRegistry ownership;
     private readonly IPlayerManager playerManager;
     private readonly IControllerIdProvider controller;
@@ -50,6 +51,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         INetwork network,
         IObjectManager objectManager,
         IIssueResolver issueResolver,
+        IIssueDismisser issueDismisser,
         IIssueOwnershipRegistry ownership,
         IPlayerManager playerManager,
         IIssueJournalPeerCache journalPeers,
@@ -63,6 +65,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.network = network;
         this.objectManager = objectManager;
         this.issueResolver = issueResolver;
+        this.issueDismisser = issueDismisser;
         this.ownership = ownership;
         this.playerManager = playerManager;
         this.journalPeers = journalPeers;
@@ -515,23 +518,13 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         TryCompleteQuest(quest, outcome, log);
     }
 
-    private static void Replay(IssueBase issue, IssueOutcome outcome, bool isOwner)
+    private void Replay(IssueBase issue, IssueOutcome outcome, bool isOwner)
     {
         var quest = issue.IssueQuest;
 
         if (quest != null && (!isOwner || !Campaign.Current.QuestManager.Quests.Contains(quest)))
         {
-            // Discard mirror bookkeeping without running task cancellation or quest gameplay hooks.
-            quest.ClearRelatedFields();
-            quest._questState = QuestBase.QuestStates.Finalized;
-            quest.OfferDialogFlow = null;
-            quest.DiscussDialogFlow = null;
-            quest.QuestCharacterDialogFlow = null;
-            quest.RemoveAllTrackedObjects();
-            if (!string.IsNullOrEmpty(quest.StringId) &&
-                !Campaign.Current.QuestManager.Quests.Any(other => other != quest && other.StringId == quest.StringId))
-                quest.RemoveAllMapMarkers();
-            Campaign.Current.QuestManager.OnQuestFinalized(quest);
+            issueDismisser.DiscardQuest(quest);
             issue.IssueQuest = null;
             issue.IsTriedToSolveBefore = false;
             quest = null;

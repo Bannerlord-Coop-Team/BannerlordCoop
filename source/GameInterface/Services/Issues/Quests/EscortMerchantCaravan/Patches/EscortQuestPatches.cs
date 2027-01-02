@@ -106,18 +106,6 @@ internal class EscortQuestPatches
         return false;
     }
 
-    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
-    [HarmonyPrefix]
-    private static void Dismiss(IssueBase __instance)
-    {
-        // The framework dismisses a disconnected player's issue without completing its quest.
-        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing)
-        {
-            __instance.IssueQuest = null;
-            quest.CompleteQuestWithCancel();
-        }
-    }
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
     [HarmonyPostfix]
     private static void ReleaseParties(Quest __instance)

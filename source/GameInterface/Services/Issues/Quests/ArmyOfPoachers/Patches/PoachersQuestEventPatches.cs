@@ -9,7 +9,6 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -152,14 +151,6 @@ internal class PoachersQuestEventPatches
                     break;
             }
         });
-    }
-
-    // An issue that ends under its running quest, as a dismissed one does, would leave the poachers in the village
-    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
-    [HarmonyPrefix]
-    private static void IssueFinalizedPrefix(IssueBase __instance)
-    {
-        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing) quest.OnFinalize();
     }
 
     private static bool TryGetOwner(Quest quest, out Hero owner)

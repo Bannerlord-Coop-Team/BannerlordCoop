@@ -508,8 +508,10 @@ public class CaravanAmbushTests : IDisposable
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
-    [Fact]
-    public void FrameworkDisconnectDismissalReleasesBothParties()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DisconnectOrIssueEndingFirstFinalizesTheQuestAndReleasesBothParties(bool disconnect)
     {
         Server.Call(() =>
         {
@@ -517,12 +519,20 @@ public class CaravanAmbushTests : IDisposable
             using (new AllowedThread()) IssueOf(Server)._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
             var quest = QuestOf(Server);
             Assert.Equal(2, Campaign.Current.QuestManager.GetAllTrackedObjectsOfAQuest(quest).Count);
-            Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default(DisconnectInfo)));
+            if (disconnect)
+            {
+                Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
+                Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default(DisconnectInfo)));
+            }
+            else IssueOf(Server).CompleteIssueWithStayAliveConditionsFailed();
+
             Assert.Null(IssueOfHero(Server));
+            Assert.True(quest.IsFinalized);
             AssertPartiesReleased();
             Assert.Empty(Campaign.Current.QuestManager.GetAllTrackedObjectsOfAQuest(quest));
         });
+        Assert.Equal(disconnect ? IssueOutcome.QuestCancel : IssueOutcome.IssueStayAliveFailed,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Fact]

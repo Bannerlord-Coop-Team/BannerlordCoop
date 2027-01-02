@@ -116,6 +116,9 @@ public class UnregisteredIssuePurgerTests : IDisposable
             var questIssue = new UnregisteredIssue(questOwner);
             AddIssue(questOwner, questIssue);
             questIssue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+            var quest = new UnstartedQuest("saved_quest", questOwner);
+            questIssue.IssueQuest = quest;
+            Campaign.Current.QuestManager.OnQuestStarted(quest);
 
             var troopsIssue = new AllowedIssue(troopsOwner, null);
             AddIssue(troopsOwner, troopsIssue);
@@ -141,6 +144,8 @@ public class UnregisteredIssuePurgerTests : IDisposable
             purger.Dispose();
 
             Assert.Null(questOwner.Issue);
+            Assert.True(quest.IsFinalized);
+            Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
             Assert.Null(troopsOwner.Issue);
             Assert.Null(idleOwner.Issue);
             Assert.DoesNotContain(questOwner, Campaign.Current.IssueManager.Issues.Keys);

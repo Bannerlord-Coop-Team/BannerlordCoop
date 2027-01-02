@@ -4,7 +4,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.MerchantArmyOfPoachersIssueBehavi
 
 namespace GameInterface.Services.Issues.Quests.ArmyOfPoachers;
 
-internal class ArmyOfPoachersDescriptor : IQuestTypeDescriptor
+internal class ArmyOfPoachersDescriptor : IQuestTypeDescriptor, IFinalizeQuestOnIssueEndDescriptor
 {
     public Type IssueType => typeof(Issue);
 
