@@ -460,6 +460,8 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             Assert.Equal((Ids[i], stayers.Contains(i)), (Ids[i], own[i].Position.AsVec2.Distance(before[i]) < 0.01f));
         if (npcCaptain != Guid.Empty)
             Assert.All(Members, i => Assert.True(own[i].Position.AsVec2.Distance(Vec2.Zero) >= 2f, $"{Ids[i]} is on the NPC captain's spot"));
+        // Movers line up in front of the front rank, which both slots hold on y = 0 facing +y, never among the soldiers.
+        Assert.All(Members.Where(i => !stayers.Contains(i)), i => Assert.True(own[i].Position.y >= 3f, $"{Ids[i]} moved behind the front rank"));
 
         // Each hero is simulated by its owner, so its owner's placement is what every peer sees.
         foreach (int i in Members)

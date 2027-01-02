@@ -26,8 +26,8 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
     // each other and pushed apart. The first hero keeps its spot; the others line up ahead of the front rank.
     private static readonly ILogger Logger = LogManager.GetLogger<ArmyHeroSpacing>();
 
-    internal const float AheadOfFrontRank = 4f;
-    internal const float SideSpacing = 3f;
+    private const float AheadOfFrontRank = 4f;
+    private const float SideSpacing = 3f;
     private const float RetryStep = 3f;
     private const int Attempts = 3;
 
@@ -75,7 +75,9 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
         int place = unseated.IndexOf(ownControllerId);
         var front = laidOut.FirstOrDefault();
         if (place <= 0 || front == null) return null;
-        return (front, Movers(front, claims).Count + place - 1);
+        // After that slot's own movers, so no spot is shared.
+        int lineIndex = Movers(front, claims).Count + place - 1;
+        return (front, lineIndex);
     }
 
     // Controllers who move in this slot, in the same order on every client. The player captain, else the first supporter,
