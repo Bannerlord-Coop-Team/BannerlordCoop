@@ -15,15 +15,16 @@ namespace Missions.Battles;
 /// <summary>Gives the local player's hero its own place at Start Battle when other player heroes share its formation.</summary>
 public interface IArmyHeroSpacing
 {
-    /// <summary>[Game thread] Moves the local hero, and its horse, to the spot the frozen plan gives it, if any.</summary>
+    /// <summary>[Game thread] Moves the local hero, and its horse, to the spot the frozen plan gives it, if any. A player
+    /// rejoining after Start Battle also lines up there, at the deployment line.</summary>
     void Apply(NetworkArmyPlan plan, BattleArmy army, string ownControllerId);
 }
 
+// Every client puts its own hero on the same local formation spot, so players sharing a formation started inside
+// each other and pushed apart. The first hero keeps its spot; the others line up ahead of the front rank.
 /// <inheritdoc cref="IArmyHeroSpacing"/>
 public class ArmyHeroSpacing : IArmyHeroSpacing
 {
-    // Every client puts its own hero on the same local formation spot, so players sharing a formation started inside
-    // each other and pushed apart. The first hero keeps its spot; the others line up ahead of the front rank.
     private static readonly ILogger Logger = LogManager.GetLogger<ArmyHeroSpacing>();
 
     private const float AheadOfFrontRank = 4f;

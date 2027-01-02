@@ -374,7 +374,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             });
     }
 
-    public enum Seats { CaptainAndTwoSupporters, TwoSupporters, SupporterUnderNpcCaptain, Unseated }
+    public enum Seats { CaptainAndTwoSupporters, TwoSupporters, SupporterUnderNpcCaptain, Unseated, TwoSlots }
 
     public static TheoryData<Seats, bool> SeatCases()
     {
@@ -394,6 +394,10 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         EnterBattle(fixture, "A");
         var characters = Members.ToDictionary(i => i, CreateHeroCharacter);
         foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0, heroCharacter: characters[i]);
+        // The leader gives slot 1 troops, so its claims survive the layout a returning leader rebuilds.
+        if (seats == Seats.TwoSlots)
+            foreach (var agent in missions[A].Agents.Where(agent => agent.Origin is CoopAgentOrigin { UniqueSeed: 17 }))
+                agent.Formation = missions[A].PlayerTeam.GetFormation((FormationClass)1).Shell;
         foreach (int i in Members) OpenLayout(i);
         var npcCaptain = seats == Seats.SupporterUnderNpcCaptain ? Guid.NewGuid() : Guid.Empty;
         BindPlacedLayout(npcCaptain);
@@ -401,18 +405,20 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         var claims = seats switch
         {
             // A supporter claims before the captain, who still keeps its place.
-            Seats.CaptainAndTwoSupporters => new (int Member, bool Captain)[] { (B, false), (A, true), (C, false) },
-            Seats.TwoSupporters => new (int Member, bool Captain)[] { (B, false), (C, false) },
-            Seats.SupporterUnderNpcCaptain => new (int Member, bool Captain)[] { (B, false) },
-            _ => Array.Empty<(int Member, bool Captain)>(),
+            Seats.CaptainAndTwoSupporters => new (int Member, int Slot, bool Captain)[] { (B, 0, false), (A, 0, true), (C, 0, false) },
+            Seats.TwoSupporters => new (int Member, int Slot, bool Captain)[] { (B, 0, false), (C, 0, false) },
+            Seats.SupporterUnderNpcCaptain => new (int Member, int Slot, bool Captain)[] { (B, 0, false) },
+            // Each formation lines up its own heroes only.
+            Seats.TwoSlots => new (int Member, int Slot, bool Captain)[] { (A, 0, true), (B, 1, false), (C, 1, false) },
+            _ => Array.Empty<(int Member, int Slot, bool Captain)>(),
         };
         // The player captain, else the first supporter, else the first unseated hero keeps its place. An NPC captain keeps slot 0's.
         var stayers = seats switch
         {
-            Seats.TwoSupporters => new[] { A, B },
+            Seats.TwoSupporters or Seats.TwoSlots => new[] { A, B },
             _ => new[] { A },
         };
-        foreach (var (i, captain) in claims)
+        foreach (var (i, slot, captain) in claims)
         {
             Guid heroAgent = Guid.Empty;
             clients[i].Call(() =>
@@ -420,7 +426,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
                 Assert.True(clients[i].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(PartyHero(i), out var info));
                 heroAgent = info.AgentId;
             });
-            var request = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(Ids[i], heroAgent, slot: 0, generation: 0, captain));
+            var request = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(Ids[i], heroAgent, slot, generation: 0, captain));
             clients[i].Call(() =>
             {
                 if (i == A) clients[i].Resolve<IMessageBroker>().Publish(this, request);
@@ -442,13 +448,16 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             }
         }
         // Each client puts its own hero on the front-middle spot of its formation, the generals' behind the army.
+        // Slots sit 20 m apart on y = 0, as BindPlacedLayout lays them out. Unseated movers line up ahead of slot 0.
+        var anchor = Members.ToDictionary(i => i, i => claims.Any(claim => claim.Member == i)
+            ? new Vec2(20f * claims.First(claim => claim.Member == i).Slot, 0f) : Vec2.Zero);
         var seated = claims.Select(claim => claim.Member).ToHashSet();
         var own = new Dictionary<int, Agent>();
         foreach (int i in Members)
             clients[i].Call(() =>
             {
                 own[i] = PartyHero(i);
-                own[i].TeleportToPosition(seated.Contains(i) ? Vec3.Zero : new Vec3(0f, -20f, 0f));
+                own[i].TeleportToPosition(seated.Contains(i) ? anchor[i].ToVec3() : new Vec3(0f, -20f, 0f));
                 own[i].Controller = AgentControllerType.Player;
                 Mission.Current.MainAgent = own[i];
             });
@@ -462,6 +471,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             Assert.All(Members, i => Assert.True(own[i].Position.AsVec2.Distance(Vec2.Zero) >= 2f, $"{Ids[i]} is on the NPC captain's spot"));
         // Movers line up in front of the front rank, which both slots hold on y = 0 facing +y, never among the soldiers.
         Assert.All(Members.Where(i => !stayers.Contains(i)), i => Assert.True(own[i].Position.y >= 3f, $"{Ids[i]} moved behind the front rank"));
+        Assert.All(Members.Where(i => !stayers.Contains(i)), i => Assert.True(own[i].Position.AsVec2.Distance(anchor[i]) <= 10f, $"{Ids[i]} left its formation's line"));
 
         // Each hero is simulated by its owner, so its owner's placement is what every peer sees.
         foreach (int i in Members)
