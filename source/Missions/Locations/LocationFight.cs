@@ -29,7 +29,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private readonly ILocationPartyAgentMap party;
     private readonly ILocationAuthorityMigrator migrator;
     private readonly ILocationPuppetSpawner spawner;
-    private readonly ILocationAgentBindingMap bindings;
+    private readonly LocationAlleyChallenge challenge;
     private readonly ILocationConversationAgentGuard conversations;
     private LocationFightMember[] members = Array.Empty<LocationFightMember>();
     private readonly Dictionary<Guid, LocationDespawnReason> casualties = new();
@@ -40,7 +40,6 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     private Action<MissionFightHandler.OnFightEndDelegate> start;
     private MissionFightHandler.OnFightEndDelegate finish;
     private MissionFightHandler.OnFightEndDelegate activeFinish;
-    private Alley waitingAlley;
     private Action opener;
     private float deadline;
     private const float AdmissionTimeout = 10f;
@@ -49,7 +48,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     public LocationFight(ILocationSession session, INetwork network, IMessageBroker broker,
         INetworkAgentRegistry registry, ILocationPartyAgentMap party, ILocationAuthorityMigrator migrator,
-        ILocationPuppetSpawner spawner, ILocationAgentBindingMap bindings, ILocationConversationAgentGuard conversations)
+        ILocationPuppetSpawner spawner, LocationAlleyChallenge challenge, ILocationConversationAgentGuard conversations)
     {
         this.session = session;
         this.network = network;
@@ -58,7 +57,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         this.party = party;
         this.migrator = migrator;
         this.spawner = spawner;
-        this.bindings = bindings;
+        this.challenge = challenge;
         this.conversations = conversations;
         broker.Subscribe<LocationHostMigrated>(Handle_Migration);
         broker.Subscribe<NetworkLocationFightRoster>(Handle_Roster);
@@ -66,8 +65,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         broker.Subscribe<NetworkLocationFight>(Handle_Fight);
     }
 
-    public bool Busy => !disposed && (waitingAlley != null || pending != null || active != null);
-    public bool CollectingAlley { get; private set; }
+    public bool Busy => !disposed && (challenge.Waiting || pending != null || active != null);
+    public bool CollectingAlley => challenge.CollectingAlley;
     public bool Starting { get; private set; }
 
     public void Dispose()
@@ -106,43 +105,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     public void Challenge(Alley alley, Action openingHit = null)
     {
-        if (Busy || alley == null || !session.HasInstance) return;
-        waitingAlley = alley;
-        opener = openingHit;
-        deadline = Mission.Current.CurrentTime + AdmissionTimeout;
-        TryCollectAlley();
-    }
-
-    private void TryCollectAlley()
-    {
-        // The roster and spawn batches arrive independently. Retry an incomplete group next tick.
-        if (active != null || Agent.Main == null || !Agent.Main.IsActive()) return;
-        var present = new HashSet<Guid>();
-        string alleyId = null;
-        foreach (var agent in Mission.Current.Agents)
-        {
-            if (!agent.IsHuman || !agent.IsActive() ||
-                agent.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley != waitingAlley) continue;
-            if (!registry.TryGetAgentInfo(agent, out var info) || !bindings.TryGet(info.AgentId, out var binding)) return;
-            var id = binding.RosterEntry?.AlleyId;
-            if (id == null || (alleyId != null && alleyId != id)) return;
-            alleyId = id;
-            present.Add(info.AgentId);
-        }
-        if (alleyId == null || !LocationFightHistory.HasWholeAlley(members, alleyId, present, casualties.ContainsKey)) return;
-
-        var alley = waitingAlley;
-        waitingAlley = null;
-        CollectingAlley = true;
-        try
-        {
-            Mission.Current.GetMissionBehavior<MissionAlleyHandler>().StartCommonAreaBattle(alley);
-        }
-        finally
-        {
-            CollectingAlley = false;
-            if (pending == null) opener = null;
-        }
+        if (!Busy) challenge.Begin(alley, openingHit, members, casualties.ContainsKey);
     }
 
     private void Handle_Migration(MessagePayload<LocationHostMigrated> payload)
@@ -185,6 +148,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         }
 
         deadline = Mission.Current.CurrentTime + AdmissionTimeout;
+        opener = challenge.OpeningHit;
         start = startFight;
         finish = endFight;
         pending = new NetworkLocationFight(session.InstanceId, Guid.NewGuid(), session.OwnControllerId,
@@ -347,7 +311,6 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     private void ClearRequest()
     {
-        waitingAlley = null;
         opener = null;
         pending = null;
         start = null;
@@ -356,20 +319,12 @@ internal sealed class LocationFight : ILocationFight, IDisposable
 
     public void Tick()
     {
-        if ((pending != null || waitingAlley != null) && Mission.Current.CurrentTime >= deadline)
+        if (pending != null && Mission.Current.CurrentTime >= deadline)
         {
-            if (pending != null)
-            {
-                network.SendAll(pending.WithState(LocationFightState.Cancelled));
-                RefusePending("Timed out waiting for grant of");
-            }
-            else
-            {
-                Logger.Warning("[LocationFight] Timed out waiting for alley members in {InstanceId}", session.InstanceId);
-                ClearRequest();
-            }
+            network.SendAll(pending.WithState(LocationFightState.Cancelled));
+            RefusePending("Timed out waiting for grant of");
         }
-        if (waitingAlley != null) TryCollectAlley();
+        if (challenge.Waiting) challenge.Tick(active != null, members, casualties.ContainsKey);
         if (active != null && session.IsOwn(active.StarterId))
             Report(LocationFightState.Progress);
 

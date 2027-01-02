@@ -118,8 +118,9 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
             bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
             withdrawalState, alleys, authorityState);
+        var challenge = new LocationAlleyChallenge(session, coopMissionComponent.AgentRegistry, bindingMap);
         fight = new LocationFight(session, relayNetwork, messageBroker, coopMissionComponent.AgentRegistry,
-            partyAgentMap, authorityMigrator, npcPuppetSpawner, bindingMap, conversationAgentGuard);
+            partyAgentMap, authorityMigrator, npcPuppetSpawner, challenge, conversationAgentGuard);
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, alleys, authorityState, relayNetwork,
             coopMissionComponent.AgentRegistry);
