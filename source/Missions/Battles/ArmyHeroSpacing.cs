@@ -44,18 +44,18 @@ public class ArmyHeroSpacing : IArmyHeroSpacing
         for (int attempt = 0; attempt < Attempts; attempt++)
         {
             float ahead = AheadOfFrontRank + (attempt * RetryStep);
-            var position = Position(spot.Slot.Position, spot.Slot.Direction.Normalized(), spot.Index, ahead);
+            var position = Position(spot.Formation.Position, spot.Formation.Direction.Normalized(), spot.Index, ahead);
             if (!TryGround(mission, position, out var ground)) continue;
             agent.TeleportToPosition(ground);
             Logger.Information("[BattleSync] Moved the local hero to spot {Index} of slot {Slot} at {Position}",
-                spot.Index, spot.Slot.Slot, ground);
+                spot.Index, spot.Formation.Slot, ground);
             return;
         }
-        Logger.Warning("[BattleSync] No clear ground for the local hero's spot {Index} of slot {Slot}", spot.Index, spot.Slot.Slot);
+        Logger.Warning("[BattleSync] No clear ground for the local hero's spot {Index} of slot {Slot}", spot.Index, spot.Formation.Slot);
     }
 
     // The slot whose front rank this controller's hero lines up ahead of, and its place in that line. Null keeps it where it is.
-    internal static (ArmyFormation Slot, int Index)? Spot(NetworkArmyPlan plan,
+    internal static (ArmyFormation Formation, int Index)? Spot(NetworkArmyPlan plan,
         IReadOnlyList<string> controllers, string ownControllerId)
     {
         var claims = (plan.Claims ?? Array.Empty<ArmyClaim>())

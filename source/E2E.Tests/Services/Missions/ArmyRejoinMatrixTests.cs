@@ -376,7 +376,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
 
     public enum Seats { CaptainAndTwoSupporters, TwoSupporters, SupporterUnderNpcCaptain, Unseated, TwoSlots }
 
-    public enum Drop { None, LeaderBeforeReady, SupporterRejoinsAfterStart }
+    public enum Drop { None, LeaderBeforeReady, SupporterRejoinsAfterStartKeepsItsPlace }
 
     public static TheoryData<Seats, Drop> SeatCases()
     {
@@ -384,7 +384,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         foreach (var seats in Enum.GetValues<Seats>())
             foreach (var drop in new[] { Drop.None, Drop.LeaderBeforeReady })
                 cases.Add(seats, drop);
-        cases.Add(Seats.CaptainAndTwoSupporters, Drop.SupporterRejoinsAfterStart);
+        cases.Add(Seats.CaptainAndTwoSupporters, Drop.SupporterRejoinsAfterStartKeepsItsPlace);
         return cases;
     }
 
@@ -451,16 +451,15 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             }
         }
         // Each client puts its own hero on the front-middle spot of its formation, the generals' behind the army.
-        // Slots sit 20 m apart on y = 0, as BindPlacedLayout lays them out. Unseated movers line up ahead of slot 0.
-        var anchor = Members.ToDictionary(i => i, i => claims.Any(claim => claim.Member == i)
-            ? new Vec2(20f * claims.First(claim => claim.Member == i).Slot, 0f) : Vec2.Zero);
-        var seated = claims.Select(claim => claim.Member).ToHashSet();
+        // Unseated movers line up ahead of slot 0.
+        var seat = claims.ToDictionary(claim => claim.Member, claim => claim.Slot);
+        var anchor = Members.ToDictionary(i => i, i => SlotAnchor(seat.TryGetValue(i, out int slot) ? slot : 0));
         var own = new Dictionary<int, Agent>();
         foreach (int i in Members)
             clients[i].Call(() =>
             {
                 own[i] = PartyHero(i);
-                own[i].TeleportToPosition(seated.Contains(i) ? anchor[i].ToVec3() : new Vec3(0f, -20f, 0f));
+                own[i].TeleportToPosition(seat.ContainsKey(i) ? anchor[i].ToVec3() : new Vec3(0f, -20f, 0f));
                 own[i].Controller = AgentControllerType.Player;
                 Mission.Current.MainAgent = own[i];
             });
@@ -486,11 +485,11 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         {
             var controllers = battles[i].ArmyDeployment.Army.Controllers;
             return string.Join("|", controllers.Select(id => ArmyHeroSpacing.Spot(battles[i].ArmyDeployment.LocalPlan, controllers, id)
-                is { } spot ? $"{spot.Slot.Slot}:{spot.Index}" : "stays"));
+                is { } spot ? $"{spot.Formation.Slot}:{spot.Index}" : "stays"));
         }).ToArray();
         Assert.All(spots, spot => Assert.Equal(spots[0], spot));
 
-        if (drop != Drop.SupporterRejoinsAfterStart) return;
+        if (drop != Drop.SupporterRejoinsAfterStartKeepsItsPlace) return;
         // A supporter rejoining the live battle keeps its hero where it stands, never back at the deployment line.
         Leave(C, connectionLost: false);
         PumpAll();
@@ -510,6 +509,9 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Assert.Equal(standing.AsVec2, rejoined.Position.AsVec2);
     }
 
+    // Each slot's front middle: side by side, 20 m apart on y = 0, all facing +y.
+    private static Vec2 SlotAnchor(int slot) => new(20f * slot, 0f);
+
     // The leader's Order of Battle places both slots side by side, as the native view captures them.
     private void BindPlacedLayout(Guid npcCaptain)
     {
@@ -518,7 +520,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         view.Setup(v => v.Capture(It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<int>()))
             .Returns((int slot, Guid[] agents, int generation) => new ArmyFormation(slot, agents, DeploymentFormationClass.Infantry,
                 generation, Array.Empty<FormationFilterType>(), slot == 0 ? npcCaptain : Guid.Empty, Array.Empty<Guid>(),
-                new Vec2(20f * slot, 0f), new Vec2(0f, 1f), 10f,
+                SlotAnchor(slot), new Vec2(0f, 1f), 10f,
                 ArrangementOrder.ArrangementOrderEnum.Line));
         clients[A].Call(() =>
         {

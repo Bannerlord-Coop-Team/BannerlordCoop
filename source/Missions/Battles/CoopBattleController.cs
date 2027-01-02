@@ -650,8 +650,8 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnAfterDeploymentFinished();
         Deployment.OnAfterDeploymentFinished();
-        // A player rejoining a live battle keeps the surviving hero where it stands.
-        if (ArmyDeployment.AppliedReadyPlan) heroSpacing.Apply(ArmyDeployment.LocalPlan, ArmyDeployment.Army, Session.OwnControllerId);
+        // A player rejoining a live battle has no Ready plan, so the surviving hero stays where it stands.
+        heroSpacing.Apply(ArmyDeployment.ReadyPlan, ArmyDeployment.Army, Session.OwnControllerId);
     }
 
     // The live fixture only replays to a peer that this mission has actually mapped to a connected P2P link.
