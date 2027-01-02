@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Missions.Messages;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.Locations.Hosting;
@@ -33,12 +34,13 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Taverns;
 
-public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior, ILocationFightSource
+public class CoopLocationsController : CoopMissionController, ILocationMissionBehavior
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopLocationsController>();
     private readonly INetwork relayNetwork;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ILocationSession session;
+    private readonly ILocationFightRegistry fightRegistry;
     private readonly LocationFight fight;
     public ILocationFight Fight => fight;
     private readonly ILocationHostRegistry hostRegistry;
@@ -64,6 +66,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
+        ILocationFightRegistry fightRegistry,
+        IMissionAlleyHandlerInterface alleys,
         ILocationPuppetRosterBinder rosterBinder,
         ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
@@ -123,17 +127,23 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
             bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
-            withdrawalState, authorityState);
+            withdrawalState, alleys, authorityState);
+        var challenge = new LocationAlleyChallenge(session, coopMissionComponent.AgentRegistry, bindingMap);
+        var spectator = new LocationFightSpectator(coopMissionComponent.AgentRegistry, npcPuppetSpawner);
         fight = new LocationFight(session, relayNetwork, messageBroker, coopMissionComponent.AgentRegistry,
-            partyAgentMap, authorityMigrator, npcPuppetSpawner, bindingMap, conversationAgentGuard);
+            partyAgentMap, authorityMigrator, npcPuppetSpawner, challenge, spectator, conversationAgentGuard);
         populationDirector = new LocationPopulationDirector(
-            messageBroker, session, bindingMap, npcPuppetSpawner, authorityState, fight.PopulationReady);
+            messageBroker, session, bindingMap, npcPuppetSpawner, alleys, authorityState, relayNetwork,
+            coopMissionComponent.AgentRegistry);
 
+        this.fightRegistry = fightRegistry;
+        fightRegistry.Current = fight;
         messageBroker.Subscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation);
     }
 
     protected override void DisposeMission()
     {
+        if (fightRegistry.Current == fight) fightRegistry.Current = null;
         Cleanup(
             () => messageBroker.Unsubscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation),
             () => withdrawalState.Withdrawn -= DiscardPendingJoins,
@@ -183,7 +193,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             AgentState.Unconscious => LocationDespawnReason.Unconscious,
             _ => LocationDespawnReason.Removed
         };
-        if (reason != LocationDespawnReason.Removed) fight.RecordCasualty(affectedAgent, reason);
+        if (reason.IsCasualty()) fight.RecordCasualty(affectedAgent, reason);
         if (TryDespawnOwnedAgent(affectedAgent, reason)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, reason);

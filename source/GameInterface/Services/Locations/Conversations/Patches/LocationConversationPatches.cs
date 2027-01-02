@@ -3,7 +3,6 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.Locations.Messages.Conversation;
-using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
@@ -66,7 +65,8 @@ internal static class LocationConversationPatches
     {
         if (!ModInformation.IsClient || !ContainerProvider.TryResolve<ILocationConversationClientState>(out var state) ||
             !state.HasScripted || state.HasPendingOrHeld || __instance.ConversationManager?.IsConversationInProgress != false ||
-            LocationFightPatches.Current?.Busy == true || Agent.Main?.IsActive() != true) return;
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
+            Agent.Main?.IsActive() != true) return;
 
         if (state.TryBeginScripted(Mission.Current.CurrentTime, out var request))
             MessageBroker.Instance.Publish(request.Agent,
@@ -130,7 +130,8 @@ internal static class LocationConversationPatches
         var conversationManager = Campaign.Current?.ConversationManager;
 
         if (logic == null || conversationManager == null || conversationManager.IsConversationInProgress ||
-            LocationFightPatches.Current?.Busy == true || pending.Agent == null || pending.Agent._isDeleted ||
+            (ContainerProvider.TryResolve<ILocationFightRegistry>(out var registry) && registry.Current?.Busy == true) ||
+            pending.Agent == null || pending.Agent._isDeleted ||
             !pending.Agent.IsActive() || (pending.IsScripted &&
                 (Agent.Main?.IsActive() != true || !pending.StillWanted())))
         {

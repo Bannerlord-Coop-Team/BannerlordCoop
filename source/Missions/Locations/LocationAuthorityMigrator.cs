@@ -32,7 +32,7 @@ public interface ILocationAuthorityMigrator : System.IDisposable
     /// Every peer corrects its registry; the promoted host also revives settlement AI.
     /// </summary>
     void ApplyLateSpawnedPuppet(Agent agent, System.Guid agentId);
-    bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse);
+    void TransferNpc(CoopAgentInfo info, string controllerId);
 }
 
 /// <inheritdoc cref="ILocationAuthorityMigrator"/>
@@ -292,6 +292,17 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
         }, context: nameof(AdoptAgentsFrom));
     }
 
+    public void TransferNpc(CoopAgentInfo info, string controllerId)
+    {
+        // A borrowed fighter can keep its controller across migration. Advance its epoch even then.
+        bool changed = info.CurrentAuthority != controllerId;
+        if (!coopMissionComponent.AgentRegistry.TryTransferAuthority(controllerId, info.AgentId, session.AuthorityRevision) || !changed) return;
+        if (session.IsOwn(controllerId))
+            ReviveSettlementAi(info.Agent, info.AgentId, reconnectPointUse: false);
+        else
+            info.Agent.Controller = AgentControllerType.None;
+    }
+
     public void ApplyLateSpawnedPuppet(Agent agent, System.Guid agentId)
     {
         if (agent == null || agentId == System.Guid.Empty) return;
@@ -302,8 +313,8 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
         }
 
         string hostControllerId = session.HostControllerId;
-        long authorityRevision = session.HostEpoch - 1L;
-        if (string.IsNullOrEmpty(hostControllerId) || authorityRevision < 0) return;
+        long authorityRevision = session.AuthorityRevision;
+        if (string.IsNullOrEmpty(hostControllerId)) return;
 
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryTransferAuthority(hostControllerId, agentId, authorityRevision)) return;
@@ -337,7 +348,7 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
     // [Game thread] Turn an inert puppet into a locally simulated settlement NPC. Humans get the
     // native AI stack re-created from their roster entry; an unresolvable entry (or an animal) falls
     // back to plain engine AI — stationary for humans (SR-031), native idle wandering for animals.
-    public bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse)
+    private bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse)
     {
         // A kept follow target or frame lock would pin the agent on the old owner's pose. That includes a horse,
         // which the movement poll hands to AI like any locally owned mount, as in battle.
