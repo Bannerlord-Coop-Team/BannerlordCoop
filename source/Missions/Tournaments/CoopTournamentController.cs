@@ -251,9 +251,8 @@ public class CoopTournamentController : CoopMissionController
         if (updated.HostControllerId != previousHost)
             TransferHostAuthority(previousHost);
 
-        BeginUpdatedMatch(previous, updated);
-        if (updated.CurrentMatchId != previousMatchId ||
-            TournamentMatchTransitionRules.RequiresArenaCleanup(previous, updated))
+        bool begun = BeginUpdatedMatch(previous, updated);
+        if (begun || updated.CurrentMatchId != previousMatchId)
             ResetMatchRuntimeState();
         if (missionReadyForManifest)
             spectatorAgentManager.Reconcile(updated);
@@ -271,7 +270,7 @@ public class CoopTournamentController : CoopMissionController
             submittedResultMatchId = null;
     }
 
-    private void BeginUpdatedMatch(
+    private bool BeginUpdatedMatch(
         TournamentSessionSnapshot previous,
         TournamentSessionSnapshot updated)
     {
@@ -279,14 +278,14 @@ public class CoopTournamentController : CoopMissionController
         {
             // A final resolved on disconnect never ran the local fight's end-of-match cleanup.
             matchLifecycle.Dispose();
-            return;
+            return false;
         }
 
         if (string.IsNullOrEmpty(updated.CurrentMatchId) ||
             TournamentMatchTransitionRules.PreservesRunningMatch(previous, updated))
-            return;
+            return false;
 
-        matchLifecycle.TryBeginMatch(
+        return matchLifecycle.TryBeginMatch(
             updated.CurrentMatchId,
             updated.BracketRevision,
             TournamentMatchTransitionRules.RequiresArenaCleanup(previous, updated));

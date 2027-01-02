@@ -94,6 +94,10 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
             var broker = host.Resolve<IMessageBroker>();
             broker.Publish(this, new TournamentSessionUpdated(ballot));
             Assert.Empty(fight._currentTournamentAgents);
+
+            // Stage the replacement now so a stale startedMatchId would submit a manifest during the ballot.
+            fight._currentTournamentAgents = behavior.CurrentMatch.Participants
+                .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
             controller.TrySubmitSpawnManifest();
             Assert.Empty(host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>());
 
@@ -102,9 +106,6 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
                 TournamentPlayerChoice.Join, out var restarted, out _));
             Assert.Equal(TournamentSessionPhase.LiveMatch, restarted.Phase);
 
-            // Stage the native spawn from the refreshed bracket before the headless host handles the start.
-            fight._currentTournamentAgents = behavior.CurrentMatch.Participants
-                .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
             SetField(controller, "startedMatchId", restarted.CurrentMatchId);
             broker.Publish(this, new TournamentSessionUpdated(restarted));
             controller.TrySubmitSpawnManifest();
@@ -116,6 +117,7 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
 
     private static TournamentSessionSnapshot StartTwoPlayerBout(TournamentSessionRegistry sessions)
     {
+        // Snapshot fixes the slot ids to "npc" and "human". Both are players here.
         var bracket = TournamentMissionRulesTests.Snapshot(new[]
         {
             TournamentMissionRulesTests.Contestant("npc", "other-character", 11, "other", true),

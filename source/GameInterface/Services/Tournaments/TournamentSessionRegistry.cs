@@ -328,9 +328,8 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
 
             session.Rounds = rounds;
             session.CurrentMatchId = currentMatchId;
-            session.Phase = TournamentSessionPhase.AwaitingChoices;
+            session.OpenBallot();
             session.BracketRevision++;
-            session.Choices.Clear();
             session.Revision++;
             snapshot = session.CreateSnapshot();
             return TournamentMutationStatus.Applied;
@@ -507,12 +506,11 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             if (session.TryGetActiveContestant(controllerId, out var slot))
             {
                 // The host may already have spawned the departing fighter. Restart this bout with the replacement.
-                if (session.Phase == TournamentSessionPhase.LiveMatch && session.SpawnManifest == null &&
-                    session.IsControllerInCurrentMatch(controllerId))
-                {
-                    session.Phase = TournamentSessionPhase.AwaitingChoices;
-                    session.Choices.Clear();
-                }
+                bool leftBeforeSpawnConfirmed = session.Phase == TournamentSessionPhase.LiveMatch &&
+                    session.SpawnManifest == null &&
+                    session.IsControllerInCurrentMatch(controllerId);
+                if (leftBeforeSpawnConfirmed)
+                    session.OpenBallot();
 
                 replacementDescriptorSeed = TournamentDescriptorSeedAllocator.ResolveUniqueSeed(
                     session.ReplacementCharacterId,
@@ -780,12 +778,17 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
         session.SpawnManifest = null;
         session.LastManifestSequence = 0;
         session.BracketRevision++;
-        session.Choices.Clear();
         session.WinnerSlotId = winnerSlotId;
         session.CurrentMatchId = completed ? null : nextMatchId;
-        session.Phase = completed
-            ? TournamentSessionPhase.Completed
-            : TournamentSessionPhase.AwaitingChoices;
+        if (completed)
+        {
+            session.Phase = TournamentSessionPhase.Completed;
+            session.Choices.Clear();
+        }
+        else
+        {
+            session.OpenBallot();
+        }
 
         // Sequence numbers are scoped to the current match and submitting authority. The next host or
         // server simulation begins its own sequence at one; exact match/revision checks reject old results.
@@ -1060,6 +1063,12 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             bool allSkip = IsSkipAllowed() && voters.All(controllerId =>
                 Choices.TryGetValue(controllerId, out var choice) && choice == TournamentPlayerChoice.Skip);
             return allSkip ? TournamentBallotOutcome.SimulateMatch : TournamentBallotOutcome.Open;
+        }
+
+        public void OpenBallot()
+        {
+            Phase = TournamentSessionPhase.AwaitingChoices;
+            Choices.Clear();
         }
 
         public void ApplyBallotOutcome(TournamentBallotOutcome outcome)
