@@ -178,7 +178,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
     }
 
     public void Request(List<Agent> allies, List<Agent> enemies,
-        Action<MissionFightHandler.OnFightEndDelegate> startFight, MissionFightHandler.OnFightEndDelegate endFight)
+        Action<MissionFightHandler.OnFightEndDelegate> startFight, MissionFightHandler.OnFightEndDelegate endFight,
+        IReadOnlyDictionary<Agent, (float Health, float Limit)> healthOnCancel = null)
     {
         if (Busy || !session.HasInstance || Mission.Current.GetMissionBehavior<MissionFightHandler>().IsThereActiveFight())
         {
@@ -204,8 +205,10 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 StartRefused?.Invoke(endFight);
                 return;
             }
+            (float Health, float Limit) original = default;
+            healthOnCancel?.TryGetValue(agent, out original);
             fighters.Add(new LocationFighter(info.AgentId, allies.Contains(agent), agent.Health, agent.HealthLimit,
-                !party.Contains(info.AgentId)));
+                !party.Contains(info.AgentId), healthOnCancel: original.Health, healthLimitOnCancel: original.Limit));
         }
 
         deadline = Mission.Current.CurrentTime + AdmissionTimeout;
@@ -403,7 +406,8 @@ internal sealed class LocationFight : ILocationFight, IDisposable
                 if (health == previous.Health && limit == previous.HealthLimit) continue;
             }
             changed ??= (LocationFighter[])fighters.Clone();
-            changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc, reason);
+            changed[i] = new LocationFighter(previous.AgentId, previous.PlayerSide, health, limit, previous.IsNpc,
+                reason, previous.HealthOnCancel, previous.HealthLimitOnCancel);
         }
 
         if (changed == null && state == LocationFightState.Progress) return;

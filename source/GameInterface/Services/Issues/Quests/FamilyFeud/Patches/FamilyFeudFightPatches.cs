@@ -129,8 +129,10 @@ internal sealed class FamilyFeudFight
 
         fight.StartRefused += Refused;
         CampaignEvents.OnMissionEndedEvent.AddNonSerializedListener(this, MissionEnded);
-        Mission.Current.GetMissionBehavior<MissionFightHandler>().StartCustomFight(allies, opponents,
-            dropWeapons: false, isItemUseDisabled: false, Finished);
+        var handler = Mission.Current.GetMissionBehavior<MissionFightHandler>();
+        fight.Request(allies, opponents,
+            finish => handler.StartCustomFight(allies, opponents, dropWeapons: false, isItemUseDisabled: false, finish),
+            Finished, health.ToDictionary(h => h.Agent, h => (h.Health, h.Limit)));
     }
 
     private void RaiseHealth(Agent agent)

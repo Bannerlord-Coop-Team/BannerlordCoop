@@ -67,6 +67,56 @@ public class LocationFightTests : LocationHostTestEnvironment
         Assert.Equal(LocationFightState.Won, received[2].Last().State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StarterLeavesBeforeNotableIsHit_RestoresHealthForHostAndLateJoiner(bool guardFell)
+    {
+        string[] ids = { "A", "B", "C" };
+        var (instance, _) = SetupSettlementLocation(ids);
+        var clients = Clients.ToArray();
+        var host = new List<NetworkLocationFight>();
+        var late = new List<NetworkLocationFightRoster>();
+        for (int i = 0; i < clients.Length; i++)
+        {
+            var client = clients[i];
+            string id = ids[i];
+            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(id, client.NetPeer));
+        }
+        Record(clients[0], host);
+        Record(clients[2], late);
+        MakeLocationMissionReady(clients[0], instance);
+        MakeLocationMissionReady(clients[1], instance);
+
+        var notable = new LocationFighter(Guid.NewGuid(), false, 350, 350, isNpc: true,
+            healthOnCancel: 71, healthLimitOnCancel: 110);
+        var guard = Guid.NewGuid();
+        var player = new LocationFighter(Guid.NewGuid(), true, 100, 100);
+        var fightId = Guid.NewGuid();
+        void Send(LocationFightState state, LocationFighter defender) =>
+            clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
+                new NetworkLocationFight(instance, fightId, "B", new[] { player, notable, defender }, state)));
+
+        Send(LocationFightState.Start, new LocationFighter(guard, false, 100, 100, true));
+        Assert.Equal(350f, Assert.Single(Assert.Single(host).Fighters, f => f.AgentId == notable.AgentId).Health);
+        if (guardFell)
+            Send(LocationFightState.Progress, new LocationFighter(guard, false, 0, 100, true, LocationDespawnReason.Died));
+        DepartBattle("B", instance);
+        MakeLocationMissionReady(clients[2], instance);
+
+        var cancelled = Assert.Single(host, m => m.State == LocationFightState.Cancelled);
+        var restored = Assert.Single(cancelled.Fighters, f => f.AgentId == notable.AgentId);
+        Assert.Equal(71f, restored.Health);
+        Assert.Equal(110f, restored.HealthLimit);
+        var history = Assert.Single(late).Results ?? Array.Empty<LocationFighter>();
+        if (guardFell)
+        {
+            Assert.Equal(restored, Assert.Single(history, f => f.AgentId == notable.AgentId));
+            Assert.Equal(LocationDespawnReason.Died, Assert.Single(history, f => f.AgentId == guard).RemovalReason);
+        }
+        else Assert.Empty(history);
+    }
+
     [Fact]
     public void LoadingSuccessor_GetsFinalHealth_AndRepopulatedAlleyKeepsItsCasualties()
     {

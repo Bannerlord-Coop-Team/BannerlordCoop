@@ -28,10 +28,14 @@ public readonly struct LocationFighter
 
     [ProtoMember(6)] public readonly LocationDespawnReason RemovalReason;
 
+    [ProtoMember(7)] public readonly float HealthOnCancel;
+    [ProtoMember(8)] public readonly float HealthLimitOnCancel;
+
     public bool IsCasualty => RemovalReason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious;
 
     public LocationFighter(Guid agentId, bool playerSide, float health, float healthLimit, bool isNpc = false,
-        LocationDespawnReason removalReason = LocationDespawnReason.Removed)
+        LocationDespawnReason removalReason = LocationDespawnReason.Removed,
+        float healthOnCancel = 0, float healthLimitOnCancel = 0)
     {
         AgentId = agentId;
         PlayerSide = playerSide;
@@ -39,6 +43,8 @@ public readonly struct LocationFighter
         HealthLimit = healthLimit;
         IsNpc = isNpc;
         RemovalReason = removalReason;
+        HealthOnCancel = healthOnCancel;
+        HealthLimitOnCancel = healthLimitOnCancel;
     }
 }
 
