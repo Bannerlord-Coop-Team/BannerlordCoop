@@ -217,7 +217,7 @@
     <PackageReference Include="Microsoft.Extensions.Primitives" Version="9.0.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="protobuf-net" Version="3.2.56" />
-    <PackageReference Include="Scriban" Version="7.2.0" />
+    <PackageReference Include="Scriban" Version="7.2.2" />
     <PackageReference Include="Scrutor" Version="6.0.1" />
   </ItemGroup>
     <ItemGroup>

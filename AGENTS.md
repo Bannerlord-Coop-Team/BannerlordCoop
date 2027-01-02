@@ -61,7 +61,7 @@ The coop launch profiles (`Coop`, `ClientDebug` and `ClientDebug2` `.csproj.user
 
 CI builds Release and runs `source\CoopUnitTests.slnf` plus the E2E shards in `.github/workflows/pull_request.yml`. After touching Coop.Core or Autofac registrations, run all of `Coop.Tests` with `-c Release`. `--no-restore` fails on the first build in a fresh worktree, so restore once first.
 
-If a local Release restore fails with Scriban's `NU1902` advisory promoted to an error, build-time flags can't undo it — it is baked into `obj/project.assets.json`. Delete the SDK projects' `obj/` and re-restore with `-p:NuGetAudit=false`. CI doesn't hit this.
+If a local Release restore fails because a package's security advisory (`NU1901`–`NU1904`) is promoted to an error, update that package. Build-time flags can't undo it — it is baked into `obj/project.assets.json`. To build before the update, delete the SDK projects' `obj/` and re-restore with `-p:NuGetAudit=false`. CI doesn't hit this.
 
 If `dotnet test` fails with `An Application Control policy has blocked this file. (0x800711C7)` (Win32 error 4551), an App Control policy such as Windows 11 Smart App Control is refusing the freshly built, unsigned test assemblies. `Unblock-File` doesn't help, because locally built files carry no download mark. Changing Smart App Control is the machine owner's call: turning it off lowers protection, and on some Windows builds it can only be turned back on by resetting Windows ([Microsoft's FAQ](https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)). An agent should report the error, not change security settings. CI doesn't hit this.
 
