@@ -14,9 +14,8 @@ internal class ReplicatedDeathAgentStatePatch
     [HarmonyPrefix]
     internal static bool Prefix(Agent agent, ref AgentState __result)
     {
-        if (!BattleSpawnConfig.Enabled) return true;
-        if (!BattleSpawnGate.IsCoopBattleActive) return true;
-        if (!BattleSpawnGate.TryGetReplicatedDeathState(agent, out var agentState)) return true;
+        // The scoped agent identifies a replay in either a settlement or a field battle.
+        if (agent == null || !BattleSpawnGate.TryGetReplicatedDeathState(agent, out var agentState)) return true;
 
         __result = agentState;
         return false;

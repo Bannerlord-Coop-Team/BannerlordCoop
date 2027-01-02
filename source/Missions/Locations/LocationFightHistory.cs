@@ -21,7 +21,7 @@ internal sealed class LocationFightHistory
         {
             if (bySlot.TryGetValue(member.Key, out var previous))
                 results[member.AgentId] = new LocationFighter(member.AgentId, previous.PlayerSide,
-                    previous.Health, previous.HealthLimit, isNpc: true);
+                    previous.Health, previous.HealthLimit, isNpc: true, removalReason: previous.RemovalReason);
         }
     }
 
@@ -49,5 +49,5 @@ internal sealed class LocationFightHistory
         return true;
     }
 
-    private bool IsDead(Guid id) => results.TryGetValue(id, out var result) && result.Health <= 0;
+    private bool IsDead(Guid id) => results.TryGetValue(id, out var result) && result.IsCasualty;
 }

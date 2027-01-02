@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Util;
 using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
@@ -33,7 +34,7 @@ public interface ILocationPuppetSpawner : IDisposable
     void DrainPendingPuppets();
     bool IsTombstoned(Guid agentId);
     void SetFighting(Guid id, bool fighting);
-    void Despawn(Guid[] ids, string[] destinations = null);
+    void Despawn(Guid id, LocationDespawnReason reason, string destinationLocationId = null);
 
     /// <summary>
     /// The local mission finished setting up (player agent + teams exist). Until then every incoming
@@ -135,45 +136,45 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_PeerDisconnected);
     }
 
-    // [Peer] The host's native systems removed NPCs (passage exit, churn, death): fade our puppets
-    // out and tombstone the ids so a still-buffered spawn record cannot resurrect them (SR-026).
     private void Handle_NetworkDespawnLocationAgents(MessagePayload<NetworkDespawnLocationAgents> payload)
     {
-        Despawn(payload.What.AgentIds, payload.What.DestinationLocationIds);
+        var message = payload.What;
+        if (message.AgentIds == null) return;
+        for (int i = 0; i < message.AgentIds.Length; i++)
+        {
+            var reason = message.Reasons != null && i < message.Reasons.Length
+                ? (LocationDespawnReason)message.Reasons[i]
+                : LocationDespawnReason.Removed;
+            var destination = message.DestinationLocationIds != null && i < message.DestinationLocationIds.Length
+                ? message.DestinationLocationIds[i]
+                : null;
+            Despawn(message.AgentIds[i], reason, destination);
+        }
     }
 
-    public void Despawn(Guid[] ids, string[] destinations = null)
+    public void Despawn(Guid id, LocationDespawnReason reason, string destinationLocationId = null)
     {
-        if (ids == null || ids.Length == 0) return;
-
+        // The fight update and the mission despawn can arrive in either order, even before spawn.
         lock (tombstoneLock)
         {
-            foreach (var id in ids)
-                despawnedAgentIds.Add(id);
+            if (!despawnedAgentIds.Add(id)) return;
         }
         lock (pendingPuppetLock)
         {
-            pendingPuppets.RemoveAll(data => System.Array.IndexOf(ids, data.AgentId) >= 0);
+            pendingPuppets.RemoveAll(data => data.AgentId == id);
         }
 
         GameThread.RunSafe(() =>
         {
             var registry = coopMissionComponent.AgentRegistry;
-            int removed = 0;
-            for (int i = 0; i < ids.Length; i++)
-            {
-                var id = ids[i];
-                if (!registry.TryGetAgentInfo(id, out var info)) continue;
+            if (!registry.TryGetAgentInfo(id, out var info)) return;
 
-                var agent = info.Agent;
+            var agent = info.Agent;
+            try
+            {
                 conversationAgentGuard.EndConversationWithAgent(agent);
 
-                // SR-026: a passage exit moved the entry between location rosters on the host —
-                // mirror it here (before the binding is forgotten) or a later promoted host holds
-                // stale passage rosters and this NPC can never be selected to wander back.
-                var destinationLocationId = destinations != null && i < destinations.Length
-                    ? destinations[i]
-                    : null;
+                // Move a passage entry before forgetting its binding so a promoted host can use it.
                 if (!string.IsNullOrEmpty(destinationLocationId)
                     && bindingMap.TryGet(id, out var binding)
                     && binding.RosterEntry != null)
@@ -181,22 +182,34 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
                     rosterBinder.TryMoveBoundEntry(agent, binding.RosterEntry.LocationId, destinationLocationId);
                 }
 
-                if (agent != null && agent.IsActive() && agent.Health > 0)
+                if (agent != null && agent.IsActive())
                 {
-                    bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
-                    agent.FadeOut(false, hideMount);
+                    if (reason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious)
+                    {
+                        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
+                        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
+                        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
+                        using (new AllowedThread())
+                        {
+                            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
+                        }
+                    }
+                    else if (agent.Health > 0)
+                    {
+                        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
+                        agent.FadeOut(false, hideMount);
+                    }
                 }
-
+            }
+            finally
+            {
                 coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent);
                 registry.RemoveAgent(id);
                 bindingMap.Forget(id);
                 pendingPointUses.Remove(id);
-                removed++;
             }
-
-            if (removed > 0)
-                Logger.Information("[LocationSync] Despawned {Count} NPC puppet(s) on the host's broadcast", removed);
-        }, context: nameof(Handle_NetworkDespawnLocationAgents));
+            Logger.Information("[LocationSync] Despawned puppet {AgentId} ({Reason})", id, reason);
+        }, context: nameof(Despawn));
     }
 
     private void Handle_NetworkSpawnLocationAgents(MessagePayload<NetworkSpawnLocationAgents> payload)
