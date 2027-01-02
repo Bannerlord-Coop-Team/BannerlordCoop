@@ -22,7 +22,7 @@ using Quest = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
 
 namespace E2E.Tests.Services.Issues;
 
-/// <summary>Run the real issue constructor with different local reservations and route the owner's debt payment.</summary>
+/// <summary>Run the real issue constructor with different local reservations and route each rescue ending.</summary>
 public class ProdigalSonTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
@@ -89,6 +89,8 @@ public class ProdigalSonTests : IDisposable
 
             var access = new DefaultSettlementAccessModel();
             Assert.False(access.CanMainHeroAccessLocation(town, "house_2", out _, out _));
+            issue._issueState = IssueBase.IssueState.SolvingWithAlternativeSolution;
+            Assert.False(access.CanMainHeroAccessLocation(town, "house_2", out _, out _));
             issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
             Assert.Null(issue.IssueQuest);
             Assert.True(access.CanMainHeroAccessLocation(town, "house_2", out _, out _));
@@ -150,7 +152,7 @@ public class ProdigalSonTests : IDisposable
     }
 
     [Fact]
-    public void StalePaymentIsRefusedAndRetryPaysTheLeaderAndRewardsTheOwnerOnce()
+    public void StalePaymentIsRefusedAndRetryPaysTheLeaderAndRewardsTheOwner()
     {
         StartRescue();
         var server = scenario.Server;
@@ -189,7 +191,7 @@ public class ProdigalSonTests : IDisposable
         });
 
         client.Call(() => ownerQuest.FinishQuestSuccess4());
-        var request = Assert.Single(client.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Single(client.NetworkSentMessages.GetMessages<RequestQuestBranch>());
         Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Empty(effects.CallsFor(server));
         server.Call(() =>
@@ -201,8 +203,10 @@ public class ProdigalSonTests : IDisposable
         });
 
         client.Call(() => ownerQuest.FinishQuestSuccess4());
-        server.SimulateMessage(client.NetPeer, request);
-        Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestSuccess,
+            Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(new[] { nameof(GainRenownAction.ApplyInternal), nameof(ChangeRelationAction.ApplyPlayerRelation) },
+            effects.CallsFor(server));
         server.Call(() =>
         {
             Assert.Equal(leaderGold + debt, server.GetRegisteredObject<Hero>(leaderId).Gold);
