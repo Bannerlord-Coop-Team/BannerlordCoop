@@ -1,4 +1,7 @@
-﻿using HarmonyLib;
+﻿using GameInterface.Services.MapEvents;
+using HarmonyLib;
+using SandBox;
+using TaleWorlds.Core;
 using SandBox.Missions.MissionLogics;
 using System.Collections.Generic;
 using TaleWorlds.MountAndBlade;
@@ -9,6 +12,32 @@ namespace GameInterface.Services.Locations.Patches;
 [HarmonyPatch(typeof(MissionFightHandler))]
 internal class LocationFightPatches
 {
+    internal static bool TryChallengeWithOpeningHit(ILocationFight fight, Agent attacker, Agent victim,
+        Blow blow, AttackCollisionData collision)
+    {
+        if (blow.InflictedDamage <= 0 || attacker == null || attacker != Agent.Main || !attacker.IsHuman) return false;
+        if (!victim.IsHuman || victim.IsEnemyOf(attacker)) return false;
+        var alley = victim.GetComponent<CampaignAgentComponent>()?.AgentNavigator?.MemberOfAlley;
+        if (alley == null || Mission.Current.GetMissionBehavior<MissionAlleyHandler>() == null) return false;
+
+        WeaponComponentData weapon = null;
+        if (blow.IsMissile)
+        {
+            // OnAgentHit indexes the live missile table. Only the weapon survives admission.
+            int index = blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
+            if (Mission.Current._missilesDictionary.TryGetValue(index, out var missile))
+                weapon = missile.Weapon.CurrentUsageItem;
+            blow.WeaponRecord._isMissile = false;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
+        }
+        fight.Challenge(alley, () =>
+        {
+            if (victim._isDeleted || !victim.IsActive() || attacker != Agent.Main || !attacker.IsActive()) return;
+            BattleSpawnGate.RunWithRoutedBlow(weapon, null, () => victim.RegisterBlow(blow, in collision));
+        });
+        return true;
+    }
+
     [HarmonyPrefix]
     [HarmonyPatch(nameof(MissionFightHandler.StartCustomFight))]
     private static bool StartCustomFightPrefix(MissionFightHandler __instance, List<Agent> playerSideAgents,
