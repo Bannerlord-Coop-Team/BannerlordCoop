@@ -27,7 +27,7 @@ public readonly struct LocationFighter
 
     [ProtoMember(6)] public readonly LocationDespawnReason RemovalReason;
 
-    public bool IsCasualty => RemovalReason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious;
+    public bool IsCasualty => RemovalReason.IsCasualty();
 
     public LocationFighter(Guid agentId, bool playerSide, float health, float healthLimit, bool isNpc = false,
         LocationDespawnReason removalReason = LocationDespawnReason.Removed)

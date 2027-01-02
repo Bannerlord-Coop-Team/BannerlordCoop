@@ -182,24 +182,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
                     rosterBinder.TryMoveBoundEntry(agent, binding.RosterEntry.LocationId, destinationLocationId);
                 }
 
-                if (agent != null && agent.IsActive())
-                {
-                    if (reason is LocationDespawnReason.Died or LocationDespawnReason.Unconscious)
-                    {
-                        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
-                        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
-                        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
-                        using (new AllowedThread())
-                        {
-                            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
-                        }
-                    }
-                    else if (agent.Health > 0)
-                    {
-                        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
-                        agent.FadeOut(false, hideMount);
-                    }
-                }
+                RemoveFromScene(agent, reason);
             }
             finally
             {
@@ -210,6 +193,28 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
             }
             Logger.Information("[LocationSync] Despawned puppet {AgentId} ({Reason})", id, reason);
         }, context: nameof(Despawn));
+    }
+
+    private static void RemoveFromScene(Agent agent, LocationDespawnReason reason)
+    {
+        if (agent == null || !agent.IsActive()) return;
+        if (reason.IsCasualty())
+        {
+            ReplayDeath(agent, reason);
+            return;
+        }
+        if (agent.Health <= 0) return;
+        bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
+        agent.FadeOut(false, hideMount);
+    }
+
+    private static void ReplayDeath(Agent agent, LocationDespawnReason reason)
+    {
+        // Die skips hit rewards. Keep the owner's result through Mission.GetAgentState.
+        var state = reason == LocationDespawnReason.Died ? AgentState.Killed : AgentState.Unconscious;
+        var blow = new Blow(agent.Index) { GlobalPosition = agent.Position };
+        using (new AllowedThread())
+            BattleSpawnGate.RunWithReplicatedDeath(agent, null, default, state, () => agent.Die(blow));
     }
 
     private void Handle_NetworkSpawnLocationAgents(MessagePayload<NetworkSpawnLocationAgents> payload)

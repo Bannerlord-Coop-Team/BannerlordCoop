@@ -174,7 +174,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             AgentState.Unconscious => LocationDespawnReason.Unconscious,
             _ => LocationDespawnReason.Removed
         };
-        if (reason != LocationDespawnReason.Removed) fight.RecordCasualty(affectedAgent, reason);
+        if (reason.IsCasualty()) fight.RecordCasualty(affectedAgent, reason);
         if (TryDespawnOwnedCompanion(affectedAgent, reason)) return;
 
         npcReplicator.NotifyAgentRemoved(affectedAgent, reason);
