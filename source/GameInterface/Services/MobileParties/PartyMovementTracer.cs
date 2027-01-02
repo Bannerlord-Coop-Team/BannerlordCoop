@@ -113,7 +113,13 @@ internal sealed class PartyMovementTracer : IPartyMovementTracer
 
         // A moving chase target changes coordinates every frame. Only its identity changes the order.
         var point = party.PartyMoveMode == MoveModeType.Point ? party.MoveTargetPoint : default;
-        var state = (party.PartyMoveMode, party.MoveTargetParty, point, dt == 0f, step > 0f, party._lastCalculatedSpeed);
+        var state = (
+            Mode: party.PartyMoveMode,
+            Target: party.MoveTargetParty,
+            Point: point,
+            Paused: dt == 0f,
+            Moved: step > 0f,
+            Speed: party._lastCalculatedSpeed);
         bool intervalElapsed = !interval.IsRunning || interval.ElapsedMilliseconds >= SampleIntervalMs;
         if (!intervalElapsed && state == lastState) return;
 

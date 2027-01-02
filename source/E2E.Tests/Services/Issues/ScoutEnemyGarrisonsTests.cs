@@ -189,6 +189,7 @@ public class ScoutEnemyGarrisonsTests : IDisposable
                 Client.Resolve<IMessageBroker>().Subscribe<QuestBranchRequested>(payload => requests.Add(payload.What));
 
                 var quest = QuestWithTargets(Resolve(Client, targetIds));
+                // A past deadline would also stop the hourly tick. Only the hand-off should stop it here.
                 quest.QuestDueTime = CampaignTime.Never;
 
                 quest.AllScoutingDone();

@@ -48,15 +48,19 @@ public class ClientDeferredForceTransferScreenTrackerTests
     }
 
     [Fact]
-    public void OpenOutsideMission_OpensImmediately()
+    public void OpenOutsideMission_OpensImmediatelyAndDoesNotReopenOnTick()
     {
+        var broker = new MessageBroker();
         var villageInterface = new Mock<IVillageHostileActionInterface>();
-        using var subject = new ClientDeferredForceTransferScreenTracker(new MessageBroker(), villageInterface.Object);
+        using var subject = new ClientDeferredForceTransferScreenTracker(broker, villageInterface.Object);
 
         subject.OpenForceTransferLootScreen(DeferredPool("req-1"));
 
         villageInterface.Verify(x => x.OpenForceTransferLootScreenNow(
             It.Is<ForceTransferPoolData>(pool => pool.RequestId == "req-1")), Times.Once());
+
+        broker.Publish(this, new CampaignTick());
+        villageInterface.VerifyNoOtherCalls();
     }
 
     private static ForceTransferPoolData DeferredPool(string requestId)

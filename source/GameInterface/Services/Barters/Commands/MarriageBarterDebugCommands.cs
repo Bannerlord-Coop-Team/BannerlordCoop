@@ -38,7 +38,8 @@ internal static class MarriageBarterDebugCommands
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             if (Campaign.Current?.ConversationManager?.IsConversationInProgress != true ||
-                Hero.MainHero?.IsControlledByThisInstance() != true || Hero.OneToOneConversationHero == null)
+                Hero.MainHero?.IsControlledByThisInstance() != true ||
+                Hero.OneToOneConversationHero is not Hero other || other.Clan?.Leader != other)
                 return CoopCommandResult.Fail("Start a conversation with the other clan's leader on the owner client.");
             if (MarriageBarterPatch.AuthorizedBarter != null)
                 return CoopCommandResult.Fail("A marriage barter is already open.");
@@ -46,10 +47,9 @@ internal static class MarriageBarterDebugCommands
                 !resolver.TryResolveHero(args[1], out var proposer, out error))
                 return CoopCommandResult.Fail(error);
 
-            var other = Hero.OneToOneConversationHero;
             bool playerClanProposes = proposer.Clan == Hero.MainHero.Clan && proposed.Clan == other.Clan;
             bool otherClanProposes = proposer.Clan == other.Clan && proposed.Clan == Hero.MainHero.Clan;
-            if (other.Clan?.Leader != other || proposed.Clan == proposer.Clan || (!playerClanProposes && !otherClanProposes))
+            if (proposed.Clan == proposer.Clan || (!playerClanProposes && !otherClanProposes))
                 return CoopCommandResult.Fail("Choose one hero from each negotiating clan.");
 
             // Same rule as MarriageBarterHandler: only the player's own courtship earns the discount.
@@ -130,7 +130,7 @@ internal static class MarriageBarterDebugCommands
             string Id(object value) => value == null ? "none" : resolver.DisplayId(value);
             return CoopCommandResult.Ok($"hero={Id(hero)} spouse={Id(hero.Spouse)} clan={Id(hero.Clan)} gold={hero.Gold} " +
                 $"clanLeader={Id(hero.Clan?.Leader)} kingdom={Id(hero.Clan?.Kingdom)} party={Id(party)} partyLeader={Id(party?.LeaderHero)} " +
-                $"army={Id(party?.Army)} leader={Id(party?.Army?.LeaderParty)} attached={Id(party?.AttachedTo)} " +
+                $"army={Id(party?.Army)} armyLeaderParty={Id(party?.Army?.LeaderParty)} attached={Id(party?.AttachedTo)} " +
                 $"open={MarriageBarterPatch.AuthorizedBarter != null} pending={MarriageBarterPatch.RequestPending}");
         }
     }

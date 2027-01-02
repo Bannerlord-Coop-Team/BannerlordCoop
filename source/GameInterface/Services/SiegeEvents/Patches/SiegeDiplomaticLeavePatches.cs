@@ -3,6 +3,7 @@ using Common.Messaging;
 using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
@@ -57,11 +58,13 @@ internal class SiegeDiplomaticLeavePatches
     {
         var codes = instructions.ToList();
         var getPlayerSiegeEvent = AccessTools.PropertyGetter(typeof(PlayerSiege), nameof(PlayerSiege.PlayerSiegeEvent));
-        var playerSiegeEvent = codes.Single(code => code.Calls(getPlayerSiegeEvent));
+        var matches = codes.Where(code => code.Calls(getPlayerSiegeEvent)).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Expected one PlayerSiege.PlayerSiegeEvent read in CheckSiegeEventContinuity, found {matches.Length}");
 
         // Skip vanilla's local-player siege branch on the server even when a peace barter sets MainParty.
-        playerSiegeEvent.opcode = OpCodes.Ldnull;
-        playerSiegeEvent.operand = null;
+        matches[0].opcode = OpCodes.Ldnull;
+        matches[0].operand = null;
         return codes;
     }
 

@@ -67,13 +67,14 @@ internal static class BattleDebugCommands
                 return Failed("No active co-op battle.");
 
             var session = battle.Session;
-            var live = registry.GetControllerIds().SelectMany(registry.GetAgents)
-                .Where(info => info.Agent?.Origin is CoopAgentOrigin && info.Agent.IsHuman && info.Agent.IsActive())
-                .Select(info =>
-                {
-                    var origin = (CoopAgentOrigin)info.Agent.Origin;
-                    return (origin.MapEventPartyId, origin.UniqueSeed, info.CurrentAuthority);
-                });
+            var live = new List<(string partyId, int seed, string authority)>();
+            foreach (var info in registry.GetControllerIds().SelectMany(registry.GetAgents))
+            {
+                if (info.Agent?.Origin is not CoopAgentOrigin origin || !info.Agent.IsHuman || !info.Agent.IsActive())
+                    continue;
+                live.Add((origin.MapEventPartyId, origin.UniqueSeed, info.CurrentAuthority));
+            }
+
             var suppliers = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId);
             var supply = suppliers
                 .SelectMany(supplier => supplier.GetCommittedSupplyByParty().Select(row => (
@@ -110,17 +111,20 @@ internal static class BattleDebugCommands
 
             foreach (string partyId in partyIds.Where(id => !string.IsNullOrEmpty(id)))
             {
-                bool hasSupply = supplyByParty.TryGetValue(partyId, out var local);
+                (string partyId, int committed, int remaining, bool ownParty)? local = null;
+                if (supplyByParty.TryGetValue(partyId, out var row))
+                    local = row;
+
                 var agents = liveByParty[partyId];
                 int liveCount = agents.Count();
                 int distinctSeeds = agents.Select(agent => agent.seed).Distinct().Count();
                 yield return new
                 {
                     partyId,
-                    supplierControllerId = hasSupply ? supplierControllerId : null,
-                    ownParty = hasSupply ? local.ownParty : (bool?)null,
-                    committed = hasSupply ? local.committed : (int?)null,
-                    remaining = hasSupply ? local.remaining : (int?)null,
+                    supplierControllerId = local.HasValue ? supplierControllerId : null,
+                    ownParty = local?.ownParty,
+                    committed = local?.committed,
+                    remaining = local?.remaining,
                     queued = queuedByParty[partyId].Count(),
                     live = liveCount,
                     duplicateSeeds = liveCount - distinctSeeds,

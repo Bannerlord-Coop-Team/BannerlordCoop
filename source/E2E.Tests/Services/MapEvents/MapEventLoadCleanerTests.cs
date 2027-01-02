@@ -73,6 +73,7 @@ public class MapEventLoadCleanerTests : MapEventTestBase
             Assert.Same(settlement, liveBattle.MapEventSettlement);
             Assert.Same(liveBattle, liveBattle.DefenderSide.LeaderParty.MapEvent);
         }, MapEventDisabledMethods
+            // Skip the older-save checks in MapEvent.OnAfterLoad so the test needs no installed game version.
             .Append(AccessTools.PropertyGetter(typeof(MBSaveLoad), nameof(MBSaveLoad.IsUpdatingGameVersion)))
             .ToList());
     }

@@ -658,20 +658,21 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
 
     internal bool CanStartUsing(bool man, UsableMachine machine, StandingPoint point, MissionScreen screen, Agent agent)
     {
-        if (!man && (!ReferenceEquals(interaction?._currentInteractableObject, point) ||
-            !ReferenceEquals(interaction.CurrentFocusedMachine, machine))) return false;
-        if (!Mission.IsMainAgentItemInteractionEnabled || screen.IsRadialMenuActive || Mission.IsOrderMenuOpen) return false;
+        if (!Mission.IsMainAgentItemInteractionEnabled || screen.IsRadialMenuActive || Mission.IsOrderMenuOpen ||
+            agent.IsUsingGameObject || !agent.IsAbleToUseMachine()) return false;
 
         if (man)
         {
             return SiegeMachineStateReplicator.IsCrewGrantableMachine(machine) && agent.IsMine &&
-                Mission.IsMainAgentObjectInteractionEnabled && !agent.IsUsingGameObject && agent.IsAbleToUseMachine() &&
-                IsVacantCrewPoint(machine, point, agent);
+                Mission.IsMainAgentObjectInteractionEnabled && IsVacantCrewPoint(machine, point, agent);
         }
 
+        bool isFocused = ReferenceEquals(interaction?._currentInteractableObject, point) &&
+            ReferenceEquals(interaction.CurrentFocusedMachine, machine);
+        if (!isFocused) return false;
+
         return !machine.IsDeactivated && !machine.IsDisabled && !point.IsDeactivated && !point.IsDisabledForPlayers &&
-            !point.IsDisabledForAgent(agent) && !agent.IsUsingGameObject && agent.IsAbleToUseMachine() &&
-            agent.ObjectHasVacantPosition(point);
+            !point.IsDisabledForAgent(agent) && agent.ObjectHasVacantPosition(point);
     }
 
     private void ApplyFunctionalAction(NetworkSiegeInteractionDebugRequest request, MissionScreen screen, Agent agent,

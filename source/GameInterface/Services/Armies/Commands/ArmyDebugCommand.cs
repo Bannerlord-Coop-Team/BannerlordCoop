@@ -361,7 +361,7 @@ public class ArmyDebugCommand
             army.AddPartyToMergedParties(party);
             return party.AttachedTo == leader
                 ? Succeeded($"Attached to {resolver.DisplayId(army)}")
-                : Failed("Party did not attach.");
+                : Failed("Party was moved into the army but did not attach. Discard this test campaign.");
         }
     }
 #endif
