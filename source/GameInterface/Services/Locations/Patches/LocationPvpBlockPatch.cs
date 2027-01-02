@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;

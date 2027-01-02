@@ -1,7 +1,6 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Network;
-using System.Collections.Generic;
 using Coop.Api.Messaging;
 using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.Locations;
@@ -10,6 +9,7 @@ using SandBox;
 using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade;
 
