@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Locations.Conversations.Handlers;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using System.IO;
@@ -13,35 +12,29 @@ using Quest = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWants
 namespace GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
 
 /// <summary>Bind the owner's search to the server's pair and the village where they are hiding.</summary>
-internal sealed class NotableWantsDaughterFoundQuestSolutionAcceptStrategy : IQuestHeroAcceptStrategy, ILocationConversationRestriction
+internal sealed class NotableWantsDaughterFoundQuestSolutionAcceptStrategy : IQuestHeroAcceptStrategy
 {
     // Publicizer keeps the constructor's readonly modifier.
     private static readonly FieldInfo TargetVillage = AccessTools.Field(typeof(Quest), nameof(Quest._targetVillage));
     private readonly IObjectManager objects;
-    private readonly IIssueOwnerResolver owners;
+    private readonly IQuestHeroCleanup cleanup;
 
-    public NotableWantsDaughterFoundQuestSolutionAcceptStrategy(IObjectManager objects, IIssueOwnerResolver owners)
+    public NotableWantsDaughterFoundQuestSolutionAcceptStrategy(IObjectManager objects, IQuestHeroCleanup cleanup)
     {
         this.objects = objects;
-        this.owners = owners;
-    }
-
-    // A visitor who was already connected when the quest started has no local quest to check.
-    public bool Allows(Hero target, string controllerId)
-    {
-        if (!target.HiddenInEncyclopedia) return true;
-        foreach (var issue in Campaign.Current.IssueManager.Issues.Values)
-        {
-            if (issue.IssueQuest is Quest quest && (quest._daughterHero == target || quest._rogueHero == target))
-                return owners.TryGetOwnerControllerId(issue, out var owner) && owner == controllerId;
-        }
-        return true;
+        this.cleanup = cleanup;
     }
 
     public Hero[] GetCreatedHeroes(QuestBase quest)
     {
         var search = (Quest)quest;
         return new[] { search._daughterHero, search._rogueHero };
+    }
+
+    public void RemoveCreatedHeroes(QuestBase quest)
+    {
+        var search = (Quest)quest;
+        cleanup.Remove(new[] { search._rogueHero, search._daughterHero });
     }
 
     public byte[] Capture(IssueBase issue)

@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using GameInterface.Services.Locations.Conversations.Handlers;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Conversation;
 using GameInterface.Services.Issues.Framework.Dismissal;
@@ -67,6 +68,7 @@ internal class IssuesModule : Module
         builder.RegisterType<IssueConversationTracker>().As<IIssueConversationTracker>().SingleInstance();
         builder.RegisterType<IssueConversationGuard>().As<IIssueConversationGuard>().SingleInstance();
         builder.RegisterType<MerchantOutlawsProgress>().As<IMerchantOutlawsProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<NotableWantsDaughterFoundConversationRestriction>().As<ILocationConversationRestriction>().InstancePerDependency();
         builder.RegisterType<DaughterFoundFight>().As<IDaughterFoundFight>().InstancePerLifetimeScope();
         builder.RegisterType<RaidAnEnemyTerritoryProgress>().As<IRaidAnEnemyTerritoryProgress>().InstancePerDependency();
         builder.RegisterType<ExtortionByDesertersProgress>().As<IExtortionByDesertersProgress>().InstancePerLifetimeScope();

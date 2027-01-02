@@ -104,15 +104,6 @@ internal class DaughterFoundWorldPatches
     [HarmonyPrefix]
     private static bool SkipOldCompanionMigration() => false;
 
-    // Issue-only endings detach an ongoing quest without calling QuestBase.FinalizeQuest.
-    [HarmonyPatch(typeof(IssueBase), nameof(IssueBase.IssueFinalized))]
-    [HarmonyPrefix]
-    private static void IssueEnding(IssueBase __instance)
-    {
-        if (ModInformation.IsServer && __instance.IssueQuest is Quest quest && quest.IsOngoing)
-            NotableWantsDaughterFoundDescriptor.RemoveHeroes(quest);
-    }
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.CanHeroDie))]
     [HarmonyPrefix]
     private static bool CanDie() => MobileParty.MainParty != null;

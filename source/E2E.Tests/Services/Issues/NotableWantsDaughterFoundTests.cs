@@ -1,25 +1,20 @@
-﻿using Autofac;
-using Common.Messaging;
+﻿using Common.Messaging;
 using Common.Util;
-using Coop.Api.Messaging;
 using Coop.Core.Client.Services.Heroes.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
-using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
-using GameInterface.Services.Issues.Quests.NotableWantsDaughterFound;
 using GameInterface.Services.Locations.Messages.Conversation;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Tests.Services.Issues;
 using HarmonyLib;
 using Helpers;
-using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encyclopedia;
@@ -229,29 +224,19 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
         var search = Assert.IsType<Quest>(scenario.QuestOf(server));
         server.Call(() =>
         {
-            // Quest patches are still installed in this process. Observe the pair before IssueFinalized can help.
-            var removedBeforeDismissal = false;
-            var dismisser = new Mock<IIssueDismisser>();
-            dismisser.Setup(d => d.Dismiss(It.IsAny<IssueBase>())).Callback<IssueBase>(issue =>
-            {
-                removedBeforeDismissal = search._daughterHero.IsDead && search._rogueHero.IsDead;
-                server.Resolve<IIssueDismisser>().Dismiss(issue);
-            });
+            // Record entry before the enabled IssueFinalized prefix can help the quests-off purge.
+            using var order = new MethodCallRecorder(Priority.First, true,
+                AccessTools.Method(typeof(QuestHeroCleanup), nameof(QuestHeroCleanup.Remove)),
+                AccessTools.Method(typeof(IssueBase), nameof(IssueBase.IssueFinalized)));
+            var registry = new QuestTypeRegistry(Array.Empty<IQuestTypeDescriptor>(), TestQuestFeatureFlag.Off);
+            using var broker = new MessageBroker();
+            using var purger = new UnregisteredIssuePurger(broker, registry, TestQuestFeatureFlag.Off, server.Resolve<IIssueDismisser>());
+            purger.Purge();
 
-            // Isolate startup from unrelated CampaignReady handlers that need the engine.
-            using var restart = server.Container.BeginLifetimeScope(builder =>
-            {
-                builder.RegisterType<MessageBroker>().As<IMessageBroker>().SingleInstance();
-                builder.RegisterInstance(TestQuestFeatureFlag.Off).As<IQuestFeatureFlag>();
-                builder.RegisterInstance(dismisser.Object).As<IIssueDismisser>();
-                builder.RegisterType<NotableWantsDaughterFoundDescriptor>().As<IQuestTypeDescriptor>();
-                builder.RegisterType<QuestTypeRegistry>().As<IQuestTypeRegistry>();
-                builder.RegisterType<UnregisteredIssuePurger>().AutoActivate();
-            });
-
-            restart.Resolve<IMessageBroker>().Publish(this, new CampaignReady());
-
-            Assert.True(removedBeforeDismissal);
+            Assert.Equal(new[] { nameof(QuestHeroCleanup.Remove), nameof(IssueBase.IssueFinalized) }, order.CallsFor(server));
+            Assert.True(search.IsFinalized);
+            Assert.True(search._daughterHero.IsDead);
+            Assert.True(search._rogueHero.IsDead);
             Assert.Null(search.QuestGiver.Issue);
         });
     }

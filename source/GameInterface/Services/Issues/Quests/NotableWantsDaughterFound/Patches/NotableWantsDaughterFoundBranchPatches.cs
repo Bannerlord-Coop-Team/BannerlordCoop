@@ -86,7 +86,8 @@ internal class NotableWantsDaughterFoundBranchPatches
         // QuestBase removes all trackers afterwards. The mirror has none and may have no party to scout with.
         if (ModInformation.IsServer)
         {
-            NotableWantsDaughterFoundDescriptor.RemoveHeroes(__instance);
+            if (ContainerProvider.TryResolve<NotableWantsDaughterFoundQuestSolutionAcceptStrategy>(out var strategy))
+                strategy.RemoveCreatedHeroes(__instance);
             return false;
         }
 
