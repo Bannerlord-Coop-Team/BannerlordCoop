@@ -17,11 +17,11 @@ public readonly struct MangonelAmmoPickup : IEvent
     public RangedSiegeWeapon Machine { get; }
     public StandingPoint Point { get; }
 
-    public MangonelAmmoPickup(Agent agent, RangedSiegeWeapon machine)
+    public MangonelAmmoPickup(Agent agent, RangedSiegeWeapon machine, StandingPoint point)
     {
         Agent = agent;
         Machine = machine;
-        Point = agent.CurrentlyUsedGameObject as StandingPoint;
+        Point = point;
     }
 }
 
@@ -51,21 +51,21 @@ public class MangonelAmmoPickupPatch
         int consumes = 0;
         foreach (var instruction in instructions)
         {
-            if (instruction.Calls(equip) || (trebuchet && instruction.Calls(remove)))
+            if (instruction.Calls(equip))
             {
-                var machine = new CodeInstruction(OpCodes.Ldarg_0);
-                machine.MoveLabelsFrom(instruction);
-                yield return machine;
-                bool pickup = instruction.Calls(equip);
+                yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(instruction);
                 instruction.opcode = OpCodes.Call;
-                instruction.operand = pickup ? pickupReplacement : removeReplacement;
-                if (pickup)
-                {
-                    pickups++;
-                    yield return instruction;
-                    yield return new CodeInstruction(OpCodes.Stloc, pendingPickup);
-                    continue;
-                }
+                instruction.operand = pickupReplacement;
+                pickups++;
+                yield return instruction;
+                yield return new CodeInstruction(OpCodes.Stloc, pendingPickup);
+                continue;
+            }
+            else if (trebuchet && instruction.Calls(remove))
+            {
+                yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(instruction);
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = removeReplacement;
                 removals++;
             }
             else if (instruction.Calls(consume))
@@ -89,7 +89,8 @@ public class MangonelAmmoPickupPatch
 
     private static MangonelAmmoPickup PickUp(Agent agent, ref MissionWeapon weapon, RangedSiegeWeapon machine)
     {
-        if (UsesSharedSupply(machine)) return new MangonelAmmoPickup(agent, machine);
+        if (UsesSharedSupply(machine))
+            return new MangonelAmmoPickup(agent, machine, agent.CurrentlyUsedGameObject as StandingPoint);
         agent.EquipWeaponToExtraSlotAndWield(ref weapon);
         return default;
     }
@@ -104,8 +105,10 @@ public class MangonelAmmoPickupPatch
 
     private static void Consume(RangedSiegeWeapon machine, MangonelAmmoPickup pickup)
     {
-        // Vanilla has now released the loader with None. Emptying the pile earlier reattaches it to its formation.
-        if (pickup.Agent == null) machine.ConsumeAmmo();
-        else MessageBroker.Instance.Publish(machine, pickup);
+        // Vanilla has called StopUsingGameObject with StopUsingGameObjectFlags.None.
+        // Emptying the pile before that stop would reattach the loader to its formation.
+        bool usesSharedSupply = pickup.Agent != null;
+        if (usesSharedSupply) MessageBroker.Instance.Publish(machine, pickup);
+        else machine.ConsumeAmmo();
     }
 }

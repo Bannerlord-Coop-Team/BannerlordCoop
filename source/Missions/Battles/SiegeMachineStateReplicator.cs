@@ -512,9 +512,14 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         return true;
     }
 
-    private static int BoulderAmmo(UsableMachine machine) =>
-        machine is RangedSiegeWeapon { StartingAmmoCount: > 0 } weapon && (weapon is Mangonel || weapon is Trebuchet)
-            ? weapon.AmmoCount : -1;
+    // -1 means this machine has no finite boulder supply.
+    private static int BoulderAmmo(UsableMachine machine)
+    {
+        if (!(machine is Mangonel || machine is Trebuchet)) return -1;
+        var weapon = (RangedSiegeWeapon)machine;
+        if (weapon.StartingAmmoCount <= 0) return -1;
+        return weapon.AmmoCount;
+    }
 
     // Capture exactly the fields this simulator owns. The same routine is used for steady-state deltas and
     // on-demand join snapshots so a stable machine does not depend on having changed since the last join.

@@ -90,15 +90,9 @@ public partial class SiegeMachineStateReplicator
         if (request.Phase != MangonelPickupPhase.Request)
         {
             if (request.RemainingAmmo < 0) return;
-            try
-            {
-                ApplyPickupDecision(request, machine);
-            }
-            finally
-            {
-                // Emptying the pile stops its users. Redirect the loader first, but never wait for it to register.
-                ApplyBoulderSupply(machine, request.RemainingAmmo);
-            }
+            ApplyPickupDecision(request, machine);
+            // Emptying the pile stops its users. Redirect the loader first, but never wait for it to register.
+            ApplyBoulderSupply(machine, request.RemainingAmmo);
             return;
         }
 
@@ -152,14 +146,23 @@ public partial class SiegeMachineStateReplicator
         if (!ReferenceEquals(agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item, machine.OriginalMissileItem)) return;
         if (info.SiegeEquipmentGrantRevision == request.GrantRevision)
             messageBroker.Publish(this, new LadderForkGranted(agent));
+        if (!session.IsLocalHost) SendLoaderToLoadPoint(agent, machine);
+    }
 
-        // A remote loader can already be heading back to the pile after reaching the load point empty-handed.
-        var load = machine.LoadAmmoStandingPoint;
-        if (session.IsLocalHost || machine.ReloaderAgent != agent || agent.Detachment != machine ||
-            !agent.IsAIControlled || load.IsDeactivated || load.HasUser || load.HasAIMovingTo) return;
+    // A remote loader can already be heading back to the pile after reaching the load point empty-handed.
+    private static void SendLoaderToLoadPoint(Agent agent, RangedSiegeWeapon machine)
+    {
+        if (!CanRedirectLoader(agent, machine)) return;
         if (machine.AmmoPickUpPoints.Any(point => point.UserAgent == agent || point.MovingAgent == agent))
             agent.StopUsingGameObject(isSuccessful: true, Agent.StopUsingGameObjectFlags.DoNotWieldWeaponAfterStoppingUsingGameObject);
-        agent.AIMoveToGameObjectEnable(load, machine, machine.Ai.GetScriptedFrameFlags(agent));
+        agent.AIMoveToGameObjectEnable(machine.LoadAmmoStandingPoint, machine, machine.Ai.GetScriptedFrameFlags(agent));
+    }
+
+    internal static bool CanRedirectLoader(Agent agent, RangedSiegeWeapon machine)
+    {
+        var load = machine.LoadAmmoStandingPoint;
+        return machine.ReloaderAgent == agent && agent.Detachment == machine && agent.IsAIControlled &&
+            !load.IsDeactivated && !load.HasUser && !load.HasAIMovingTo;
     }
 
     private void BufferMangonelPickup(NetworkMangonelAmmoPickup request)
@@ -182,7 +185,7 @@ public partial class SiegeMachineStateReplicator
     private static void ApplyBoulderSupply(RangedSiegeWeapon machine, int remaining)
     {
         // A delayed snapshot cannot replenish a finite supply already exhausted by an approval.
-        if (remaining >= 0 && machine.StartingAmmoCount > 0 && remaining < machine.AmmoCount)
+        if (remaining >= 0 && remaining < BoulderAmmo(machine))
             machine.SetAmmo(remaining);
     }
 }

@@ -36,7 +36,11 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(8)]
     public readonly SiegeLadderPose LadderPose;
 
-    /// <summary>Host-owned boulders. Zero on the wire means no finite supply was sent.</summary>
+    /// <summary>
+    /// A pickup buffered before the machine registers expires if this peer becomes host.
+    /// Carry the count on the grant in case the old host leaves before its next snapshot.
+    /// Zero on the wire means no finite supply was sent.
+    /// </summary>
     public int BoulderAmmo => boulderAmmoWire - 1;
     [ProtoMember(9)]
     private readonly int boulderAmmoWire;

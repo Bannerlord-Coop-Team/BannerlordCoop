@@ -221,9 +221,8 @@ public partial class SiegeMachineStateReplicator
             var weapon = info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot];
             using (new AllowedThread())
             {
-                if (!weapon.IsEmpty && (machine is Trebuchet
-                    ? weapon.CurrentUsageItem.WeaponClass == machine.OriginalMissileItem.PrimaryWeapon.WeaponClass
-                    : ReferenceEquals(weapon.Item, machine.OriginalMissileItem)))
+                if (!weapon.IsEmpty &&
+                    weapon.CurrentUsageItem.WeaponClass == machine.OriginalMissileItem.PrimaryWeapon.WeaponClass)
                     info.Agent.RemoveEquippedWeapon(EquipmentIndex.ExtraWeaponSlot);
             }
             info.RecordAuthoritativeEquipment(new AgentEquipmentData(info.Agent));
@@ -285,23 +284,21 @@ public partial class SiegeMachineStateReplicator
     {
         var consumed = payload.What;
         if (!agentRegistry.TryGetAgentInfo(consumed.Agent, out var info)) return;
+        if (consumed.Machine is Trebuchet trebuchet)
+        {
+            ReleaseTrebuchetBoulder(info, trebuchet);
+            return;
+        }
+
         if (!mangonelLoads.TryGetValue(info.AgentId, out var load))
         {
             if (info.CurrentAuthority != session.OwnControllerId || info.SiegeEquipmentGrant == Guid.Empty ||
-                !TryGetMachineAuthority(consumed.Machine.Id.Id, out var simulator, out int epoch, out int revision)) return;
-            bool trebuchet = consumed.Machine is Trebuchet;
-            if (!trebuchet && simulator != session.OwnControllerId) return;
+                !TryGetMachineAuthority(consumed.Machine.Id.Id, out var simulator, out int epoch, out int revision) ||
+                simulator != session.OwnControllerId) return;
             load = new NetworkMangonelLoad(session.InstanceId, Guid.NewGuid(), info.SiegeEquipmentGrant,
                 info.AgentId, info.CurrentAuthority, info.AuthorityRevision, consumed.Machine.Id.Id,
                 consumed.Machine.LoadAmmoStandingPoint.Id.Id, simulator, epoch, revision,
-                trebuchet ? MangonelLoadPhase.OwnerConsumed : MangonelLoadPhase.Request, session.OwnControllerId);
-            if (trebuchet)
-            {
-                // Vanilla removes the boulder on the loader's client. Free the host's copy before the next request.
-                network.SendAll(load);
-                ApplyMangonelLoad(load);
-                return;
-            }
+                MangonelLoadPhase.Request, session.OwnControllerId);
             mangonelLoads.Add(info.AgentId, load);
             acceptedMangonelLoads[load.RequestId] = load;
             animatedMangonelLoads.Add(load.RequestId);
@@ -313,6 +310,21 @@ public partial class SiegeMachineStateReplicator
         var completion = load.WithPhase(MangonelLoadPhase.Consumed, session.OwnControllerId);
         network.SendAll(completion);
         ApplyMangonelLoad(completion);
+    }
+
+    private void ReleaseTrebuchetBoulder(CoopAgentInfo info, Trebuchet machine)
+    {
+        if (mangonelLoads.ContainsKey(info.AgentId) || info.CurrentAuthority != session.OwnControllerId ||
+            info.SiegeEquipmentGrant == Guid.Empty ||
+            !TryGetMachineAuthority(machine.Id.Id, out var simulator, out int epoch, out int revision)) return;
+
+        // Vanilla removes the boulder on the loader's client. Free the host's copy before the next request.
+        var release = new NetworkMangonelLoad(session.InstanceId, Guid.NewGuid(), info.SiegeEquipmentGrant,
+            info.AgentId, info.CurrentAuthority, info.AuthorityRevision, machine.Id.Id,
+            machine.LoadAmmoStandingPoint.Id.Id, simulator, epoch, revision,
+            MangonelLoadPhase.OwnerConsumed, session.OwnControllerId);
+        network.SendAll(release);
+        ApplyMangonelLoad(release);
     }
 
     private void FinishMangonelLoad(NetworkMangonelLoad load, bool stopOwnedUser)

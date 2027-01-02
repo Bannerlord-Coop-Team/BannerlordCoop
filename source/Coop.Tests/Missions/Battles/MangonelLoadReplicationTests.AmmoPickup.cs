@@ -60,8 +60,9 @@ public sealed partial class MangonelLoadReplicationTests
 
     private static NetworkMangonelAmmoPickup RequestPickup(SiegeMachineStateReplicator sut, CoopAgentInfo info, RangedSiegeWeapon machine)
     {
+        var pickup = new MangonelAmmoPickup(info.Agent, machine, info.Agent.CurrentlyUsedGameObject as StandingPoint);
         AccessTools.Method(typeof(SiegeMachineStateReplicator), "HandleMangonelAmmoPickup").Invoke(sut,
-            new object[] { new MessagePayload<MangonelAmmoPickup>(machine, new MangonelAmmoPickup(info.Agent, machine)) });
+            new object[] { new MessagePayload<MangonelAmmoPickup>(machine, pickup) });
         return Field<Dictionary<Guid, NetworkMangonelAmmoPickup>>(sut, "localMangonelPickups")[info.AgentId];
     }
 
@@ -261,6 +262,7 @@ public sealed partial class MangonelLoadReplicationTests
         Assert.True(PickupPoint(machine).IsDeactivated);
         Assert.Null(agent.CurrentlyUsedGameObject);
         Assert.Same(missile, agent.Equipment[EquipmentIndex.ExtraWeaponSlot].Item);
+        Assert.DoesNotContain(Agent.StopUsingGameObjectFlags.AutoAttachAfterStoppingUsingGameObject, StopFlags);
         Assert.Same(Field<StandingPoint>(machine, "LoadAmmoStandingPoint"), agent.HumanAIComponent.GetCurrentlyMovingGameObject());
     }
 
@@ -309,6 +311,12 @@ public sealed partial class MangonelLoadReplicationTests
         Assert.Equal(0, loader.Machine.AmmoCount);
     }
 
+    private static bool LoadProgress(ref float __result)
+    {
+        __result = 0.6f;
+        return false;
+    }
+
     [Fact]
     public void TrebuchetLoaderUsesFirePot_HostCanGrantTheNextBoulder()
     {
@@ -316,11 +324,58 @@ public sealed partial class MangonelLoadReplicationTests
         var loader = SupplyReplica("loader", trebuchet: true);
         var pot = new ItemObject("pot");
         pot.AddWeapon(new WeaponComponentData(null, WeaponClass.Boulder, default), null);
+        var machine = (Trebuchet)loader.Machine;
+        var agent = loader.Info.Agent;
+        var point = Field<StandingPointWithWeaponRequirement>(machine, "LoadAmmoStandingPoint");
+        Stop(agent);
+        Use(agent, point);
+        agent.Equipment[EquipmentIndex.ExtraWeaponSlot] = new MissionWeapon(pot, null, null, 1);
         host.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot] = new MissionWeapon(pot, null, null, 1);
-        Complete(loader.Sut, loader.Machine, loader.Info.Agent);
-        host.Sut.ApplyMangonelLoad(Serializer.DeepClone(Sent(loader.Network, MangonelLoadPhase.OwnerConsumed)));
+        SetState(machine, RangedSiegeWeapon.WeaponState.LoadingAmmo);
+        CurrentActions[agent] = ActionIndexCache.act_usage_trebuchet_load_ammo;
+        AccessTools.Field(typeof(Trebuchet), "_ammoLoadPoints").SetValue(machine,
+            new List<StandingPointWithWeaponRequirement> { point });
+        AccessTools.Field(typeof(Trebuchet), "_sling").SetValue(machine, New<SynchedMissionObject>());
+        AccessTools.Property(typeof(RangedSiegeWeapon), "Projectile").SetValue(machine, New<SynchedMissionObject>());
+        Stub(typeof(RangedSiegeWeapon), "OnTick", nameof(BaseTick));
+        Stub(typeof(WeakGameEntity), "IsVisibleIncludeParents", nameof(Active));
+        Stub(typeof(Agent), nameof(Agent.GetCurrentActionProgress), nameof(LoadProgress));
+        Stub(typeof(RangedSiegeWeapon), "ChangeProjectileEntityServer", nameof(Skip));
+        Stub(typeof(SynchedMissionObject), "SetVisibleSynched", nameof(Skip));
+        harmony.Patch(AccessTools.Method(typeof(SynchedMissionObject), nameof(SynchedMissionObject.SetAnimationAtChannelSynched),
+            new[] { typeof(string), typeof(int), typeof(float) }),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Skip)));
+        harmony.Patch(AccessTools.PropertyGetter(typeof(ScriptComponentBehavior), "GameEntity"),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(Entity)));
+        harmony.Patch(AccessTools.PropertySetter(typeof(RangedSiegeWeapon), nameof(RangedSiegeWeapon.State)),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(NativeState)));
+        harmony.CreateClassProcessor(typeof(MangonelAmmoPickupPatch)).Patch();
 
-        var next = RequestPickup(loader.Sut, loader.Info, loader.Machine);
+        bool oldEnabled = BattleSpawnConfig.Enabled;
+        Action<MessagePayload<MangonelAmmoConsumed>> receive = payload =>
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "HandleMangonelAmmoConsumed").Invoke(loader.Sut,
+                new object[] { payload });
+        MessageBroker.Instance.Subscribe(receive);
+        BattleSpawnConfig.Enabled = true;
+        BattleSpawnGate.BeginBattle("trebuchet-fire-pot");
+        try
+        {
+            AccessTools.DeclaredMethod(typeof(Trebuchet), "OnTick").Invoke(machine, new object[] { 0.1f });
+            Assert.Equal(RangedSiegeWeapon.WeaponState.WaitingBeforeIdle, machine.State);
+            Assert.True(agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty);
+            host.Sut.ApplyMangonelLoad(Serializer.DeepClone(Sent(loader.Network, MangonelLoadPhase.OwnerConsumed)));
+            Assert.True(host.Info.Agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty);
+        }
+        finally
+        {
+            MessageBroker.Instance.Unsubscribe(receive);
+            BattleSpawnGate.EndBattle();
+            BattleSpawnConfig.Enabled = oldEnabled;
+        }
+
+        Stop(agent);
+        Use(agent, PickupPoint(machine));
+        var next = RequestPickup(loader.Sut, loader.Info, machine);
         host.Sut.ApplyMangonelPickup(next);
         Assert.Equal(MangonelPickupPhase.Granted, Decision(host.Network, next.RequestId).Phase);
         Assert.Equal(0, host.Machine.AmmoCount);
@@ -349,7 +404,7 @@ public sealed partial class MangonelLoadReplicationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PilotPreemptsCrewWhilePickupWaitsForMachine_GrantInstallsEmptySupplyBeforeSimulation(bool trebuchet)
+    public void PilotPromotedBeforeSnapshot_GrantPreservesEmptySupplyWhenBufferedPickupExpires(bool trebuchet)
     {
         var host = SupplyReplica("host", trebuchet: trebuchet);
         var peer = SupplyReplica("pilot", Guid.NewGuid(), trebuchet: trebuchet);
@@ -360,6 +415,7 @@ public sealed partial class MangonelLoadReplicationTests
         var machines = Field<Dictionary<int, UsableMachine>>(peer.Sut, "machinesById");
         machines.Remove(id);
         peer.Sut.ApplyMangonelPickup(Serializer.DeepClone(Decision(host.Network, request.RequestId)));
+        Assert.Single(Field<Dictionary<Guid, NetworkMangonelAmmoPickup>>(peer.Sut, "pendingMangonelPickups"));
         machines[id] = peer.Machine;
         Assert.Equal(1, peer.Machine.AmmoCount);
 
@@ -387,6 +443,18 @@ public sealed partial class MangonelLoadReplicationTests
             Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
             Assert.Equal(0, ammoAtGrant);
             Assert.True(PickupPoint(peer.Machine).IsDeactivated);
+
+            // The host leaves after granting the pilot but before sending the new snapshot.
+            var session = Mock.Get(Field<IBattleSession>(peer.Sut, "session"));
+            session.SetupGet(s => s.IsLocalHost).Returns(true);
+            session.SetupGet(s => s.HostControllerId).Returns("pilot");
+            session.SetupGet(s => s.HostEpoch).Returns(4);
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "ReannounceAuthorityAfterPromotion").Invoke(peer.Sut, null);
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "TickMangonelPickups").Invoke(peer.Sut, null);
+            Assert.Empty(Field<Dictionary<Guid, NetworkMangonelAmmoPickup>>(peer.Sut, "pendingMangonelPickups"));
+            var promoted = Assert.Single(peer.Network.Invocations.SelectMany(i => i.Arguments).OfType<NetworkSiegeMachineAuthority>());
+            Assert.Equal(0, promoted.BoulderAmmo);
         }
         finally
         {
