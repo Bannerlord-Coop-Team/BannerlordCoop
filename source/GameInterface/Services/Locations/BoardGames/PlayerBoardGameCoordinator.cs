@@ -121,7 +121,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
     private static readonly PropertyInfo OpposingAgentProperty = typeof(MissionBoardGameLogic).GetProperty(nameof(MissionBoardGameLogic.OpposingAgent));
     private static readonly PropertyInfo IsGameInProgressProperty = typeof(MissionBoardGameLogic).GetProperty(nameof(MissionBoardGameLogic.IsGameInProgress));
-    private static readonly FieldInfo BoardGameStateField = typeof(MissionBoardGameLogic).GetField("_boardGameState", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly object CompletedGameMarker = new object();
     private static readonly MethodInfo MovePawnToTileMethod = typeof(BoardGameBase).GetMethod(
         "MovePawnToTile",
@@ -633,7 +632,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         logic.Board?.SetGameOverInfo(gameOver);
         logic.Handler?.Uninstall();
 
-        BoardGameStateField.SetValue(logic, ToBoardGameState(gameOver));
+        // Vanilla clears the result after its post-game conversation, which player games skip. A leftover result makes the next NPC
+        // the player talks to answer as the board game opponent, which softlocks when that NPC is not a hero.
+        logic._boardGameState = BoardGameHelper.BoardGameState.None;
         IsGameInProgressProperty.SetValue(logic, false);
         OpposingAgentProperty.SetValue(logic, null);
         logic.AIOpponent?.OnSetGameOver();
@@ -715,17 +716,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         sceneLayer.InputRestrictions.ResetInputRestrictions();
         sceneLayer.IsFocusLayer = true;
         ScreenManager.TrySetFocus(sceneLayer);
-    }
-
-    private static BoardGameHelper.BoardGameState ToBoardGameState(GameOverEnum gameOver)
-    {
-        return gameOver switch
-        {
-            GameOverEnum.PlayerOneWon => BoardGameHelper.BoardGameState.Win,
-            GameOverEnum.PlayerTwoWon => BoardGameHelper.BoardGameState.Loss,
-            GameOverEnum.Draw => BoardGameHelper.BoardGameState.Draw,
-            _ => BoardGameHelper.BoardGameState.None
-        };
     }
 
     private static bool IsSupportedPlayerBoardGame(int boardGameType)

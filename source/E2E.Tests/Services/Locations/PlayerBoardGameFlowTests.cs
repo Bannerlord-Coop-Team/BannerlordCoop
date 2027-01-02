@@ -169,7 +169,7 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void PlayerBoardGameCompletion_UninstallsHandlerAndSuppressesNativePostGameConversation()
+    public void PlayerBoardGameLoss_UninstallsHandlerAndLeavesNoPostGameConversation()
     {
         var handler = new ExplicitBoardGameHandler();
 
@@ -185,7 +185,9 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
             Assert.NotNull(startConversationAfterGameEnd);
             completeLocalGame.Invoke(
                 Server.Resolve<PlayerBoardGameCoordinator>(),
-                new object[] { logic, GameOverEnum.PlayerOneWon });
+                new object[] { logic, GameOverEnum.PlayerTwoWon });
+
+            Assert.Equal(BoardGameHelper.BoardGameState.None, logic.BoardGameFinalState);
 
             Assert.False((bool)startConversationAfterGameEnd.Invoke(
                 Server.Resolve<PlayerBoardGameCoordinator>(),
