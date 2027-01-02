@@ -1,7 +1,5 @@
 ﻿using Coop.Api.Messaging;
-using Common.Util;
 using GameInterface.Registry.Auto;
-using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.ObjectManager;
 using System.Linq;
@@ -19,11 +17,13 @@ internal sealed class ArmyDisbander : IArmyDisbander
 {
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IArmyLeaver armyLeaver;
 
-    public ArmyDisbander(IMessageBroker messageBroker, IObjectManager objectManager)
+    public ArmyDisbander(IMessageBroker messageBroker, IObjectManager objectManager, IArmyLeaver armyLeaver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.armyLeaver = armyLeaver;
     }
 
     public void Disband(Army army, Army.ArmyDispersionReason reason)
@@ -43,8 +43,8 @@ internal sealed class ArmyDisbander : IArmyDisbander
         {
             foreach (var party in parties)
             {
-                messageBroker.Publish(party, new MobilePartyInArmyRemoved(army, party, null));
                 ArmyPatches.RemoveMobilePartyInArmyImmediate(party, army, null);
+                armyLeaver.Remove(party, army);
             }
 
             army._parties.Clear();

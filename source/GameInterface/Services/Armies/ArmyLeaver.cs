@@ -1,4 +1,4 @@
-﻿using Coop.Api.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using TaleWorlds.CampaignSystem;
@@ -8,6 +8,16 @@ namespace GameInterface.Services.Armies;
 
 public interface IArmyLeaver
 {
+    /// <summary>
+    /// Takes this client's own party out of its army, if it is in one. Client side.
+    /// </summary>
+    void Leave(MobileParty party);
+
+    /// <summary>
+    /// Asks the server to take this client's party out of its army and bill the abandon influence
+    /// </summary>
+    void Abandon(MobileParty party);
+
     /// <summary>
     /// Takes a party out of its army and replicates the removal to clients. Server side.
     /// </summary>
@@ -24,6 +34,22 @@ internal sealed class ArmyLeaver : IArmyLeaver
     public ArmyLeaver(IMessageBroker messageBroker)
     {
         this.messageBroker = messageBroker;
+    }
+
+    public void Leave(MobileParty party)
+    {
+        var army = party.Army;
+        if (army == null) return;
+
+        messageBroker.Publish(army, new MobilePartyInArmyRemoved(army, party, clientMobileParty: party));
+    }
+
+    public void Abandon(MobileParty party)
+    {
+        var army = party.Army;
+        if (army == null) return;
+
+        messageBroker.Publish(army, new AbandonArmy(army, party));
     }
 
     public void Remove(MobileParty party, Army army)

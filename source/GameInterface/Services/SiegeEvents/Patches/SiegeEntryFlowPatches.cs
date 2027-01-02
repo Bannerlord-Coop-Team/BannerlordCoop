@@ -11,7 +11,6 @@ using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
-using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
 using Helpers;
@@ -268,6 +267,7 @@ internal class SiegeEntryFlowPatches
         if (ModInformation.IsServer) return true;
 
         var mainParty = MobileParty.MainParty;
+
         GameMenu.ExitToLast();
         if (PlayerSiege.PlayerSiegeEvent != null)
         {

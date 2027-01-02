@@ -22,6 +22,7 @@ internal class ArmyManagementVMPatch
     [HarmonyPrefix]
     static bool Prefix(ArmyManagementVM __instance)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true; 
 
@@ -68,11 +69,7 @@ internal class ArmyManagementVMPatch
                         MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyAdded(
                         MobileParty.MainParty.Army,
                         party,
-                        false));
-                        using (new AllowedThread())
-                        {
-                            ArmyPatches.AddMobilePartyInArmy(party, MobileParty.MainParty.Army);
-                        }
+                        addPartyToMergedPartiesBool: false));
                     }
                 }
                 MessageBroker.Instance.Publish(__instance, new ChangeClanInfluence(Clan.PlayerClan, __instance.TotalCost - __instance._influenceSpentForCohesionBoosting));
@@ -84,6 +81,7 @@ internal class ArmyManagementVMPatch
             var partiesToRemove = __instance._partiesToRemove.Select(p => p.Party).ToList();
             if (partiesToRemove.Contains(MobileParty.MainParty))
             {
+                armyLeaver.Leave(MobileParty.MainParty);
                 MobileParty.MainParty.Army = null;
             }
             else
@@ -93,7 +91,7 @@ internal class ArmyManagementVMPatch
                     Army army = MobileParty.MainParty.Army;
                     if (army != null && army.Parties.Contains(party))
                     {
-                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty));
+                        armyLeaver.Leave(party);
                         using (new AllowedThread())
                         {
                             ArmyPatches.RemoveMobilePartyInArmy(party, army, MobileParty.MainParty);
@@ -123,10 +121,6 @@ public class GameMenuOverlayArmyDismissPatch
         if (party?.Army == null) return true;
         var army = party.Army;
         MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty));
-        using (new AllowedThread())
-        {
-            ArmyPatches.RemoveMobilePartyInArmy(party, MobileParty.MainParty.Army, MobileParty.MainParty);
-        }
         // cleanup
         if (!__instance._closedHandled)
         {
