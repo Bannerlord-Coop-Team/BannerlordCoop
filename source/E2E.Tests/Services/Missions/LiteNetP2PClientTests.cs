@@ -470,6 +470,181 @@ public class LiteNetP2PClientTests
         link.AssertOrder("spawn", "deployment");
     }
 
+    [Theory]
+    [InlineData(false, "disconnect")]
+    [InlineData(false, "steam")]
+    [InlineData(true, "disconnect")]
+    [InlineData(true, "during-confirmation")]
+    public void SocketLostAroundMembership_ReleasesDeploymentBeforeFallback(bool previousEntry, string drop)
+    {
+        using var link = new PromotionFixture(awaitingMembership: true, previousEntry: previousEntry);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        link.DeliverDirect();
+        if (drop == "during-confirmation")
+        {
+            link.AfterDeserialize = message =>
+            {
+                if (message is not NetworkMissionDirectStreamStarted) return;
+                link.AfterDeserialize = null!;
+                link.DropSteamRoute();
+                link.DisconnectReceiver();
+            };
+        }
+        else
+        {
+            if (drop == "steam") link.DropSteamRoute();
+            link.DisconnectReceiver();
+        }
+        link.AnnounceSender(steamId: 12345);
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
+    }
+
+    [Fact]
+    public void PreviousEntry_DoesNotReleaseTheDirectMarkerBeforeTheCurrentEntry()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true, previousEntry: true);
+        link.Promote();
+        link.DeliverDirect();
+        link.DeliverRelay();
+
+        link.SendSecondSpawn();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.AssertOrder();
+
+        link.AnnounceSender();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "second spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Fact]
+    public void PreviousEntryBetweenSpawnAndMarker_KeepsBothHeldUntilTheCurrentEntry()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverFirstRelay();
+        link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", "previous", 0, Guid.NewGuid()));
+        link.DeliverRelay();
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.AssertOrder();
+
+        link.AnnounceSender();
+
+        link.AssertOrder("spawn", "deployment");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Fact]
+    public void SocketLostWithOnlyTheDirectMarker_DoesNotTimeOutWaitingForRelay()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.DeliverFirstRelay();
+        link.DeliverReliableUnordered();
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.AnnounceSender();
+        link.AdvanceDirectWait(LiteNetP2PClient.RelayMarkerTimeout + TimeSpan.FromSeconds(1));
+        link.Receiver.Update(TimeSpan.Zero);
+
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "deployment");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Fact]
+    public void ReconnectBeforeMembership_DrainsBothSocketsInRelayOrder()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.FallBack();
+        link.Reconnect(sameEndpoint: true);
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverDirectReconnect();
+        link.DeliverRelay();
+        link.AnnounceSender();
+
+        link.AssertOrder("spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        Assert.True(link.ReceiverContext.TryGetPeer("sender", out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FallbackBeforeMembership_WaitsForTheReturningSendersCredential(bool steamReplacement)
+    {
+        using var link = new PromotionFixture(awaitingMembership: true, replacingSender: steamReplacement,
+            previousEntry: !steamReplacement);
+        link.Promote();
+        link.DeliverRelay();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertOrder();
+        link.AnnounceSender(steamId: 12345);
+
+        link.AssertOrder("spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Theory]
+    [InlineData("leave")]
+    [InlineData("replacement")]
+    [InlineData("late-first-entry")]
+    public void SteamReplacement_WaitsForItsOwnEntryAcrossEarlierMembershipChanges(string earlierChange)
+    {
+        using var link = new PromotionFixture(awaitingMembership: true, replacingSender: earlierChange != "late-first-entry");
+        link.Promote();
+        link.DeliverDirect();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        // Only the marker has reached the replacement socket when the old membership ends.
+        if (earlierChange == "leave")
+            link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
+        link.AssertSteamRouteOpen();
+        link.DeliverDirect();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        var earlierEntry = new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 12345, Guid.NewGuid());
+        if (earlierChange == "late-first-entry") link.ReceiverBroker.Publish(this, earlierEntry);
+        link.DisconnectReceiver();
+        if (earlierChange == "replacement") link.ReceiverBroker.Publish(this, earlierEntry);
+        link.AssertOrder();
+        link.AnnounceSender(steamId: 12345);
+
+        link.AssertOrder("spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
     [Fact]
     public void MissionDeparture_InvalidatesDeploymentHeldAfterSocketDisconnect()
     {
@@ -479,22 +654,44 @@ public class LiteNetP2PClientTests
         link.DeliverDirect();
         link.DeliverFirstRelay();
         link.DisconnectReceiver();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
         link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 0, Guid.NewGuid()));
         link.DeliverRelay();
 
         link.AssertOrder("spawn");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
-    [Fact]
-    public void ExpiredRelay_FailsTheDirectRouteWithoutApplyingUpdatesPastTheMissingSpawn()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(60)]
+    public void ExpiredSpawn_RejectsDirectDeploymentEvenWhenTheRelayMarkerSurvives(int markerDelaySeconds)
     {
         using var link = new PromotionFixture(awaitingMembership: true);
         link.Promote();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.DeliverRelay();
+        link.DeliverFirstRelay();
         link.DeliverDirect();
-        link.ExpireHeldRelays();
+        var delay = TimeSpan.FromSeconds(markerDelaySeconds);
+        link.AdvanceRelayClock(delay);
+        link.DeliverRelay();
+        link.AdvanceRelayClock(HeldRelayPayloads.HoldTimeout - delay);
+
+        link.AnnounceSender();
+
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertOrder();
+    }
+
+    [Fact]
+    public void MissingRelayMarker_FailsTheDirectRouteAtTheDeadline()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
         link.AnnounceSender();
         link.Receiver.Update(TimeSpan.Zero);
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
@@ -562,7 +759,7 @@ public class LiteNetP2PClientTests
         private readonly IDisposable queue;
         private long timestamp;
 
-        public PromotionFixture(bool awaitingMembership = false)
+        public PromotionFixture(bool awaitingMembership = false, bool replacingSender = false, bool previousEntry = false)
         {
             _ = new SurrogateCollection();
             var relay = new Mock<IRelayNetwork>();
@@ -570,7 +767,8 @@ public class LiteNetP2PClientTests
             {
                 var sent = Assert.IsType<RelayPacket>(packet);
                 Assert.Equal("receiver", sent.ControllerId);
-                forwarded.Enqueue(new RelayPacket(sent.DeliveryMethod, sent.InstanceId, "sender", sent.Payload));
+                var packetToForward = sent.ForwardedBy("sender", senderCredential);
+                forwarded.Enqueue(serializer.Deserialize<RelayPacket>(serializer.Serialize(packetToForward)));
             });
             var senderId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "sender");
             var receiverId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "receiver");
@@ -602,11 +800,16 @@ public class LiteNetP2PClientTests
             outgoing.Tag = direct;
             sender.ConnectToInstance(Instance);
             Receiver.ConnectToInstance(Instance);
+            // An entry still in flight from the previous instance must not confirm this socket.
+            if (previousEntry)
+                ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", "previous", 0, Guid.NewGuid()));
             senderBroker.Publish(server, new NetworkMissionCredentialIssued(Instance, senderCredential));
             ReceiverBroker.Publish(server, new NetworkMissionCredentialIssued(Instance, receiverCredential));
             senderBroker.Publish(server, new NetworkMissionPeerEntered("receiver", Instance, 0, receiverCredential));
             relayHandler.HandlePacket(server, RelayPacket.EntryBarrier(Instance, ReceiverContext.Generation));
-            if (!awaitingMembership) AnnounceSender();
+            if (replacingSender)
+                ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", Instance, 12345, Guid.NewGuid()));
+            else if (!awaitingMembership) AnnounceSender();
             GetPendingPeerControllers(Receiver)[incoming] = "sender";
             GetPeerCredentials(Receiver)[incoming] = senderCredential;
             GetPeerSteamIds(Receiver)[incoming] = 12345;
@@ -651,8 +854,8 @@ public class LiteNetP2PClientTests
             Assert.Equal(marker.Id, serializer.Deserialize<NetworkMissionDirectStreamStarted>(forwarded.Last().Payload).Id);
         }
 
-        public void AnnounceSender() =>
-            ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", Instance, 0, senderCredential));
+        public void AnnounceSender(ulong steamId = 0) =>
+            ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", Instance, steamId, senderCredential));
 
         public void SendSecondSpawn() => Send(codec.Encode(new[] { second }, SpawnBatchPurpose.Deployment).Single());
 
@@ -671,25 +874,28 @@ public class LiteNetP2PClientTests
                     serializer.Deserialize(packet.Payload) is not NetworkMissionDirectStreamEnded);
         }
 
-        public void ExpireHeldRelays() => now += HeldRelayPayloads.HoldTimeout;
+        public void AdvanceRelayClock(TimeSpan time) => now += time;
 
         public void AdvanceDirectWait(TimeSpan time) => timestamp += (long)(time.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
 
         public void FallBack() => sender.OnPeerDisconnected(outgoing, default);
 
-        public void Reconnect()
+        public void Reconnect(bool sameEndpoint = false)
         {
             outgoingReconnect.Tag = directReconnect;
             GetPendingPeerControllers(sender)[outgoingReconnect] = "receiver";
             GetPeerCredentials(sender)[outgoingReconnect] = receiverCredential;
             sender.OnPeerConnected(outgoingReconnect);
 
+            if (sameEndpoint) incomingReconnect.Port = incoming.Port;
             GetPendingPeerControllers(Receiver)[incomingReconnect] = "sender";
             GetPeerCredentials(Receiver)[incomingReconnect] = senderCredential;
             Receiver.OnPeerConnected(incomingReconnect);
         }
 
         public void DisconnectReceiver() => Receiver.OnPeerDisconnected(incoming, default);
+
+        public void AssertSteamRouteOpen() => receiverSteamBridge.Verify(bridge => bridge.Disconnect(12345), Times.Never);
 
         public void DropSteamRoute()
         {

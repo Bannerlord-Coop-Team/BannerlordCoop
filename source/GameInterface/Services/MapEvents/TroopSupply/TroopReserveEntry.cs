@@ -4,9 +4,8 @@ namespace GameInterface.Services.MapEvents.TroopSupply;
 
 /// <summary>
 /// One troop the server has committed to a battle, in the authoritative spawn order. The server owns the
-/// <see cref="Seed"/> so every client agrees on the spawned agent's identity. A later server roster re-flatten
-/// can replace its current descriptor, so authoritative hit and casualty applies resolve <see cref="CharacterId"/>
-/// against the current roster. <see cref="FormationClass"/> controls spawn prioritisation.
+/// <see cref="Seed"/> that identifies the soldier for hits and casualties. If a roster rebuild replaces it,
+/// the server falls back to <see cref="CharacterId"/>. <see cref="FormationClass"/> controls spawn prioritisation.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public struct TroopReserveEntry

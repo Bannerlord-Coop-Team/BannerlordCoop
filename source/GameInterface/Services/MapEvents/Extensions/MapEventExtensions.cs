@@ -18,7 +18,27 @@ public static class MapEventExtensions
 
     /// <summary>Whether this map event uses the siege-style join flow.</summary>
     public static bool IsSiegeStyleJoin(this MapEvent mapEvent)
-        => mapEvent.IsSiegeAssault || mapEvent.IsSallyOut;
+        => mapEvent.IsSiegeAssault || mapEvent.IsSallyOut ||
+            mapEvent.Component is SiegeAssaultEventComponent or SiegeOutsideEventComponent;
+
+    /// <summary>The besiegers defend the camp in the field and attack the settlement at the walls.</summary>
+    public static BattleSideEnum CampSide(this MapEvent mapEvent)
+    {
+        var leader = mapEvent.MapEventSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty?.Party;
+        if (leader?.MapEvent == mapEvent) return leader.Side;
+
+        // An outside defender changes the reported battle type while the assault keeps its sides.
+        return mapEvent.IsSiegeAssault || mapEvent.Component is SiegeAssaultEventComponent
+            ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+    }
+
+    public static bool IsClosedToNewParties(this MapEvent mapEvent) =>
+        mapEvent.IsSiegeAmbush || mapEvent.IsSiegeKeepStage();
+
+    /// <summary>Only the walls and land battles around the camp admit parties from the map.</summary>
+    public static bool CanJoinSiegeFromMap(this MapEvent mapEvent)
+        => mapEvent.IsOpen() && mapEvent.IsSiegeStyleJoin() && !mapEvent.IsClosedToNewParties() &&
+            !mapEvent.IsNavalMapEvent && !mapEvent.HasCalculatedResults();
 
     /// <summary>Whether the battle's results were calculated or applied, after which no battle report may change what they read.</summary>
     public static bool HasCalculatedResults(this MapEvent mapEvent)
@@ -81,6 +101,10 @@ public static class MapEventExtensions
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
+
+    /// <summary>Whether the local party fought a field battle from inside a village.</summary>
+    internal static bool IsVillageFieldBattle(this MapEvent mapEvent)
+        => mapEvent?.Component is FieldBattleEventComponent && MobileParty.MainParty?.CurrentSettlement?.IsVillage == true;
 
     /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)

@@ -11,6 +11,7 @@ public enum ConnectionRejectCode : byte
     ServerRestarting = 2,
     // Followed by one progress byte.
     ServerLoading = 3,
+    ServerFull = 4,
 }
 
 /// <summary>Reads and writes the reject payload: a <see cref="ConnectionRejectCode"/>, plus a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>

@@ -77,7 +77,7 @@ public class LadderForkReplicationTests : IDisposable
         Stub(typeof(AgentEquipmentData), nameof(AgentEquipmentData.Apply), nameof(Wield));
         Stub(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents", nameof(Skip));
         handler = new WeaponPickupHandler(registry.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            network.Object, broker.Object, objects.Object);
+            network.Object, new MissionWeaponMatcher(), broker.Object, objects.Object);
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public class LadderForkReplicationTests : IDisposable
         info.RecordSiegeGrant(Guid.Empty, 0);
         var laterItem = RegisterAmmo();
         var laterPickup = new NetworkWeaponPickedup(info.AgentId, EquipmentIndex.ExtraWeaponSlot,
-            Guid.NewGuid(), "ammo-id", null, null,
+            Guid.NewGuid(), "ammo-id", null,
             new AgentEquipmentData(EquipmentIndex.ExtraWeaponSlot, EquipmentIndex.None, 0),
             0, 1, 1, 0, true, resultingSlotItemObjectId: "ammo-id",
             resultingSlotDataValue: 1, pickupId: Guid.NewGuid());

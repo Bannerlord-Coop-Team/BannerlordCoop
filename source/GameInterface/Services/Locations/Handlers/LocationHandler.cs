@@ -244,20 +244,26 @@ public class LocationHandler : IHandler
     {
         var obj = payload.What;
 
-        if (objectManager.TryGetObjectWithLogging(obj.LocationId, out Location location) == false) return;
-        if (objectManager.TryGetObjectWithLogging(obj.ItemId, out ItemObject item) == false) return;
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Location>(obj.LocationId, out var location)) return;
+            if (!objectManager.TryGetObjectWithLogging<ItemObject>(obj.ItemId, out var item)) return;
 
-        LocationSpecialItemsPatches.AddSpecialItem(location, item);
+            LocationSpecialItemsPatches.AddSpecialItem(location, item);
+        });
     }
 
     private void Handle_NetworkRemoveLocationSpecialItem(MessagePayload<NetworkRemoveLocationSpecialItem> payload)
     {
         var obj = payload.What;
 
-        if (objectManager.TryGetObjectWithLogging(obj.LocationId, out Location location) == false) return;
-        if (objectManager.TryGetObjectWithLogging(obj.ItemId, out ItemObject item) == false) return;
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Location>(obj.LocationId, out var location)) return;
+            if (!objectManager.TryGetObjectWithLogging<ItemObject>(obj.ItemId, out var item)) return;
 
-        LocationSpecialItemsPatches.RemoveSpecialItem(location, item);
+            LocationSpecialItemsPatches.RemoveSpecialItem(location, item);
+        });
     }
 
     private void Handle_NetworkLocationRosterSnapshot(MessagePayload<NetworkLocationRosterSnapshot> payload)

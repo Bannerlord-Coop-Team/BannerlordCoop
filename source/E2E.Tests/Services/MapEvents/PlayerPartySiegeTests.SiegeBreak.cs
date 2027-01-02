@@ -5,11 +5,13 @@ using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
 using Moq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -346,20 +348,36 @@ public partial class PlayerPartySiegeTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void BreakIn_SiegeEndsOrPartyMovesBeforeTheServerReadsTheRequest_IsTurnedDownAndCostsNothing(bool siegeEnds)
+    [InlineData("siege ends")]
+    [InlineData("party moves")]
+    [InlineData("camp attacked")]
+    public void BreakIn_SituationChangesBeforeTheServerReadsTheRequest_IsTurnedDownAndCostsNothing(string change)
     {
-        var (client, playerMobilePartyId, siege, troops) = PrepareBreakInMenu();
+        var (client, playerMobilePartyId, siege, troops) = PrepareBreakInMenu(playerLed: change == "camp attacked");
 
-        // The request is still on its way when the siege ends or the party is moved away.
         using (new ReliableMessageDeliveryBlocker<NetworkRequestBreakIn>())
             client.Call(() => InvokeMenuConsequence("break_in_menu_accept_on_consequence"), MapEventDisabledMethods);
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestBreakIn>());
-        if (siegeEnds)
+        if (change == "siege ends")
             EndSiege(siege.SiegeEventId, siege.SettlementId);
-        else
+        else if (change == "party moves")
             MovePartyAway(playerMobilePartyId);
+        else
+        {
+            var other = TestEnvironment.CreateRegisteredObject<MobileParty>();
+            Server.Call(() =>
+            {
+                EnsureEncounterModel();
+                var leader = Server.GetRegisteredObject<PartyBase>(siege.LeaderPartyId);
+                var relief = Server.GetRegisteredObject<MobileParty>(other);
+                var player = Server.GetRegisteredObject<MobileParty>(playerMobilePartyId);
+                relief.ActualClan = player.ActualClan;
+                StartBattleAction.Apply(relief.Party, leader);
+                Assert.True(leader.MapEvent.ContainsPlayerParty());
+                Assert.True(Server.Resolve<ISiegeBreakOut>().CanJoinDefenders(player,
+                    Server.GetRegisteredObject<Settlement>(siege.SettlementId), alreadyEntered: false));
+            }, MapEventDisabledMethods);
+        }
         Server.NetworkSentMessages.Clear();
 
         Server.Call(() => Server.SimulateMessage(client.NetPeer, request), MapEventDisabledMethods);
@@ -517,11 +535,11 @@ public partial class PlayerPartySiegeTests
     }
 
     // A player outside a besieged town with 200 regulars, looking at a real break in menu that costs 40 troops.
-    private (EnvironmentInstance client, string playerMobilePartyId, (string SiegeEventId, string SettlementId, string LeaderPartyId) siege, int troops) PrepareBreakInMenu()
+    private (EnvironmentInstance client, string playerMobilePartyId, (string SiegeEventId, string SettlementId, string LeaderPartyId) siege, int troops) PrepareBreakInMenu(bool playerLed = false)
     {
-        var (client, _, playerPartyId, _) = CreateTwoPlayerParties();
+        var (client, _, playerPartyId, leaderId) = CreateTwoPlayerParties();
         var playerMobilePartyId = GetMobilePartyId(Server, playerPartyId);
-        var siege = CreateSyncedSiege();
+        var siege = CreateSyncedSiege(playerLed ? GetMobilePartyId(Server, leaderId) : null);
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         PrepareBreakInDefenderEligibility(
             playerPartyId,

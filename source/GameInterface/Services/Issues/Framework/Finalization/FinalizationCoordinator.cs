@@ -418,6 +418,10 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 
     private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner)
     {
+        // Replay removes the quest's lines but leaves the options on screen, so close affected dialogue first.
+        if (isOwner && IsRunningLocally(issue.IssueQuest))
+            conversationGuard.CloseConversationShowingQuestReply(issue.IssueQuest);
+
         using (new AllowedThread())
         using (new QuestEndingReplay())
         using (new QuestJournalReplay())

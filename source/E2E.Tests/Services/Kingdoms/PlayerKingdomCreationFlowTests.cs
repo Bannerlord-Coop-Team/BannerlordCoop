@@ -125,6 +125,89 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     }
 
     [Fact]
+    public void SoloRulerAbdicatingEliminatesTheKingdomOnEveryClient()
+    {
+        var ruler = CreateSyncedPlayerContext();
+        var kingdomId = CreateNamedKingdomEverywhere(ruler.ClanId);
+        EnsureKingdomRegisteredEverywhere(kingdomId);
+        var client = Clients.First();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var kingdom = instance.GetRegisteredObject<Kingdom>(kingdomId);
+                Assert.False(kingdom.IsEliminated);
+                Assert.Same(instance.GetRegisteredObject<Clan>(ruler.ClanId), Assert.Single(kingdom.Clans));
+                // Abdication copies the ruling clan's banner, which the clan reads from its kingdom.
+                using (new AllowedThread())
+                    kingdom.Banner = new Banner("1.2.3.1528.1528.764.764.0.0.0");
+            });
+        }
+
+        client.Call(() =>
+        {
+            var kingdom = client.GetRegisteredObject<Kingdom>(kingdomId);
+            Assert.Same(Clan.PlayerClan, kingdom.RulingClan);
+            Campaign.Current.KingdomManager ??= new KingdomManager();
+            Campaign.Current.KingdomManager.AbdicateTheThrone(kingdom);
+        });
+        TestEnvironment.PumpAndFlush();
+
+        Assert.Equal(kingdomId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkDestroyKingdom>()).KingdomId);
+        Server.Call(() =>
+        {
+            var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+            Assert.True(kingdom.IsEliminated);
+            Assert.Empty(kingdom.Clans);
+        });
+        foreach (var observer in Clients)
+        {
+            observer.Call(() =>
+            {
+                var kingdom = observer.GetRegisteredObject<Kingdom>(kingdomId);
+                Assert.True(kingdom.IsEliminated);
+                Assert.Empty(kingdom.Clans);
+            });
+        }
+    }
+
+    [Fact]
+    public void LeavingAKingdomClearsTheClansDebtOnEveryClient()
+    {
+        var vassal = CreateSyncedPlayerContext();
+        var kingdomId = CreateNamedKingdomEverywhere(CreateSyncedNpcClan());
+        EnsureKingdomRegisteredEverywhere(kingdomId);
+        ConfigureClanInKingdom(vassal.ClanId, kingdomId);
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                AssertVassalMembership(instance, vassal.ClanId, kingdomId);
+                instance.GetRegisteredObject<Clan>(vassal.ClanId)._clanDebtToKingdom = 500;
+            });
+        }
+
+        Server.Call(() =>
+        {
+            var clan = Server.GetRegisteredObject<Clan>(vassal.ClanId);
+            ChangeKingdomAction.ApplyByLeaveKingdom(clan);
+            Assert.Null(clan.Kingdom);
+            Assert.Equal(0, clan.DebtToKingdom);
+        });
+        TestEnvironment.PumpAndFlush();
+
+        foreach (var client in Clients)
+        {
+            client.Call(() =>
+            {
+                var clan = client.GetRegisteredObject<Clan>(vassal.ClanId);
+                Assert.Null(clan.Kingdom);
+                Assert.Equal(0, clan.DebtToKingdom);
+            });
+        }
+    }
+
+    [Fact]
     public void DiplomacyDebugActionsRequireAnActorAndDispatchInsideThatPlayersScope()
     {
         var player = CreateSyncedPlayerContext();

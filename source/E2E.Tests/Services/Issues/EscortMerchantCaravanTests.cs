@@ -339,7 +339,7 @@ public class EscortMerchantCaravanTests : IDisposable
             Assert.True(Other.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var giver));
             Assert.Null(giver.Issue.IssueQuest);
         });
-        Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>());
+        Assert.Null(Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>()).Notice);
         Assert.Empty(Other.InternalMessages.GetMessages<NetworkEscortProgress>());
     }
 
@@ -525,11 +525,16 @@ public class EscortMerchantCaravanTests : IDisposable
     }
 
     [Fact]
-    public void AmbushAndRouteNoticesReachOnlyTheQuestOwner()
+    public void EscortNoticeReachesOnlyTheQuestOwner()
     {
+        const string text = "The caravan is ambushed";
         Accept();
+        Owner.InternalMessages.Clear();
         using var notices = new MethodCallRecorder(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)));
-        Server.Call(() => Server.Resolve<IEscortProgress>().Notify(QuestOn(Server), new TextObject("The caravan is ambushed"), 100));
+        Server.Call(() => Server.Resolve<IEscortProgress>().Notify(QuestOn(Server), new TextObject(text), 100));
+        var received = Assert.Single(Owner.InternalMessages.GetMessages<NetworkEscortProgress>());
+        Assert.Equal(text, received.Notice.Value);
+        Assert.Equal(100, received.ExtraTime);
         Assert.Equal(1, notices.CountFor(Owner));
         Assert.Equal(0, notices.CountFor(Other));
         Assert.Equal(0, notices.CountFor(Server));

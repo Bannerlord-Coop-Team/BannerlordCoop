@@ -21,11 +21,19 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch(typeof(Mission), nameof(Mission.SpawnAgent), new[] { typeof(AgentBuildData), typeof(bool), typeof(Equipment), typeof(ItemObject) })]
 internal class BattleAgentSpawnedPatch
 {
+    [HarmonyPrefix]
+    private static void Prefix(Mission __instance, AgentBuildData agentBuildData)
+    {
+        if (!BattleSpawnGate.IsCoopBattleActive || BattleSpawnGate.SuppressCapture) return;
+        __instance.GetMissionBehavior<SiegeReliefDeployment>()?.Place(agentBuildData);
+    }
+
     [HarmonyPostfix]
-    private static void Postfix(Agent __result)
+    private static void Postfix(Mission __instance, AgentBuildData agentBuildData, Agent __result)
     {
         if (!BattleSpawnConfig.Enabled) return;
         if (!BattleSpawnGate.IsCoopBattleActive) return;
+        __instance.GetMissionBehavior<SiegeReliefDeployment>()?.Record(__result, agentBuildData);
         // A puppet being spawned from another owner's broadcast is NOT our troop — don't re-capture it.
         if (BattleSpawnGate.SuppressCapture) return;
         if (__result == null) return;
