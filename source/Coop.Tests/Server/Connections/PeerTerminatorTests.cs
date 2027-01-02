@@ -25,6 +25,10 @@ public class PeerTerminatorTests
 {
     [Theory]
     [InlineData(
+        "DuplicateControllerId",
+        "This account ID is already in use, so sign in with your own account.\n" +
+        "Characters don't transfer to a new ID.")]
+    [InlineData(
         "JoinReplayAppliedTimeout",
         "Joining the campaign timed out while synchronizing.\n" +
         "The server stopped this join to keep the campaign responsive. Please try again.")]

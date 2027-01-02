@@ -3,7 +3,6 @@ using Common.Messaging;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
-using Helpers;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -91,14 +90,12 @@ internal class PlayerLandSeaPathPatch
         __result = Campaign.PlayerRegionSwitchCostFromLandToSea;
     }
 
-    // Same check as vanilla's IsMainParty && MainParty.IsCurrentlyAtSea. Nothing in ComputePath reads navigationType before vanilla's own check.
+    // Vanilla applies the same rule to the main party before it first reads navigationType.
     [HarmonyPatch(nameof(MobileParty.ComputePath))]
     [HarmonyPrefix]
     private static void ComputePathPrefix(MobileParty __instance, CampaignVec2 newTargetPosition, ref MobileParty.NavigationType navigationType)
     {
-        if (!__instance.IsPlayerParty() || !__instance.IsCurrentlyAtSea) return;
-        if (!NavigationHelper.IsPositionValidForNavigationType(newTargetPosition, MobileParty.NavigationType.Naval)) return;
-
-        navigationType = MobileParty.NavigationType.Naval;
+        if (__instance.StaysOnWater(newTargetPosition))
+            navigationType = MobileParty.NavigationType.Naval;
     }
 }

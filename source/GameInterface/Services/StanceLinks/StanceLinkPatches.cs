@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Policies;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.StanceLinks.Messages;
 using HarmonyLib;
 using System.Linq;
@@ -17,6 +18,16 @@ namespace GameInterface.Services.StanceLinks;
 [HarmonyPatch]
 internal class StanceLinkPatches
 {
+    // The setter rechecks battle participants before MakePeaceAction raises its peace event.
+    [HarmonyPatch(typeof(StanceLink), nameof(StanceLink.StanceType), MethodType.Setter)]
+    [HarmonyPrefix]
+    private static void Prefix_StanceType(StanceLink __instance, StanceType value)
+    {
+        if (ModInformation.IsServer && __instance.IsAtWar && value == StanceType.Neutral &&
+            ContainerProvider.TryResolve<IBattlePeaceTracker>(out var peace))
+            peace.RecordPeace(__instance.Faction1, __instance.Faction2);
+    }
+
     [HarmonyPatch(typeof(FactionManager), nameof(FactionManager.GetStanceLinkInternal))]
     [HarmonyPrefix]
     private static bool Prefix(FactionManager __instance, IFaction faction1, IFaction faction2, ref StanceLink __result)

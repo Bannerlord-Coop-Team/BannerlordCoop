@@ -209,6 +209,7 @@ namespace Missions.Agents.Handlers
         readonly IObjectManager objectManager;
         readonly IControllerIdProvider controllerIdProvider;
         readonly IMissilePickupArbiter missilePickupArbiter;
+        readonly IMissionWeaponMatcher weaponMatcher;
         readonly Dictionary<SpawnedItemEntity, Queue<PendingIdentityPickup>> pendingIdentityPickups =
             new Dictionary<SpawnedItemEntity, Queue<PendingIdentityPickup>>();
         readonly HashSet<SpawnedItemEntity> pendingWorldItemIdentities =
@@ -231,12 +232,14 @@ namespace Missions.Agents.Handlers
             INetworkAgentRegistry networkAgentRegistry,
             INetworkWorldItemRegistry worldItemRegistry,
             IBattleNetwork network,
+            IMissionWeaponMatcher weaponMatcher,
             IMessageBroker messageBroker,
             IObjectManager objectManager)
             : this(
                 networkAgentRegistry,
                 worldItemRegistry,
                 network,
+                weaponMatcher,
                 messageBroker,
                 objectManager,
                 null)
@@ -247,6 +250,7 @@ namespace Missions.Agents.Handlers
             INetworkAgentRegistry networkAgentRegistry,
             INetworkWorldItemRegistry worldItemRegistry,
             IBattleNetwork network,
+            IMissionWeaponMatcher weaponMatcher,
             IMessageBroker messageBroker,
             IObjectManager objectManager,
             IControllerIdProvider controllerIdProvider)
@@ -254,6 +258,7 @@ namespace Missions.Agents.Handlers
                 networkAgentRegistry,
                 worldItemRegistry,
                 network,
+                weaponMatcher,
                 messageBroker,
                 objectManager,
                 controllerIdProvider,
@@ -265,6 +270,7 @@ namespace Missions.Agents.Handlers
             INetworkAgentRegistry networkAgentRegistry,
             INetworkWorldItemRegistry worldItemRegistry,
             IBattleNetwork network,
+            IMissionWeaponMatcher weaponMatcher,
             IMessageBroker messageBroker,
             IObjectManager objectManager,
             IControllerIdProvider controllerIdProvider,
@@ -273,6 +279,7 @@ namespace Missions.Agents.Handlers
             this.networkAgentRegistry = networkAgentRegistry;
             this.worldItemRegistry = worldItemRegistry;
             this.network = network;
+            this.weaponMatcher = weaponMatcher;
             this.messageBroker = messageBroker;
             this.objectManager = objectManager;
             this.controllerIdProvider = controllerIdProvider;
@@ -604,7 +611,6 @@ namespace Missions.Agents.Handlers
                 payload.EquipmentIndex,
                 worldItemId,
                 itemObjectId,
-                payload.WeaponModifier,
                 payload.Banner,
                 payload.CurrentEquipment,
                 payload.PreviousSlotAmount,
@@ -746,7 +752,7 @@ namespace Missions.Agents.Handlers
             if (!objectManager.TryGetObjectWithLogging<ItemObject>(message.ItemObjectId, out var itemObject))
                 return;
 
-            ItemModifier worldItemModifier = message.ItemModifier;
+            ItemModifier worldItemModifier = null;
             if (!string.IsNullOrEmpty(message.WorldItemModifierId) &&
                 !objectManager.TryGetObjectWithLogging<ItemModifier>(
                     message.WorldItemModifierId,
@@ -791,7 +797,7 @@ namespace Missions.Agents.Handlers
                 message.WorldItemId,
                 out SpawnedItemEntity worldItem);
             bool matchesPreviousState = hasWorldItem &&
-                WorldItemMatchesPickup(
+                WeaponMatches(
                     worldItem.WeaponCopy,
                     missionWeapon,
                     message.HasWorldItemDataValue);
@@ -799,7 +805,7 @@ namespace Missions.Agents.Handlers
             resultingWorldItemWeapon.Amount = message.ResultingWorldItemAmount;
             bool matchesResultingState = !message.WorldItemConsumed &&
                 hasWorldItem &&
-                WorldItemMatchesPickup(
+                WeaponMatches(
                     worldItem.WeaponCopy,
                     resultingWorldItemWeapon,
                     message.HasWorldItemDataValue);
@@ -1502,7 +1508,7 @@ namespace Missions.Agents.Handlers
             return !isRemoved && !isDeactivated && isGameEntityValid;
         }
 
-        internal static void ApplyWeaponPickup(
+        internal void ApplyWeaponPickup(
             CoopAgentInfo agentInfo,
             SpawnedItemEntity worldItem,
             EquipmentIndex equipmentIndex,
@@ -1549,7 +1555,7 @@ namespace Missions.Agents.Handlers
             }
         }
 
-        private static void ApplyResultingPickupState(
+        private void ApplyResultingPickupState(
             CoopAgentInfo agentInfo,
             EquipmentIndex equipmentIndex,
             AgentEquipmentData currentEquipment,
@@ -1606,7 +1612,7 @@ namespace Missions.Agents.Handlers
                 agent.EquipWeaponWithNewEntity(equipmentIndex, ref missionWeapon);
         }
 
-        private static void ReconcileResultingSlotWeapon(
+        private void ReconcileResultingSlotWeapon(
             Agent agent,
             EquipmentIndex equipmentIndex,
             ref MissionWeapon resultingSlotWeapon)
@@ -1624,56 +1630,16 @@ namespace Missions.Agents.Handlers
                 ApplyDetachedWeaponPickup(agent, equipmentIndex, ref resultingSlotWeapon);
         }
 
-        // Only a tableau item shows its banner, and replayed missiles arrive without one.
-        internal static bool WeaponMatches(MissionWeapon current, MissionWeapon canonical)
-        {
-            if (current.IsEmpty || canonical.IsEmpty)
-                return current.IsEmpty && canonical.IsEmpty;
-
-            return ReferenceEquals(current.Item, canonical.Item) &&
-                ReferenceEquals(current.ItemModifier, canonical.ItemModifier) &&
-                (!current.Item.IsUsingTableau ||
-                 string.Equals(current.Banner?.Serialize(), canonical.Banner?.Serialize(), StringComparison.Ordinal)) &&
-                current.RawDataForNetwork == canonical.RawDataForNetwork;
-        }
-
-        internal static bool WorldItemMatchesPickup(
+        private bool WeaponMatches(
             MissionWeapon current,
             MissionWeapon canonical,
-            bool compareDataValue)
+            bool compareDataValue = true)
         {
             if (current.IsEmpty || canonical.IsEmpty)
                 return current.IsEmpty && canonical.IsEmpty;
 
-            return ReferenceEquals(current.Item, canonical.Item) &&
-                ItemModifiersMatch(current.ItemModifier, canonical.ItemModifier) &&
-                (!current.Item.IsUsingTableau ||
-                 string.Equals(current.Banner?.Serialize(), canonical.Banner?.Serialize(), StringComparison.Ordinal)) &&
-                (!compareDataValue ||
-                 current.RawDataForNetwork == canonical.RawDataForNetwork);
+            return weaponMatcher.MatchesIdentity(current, canonical) &&
+                (!compareDataValue || current.RawDataForNetwork == canonical.RawDataForNetwork);
         }
-
-        private static bool ItemModifiersMatch(ItemModifier current, ItemModifier canonical)
-        {
-            if (ReferenceEquals(current, canonical)) return true;
-            if (current == null || canonical == null) return false;
-
-            return current.Armor == canonical.Armor &&
-                current.ChargeDamage == canonical.ChargeDamage &&
-                current.Damage == canonical.Damage &&
-                current.HitPoints == canonical.HitPoints &&
-                current.ItemQuality == canonical.ItemQuality &&
-                current.LootDropScore == canonical.LootDropScore &&
-                current.Maneuver == canonical.Maneuver &&
-                current.MissileSpeed == canonical.MissileSpeed &&
-                current.MountHitPoints == canonical.MountHitPoints &&
-                current.MountSpeed == canonical.MountSpeed &&
-                string.Equals(current.Name?.ToString(), canonical.Name?.ToString(), StringComparison.Ordinal) &&
-                current.PriceMultiplier == canonical.PriceMultiplier &&
-                current.ProductionDropScore == canonical.ProductionDropScore &&
-                current.Speed == canonical.Speed &&
-                current.StackCount == canonical.StackCount;
-        }
-
     }
 }

@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -8,6 +9,7 @@ using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Tests.Utils;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.SiegeEvents.Patches;
@@ -57,7 +59,9 @@ public class SiegeAftermathEndRouteTests : IDisposable
             Campaign.Current.PlayerEncounter = encounter;
             try
             {
-                new PlayerEncounterInterface(siegeEvents.Object).UpdateInternalAfterBattle(encounter);
+                var encounters = new PlayerEncounterInterface(siegeEvents.Object,
+                    client.Resolve<ISettlementInterface>(), client.Resolve<IMessageBroker>());
+                encounters.UpdateInternalAfterBattle(encounter);
 
                 // the route finishes the encounter itself; the plain Finish must not run first
                 Assert.Same(encounter, Campaign.Current.PlayerEncounter);

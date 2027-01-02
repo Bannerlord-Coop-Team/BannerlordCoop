@@ -120,10 +120,16 @@ internal sealed class CoopTournamentVM : TournamentVM
     {
         this.controller = controller;
         this.disableUI = disableUI;
+
+        // StateChanged runs on the game thread. Subscribe before catching up on ballots reopened during loading.
+        controller.StateChanged += HandleStateChanged;
+        if (initialSnapshot != null && controller.TryGetTownSession(initialSnapshot.TownId, out var latest) &&
+            latest.SessionId == initialSnapshot.SessionId && latest.Revision > initialSnapshot.Revision)
+            initialSnapshot = latest;
+
         snapshot = initialSnapshot;
         completionPresentation.Observe(initialSnapshot?.IsCompleted == true);
         matchPresentation = new TournamentMatchPresentation(initialSnapshot?.Phase == TournamentSessionPhase.LiveMatch);
-        controller.StateChanged += HandleStateChanged;
         controller.SessionRemoved += HandleSessionRemoved;
         controller.BetResultReceived += HandleBetResultReceived;
 

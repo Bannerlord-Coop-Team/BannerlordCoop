@@ -1,12 +1,10 @@
 ﻿using Common;
-using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Workshops.Messages;
 using GameInterface.Services.Workshops.Patches;
-using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
 
@@ -14,8 +12,6 @@ namespace GameInterface.Services.Workshops.Handlers
 {
     public class WorkshopPropertyHandler : IHandler
     {
-        private static readonly ILogger Logger = LogManager.GetLogger<WorkshopPropertyHandler>();
-
         private readonly IMessageBroker messageBroker;
         private readonly IObjectManager objectManager;
         private readonly INetwork network;
@@ -42,14 +38,11 @@ namespace GameInterface.Services.Workshops.Handlers
         private void Handle_ChangeProperty(MessagePayload<NetworkWorkshopChangeProperty> payload)
         {
             var data = payload.What;
-            if (objectManager.TryGetObject<Workshop>(data.workshopId, out var instance) == false)
-            {
-                Logger.Error("Unable to find {type} with id: {id}", typeof(Workshop), data.workshopId);
-                return;
-            }
 
-            GameThread.Run(() =>
+            GameThread.RunSafe(() =>
             {
+                if (!objectManager.TryGetObjectWithLogging<Workshop>(data.workshopId, out var instance)) return;
+
                 using (new AllowedThread())
                 {
                     HandleDataChanged(instance, data);
@@ -70,11 +63,7 @@ namespace GameInterface.Services.Workshops.Handlers
                     break;
 
                 case PropertyType.WorkshopType:
-                    if (objectManager.TryGetObject(data.mainData, out WorkshopType type) == false)
-                    {
-                        Logger.Error("Unable to find {type} with id: {id}", typeof(WorkshopType), data.mainData);
-                        return;
-                    }
+                    if (!objectManager.TryGetObjectWithLogging<WorkshopType>(data.mainData, out var type)) return;
                     instance.WorkshopType = type;
                     break;
 
