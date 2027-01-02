@@ -121,7 +121,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private readonly List<CrewCandidate> crewCandidates = new List<CrewCandidate>();
     private bool crewSnapshotValid;
     // The local player can pilot only one weapon. Remember only the assignment we made.
-    private (RangedSiegeWeapon Weapon, Agent Loader, Formation Joined) hostSupport;
+    private (RangedSiegeWeapon Weapon, Agent Agent, Formation Joined) hostLoader;
     private Mission trackedMission;
     private int trackedObjectCount;
     private float pollTimer;
@@ -205,6 +205,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             ScanMachineClaims(elapsed);
         }
 
+        ReleaseHostLoaderIfUnused();
         RefreshMachineGates();
         TickMangonelPickups();
         TickMangonelLoads();
@@ -250,7 +251,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         pendingMachineHandoffs.Clear();
         releasingLadders.Clear();
         ResetLadderReplication();
-        hostSupport = default;
+        hostLoader = default;
         peerWeaponState.Clear();
         claimedMachines.Clear();
         authorityEpochs.Clear();
@@ -610,7 +611,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // sim vacates the local crew. Disabling a primary weapon crashes the attacker tactic.
     private void RefreshMachineGates()
     {
-        ReleaseHostSupportIfUnused();
         foreach (var machine in machines)
         {
             if (!IsGrantableMachine(machine)) continue;
@@ -956,12 +956,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
     private void AssignHostLoader()
     {
-        if (hostSupport.Loader != null) return;
+        if (hostLoader.Agent != null) return;
         foreach (var machine in machines)
         {
             if (machine is not RangedSiegeWeapon weapon || weapon is not (Trebuchet or Mangonel)) continue;
             if (!NeedsHostLoader(weapon) || !WasHandedBackToHost(weapon.Id.Id)) continue;
             if (weapon.HasAmmo && weapon.ReloaderAgent == null) TrySeatHostLoader(weapon);
+            // The player pilots only this weapon, so there is nothing else to check.
             return;
         }
     }
@@ -986,20 +987,20 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (loader == null) continue;
 
             var joined = SeatCrewMember(weapon, i, loader);
-            hostSupport = (weapon, loader, joined);
+            hostLoader = (weapon, loader, joined);
             return;
         }
     }
 
-    private void ReleaseHostSupportIfUnused()
+    private void ReleaseHostLoaderIfUnused()
     {
-        var (weapon, loader, joined) = hostSupport;
+        var (weapon, loader, joined) = hostLoader;
         if (loader == null) return;
 
         bool assigned = IsLocalAi(loader) && loader.Detachment == weapon;
         if (assigned && NeedsHostLoader(weapon) && CanServeAsLoader(loader)) return;
 
-        hostSupport = default;
+        hostLoader = default;
         if (assigned) loader.TryAttachToFormation();
         if (joined != null && weapon.IsUsedByFormation(joined)) joined.LeaveDetachment(weapon);
     }
@@ -1017,6 +1018,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
     }
 
+    // Vanilla sends a seated reloader to the pile when the weapon needs ammo.
     private static bool IsFreeCrewPoint(RangedSiegeWeapon machine, StandingPoint point)
         => !machine.AmmoPickUpPoints.Contains(point) && !point.HasUser && !point.HasAIMovingTo && !point.IsDeactivated;
 
@@ -1041,14 +1043,15 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         return best;
     }
 
+    // AddAgentAtSlotIndex indexes the team's joined detachments, so join first.
+    // Returns the formation only if this call joined it, so the caller can undo that.
     private static Formation SeatCrewMember(RangedSiegeWeapon machine, int slotIndex, Agent agent)
     {
-        // AddAgentAtSlotIndex indexes the team's joined detachments. Only undo joins we made.
-        var joined = agent.Formation;
-        if (joined != null && machine.IsUsedByFormation(joined)) joined = null;
-        joined?.JoinDetachment(machine);
+        var formation = agent.Formation;
+        bool joinsNow = formation != null && !machine.IsUsedByFormation(formation);
+        if (joinsNow) formation.JoinDetachment(machine);
         machine.AddAgentAtSlotIndex(agent, slotIndex);
-        return joined;
+        return joinsNow ? formation : null;
     }
 
     private static bool HasLocalPlayerUser(UsableMachine machine)

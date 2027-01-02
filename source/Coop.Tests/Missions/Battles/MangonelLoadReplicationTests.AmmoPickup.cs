@@ -164,10 +164,15 @@ public sealed partial class MangonelLoadReplicationTests
         Field<Dictionary<int, string>>(host.Sut, "authorityHostControllers")[id] = "host";
         Field<HashSet<int>>(host.Sut, "proximityGrants").Add(id);
         Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
+        mission.AsSiegeBattle();
+        // Otherwise the first Tick resets the state this test sets up.
+        AccessTools.Field(typeof(SiegeMachineStateReplicator), "trackedMission").SetValue(host.Sut, mission.Instance);
         bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        bool wasKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
         try
         {
             SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            SiegeMissionAuthorityGate.IsAuthorityKnown = true;
             SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { id });
             if (unusedGrantReturned)
             {
@@ -179,15 +184,10 @@ public sealed partial class MangonelLoadReplicationTests
             }
 
             Use(host.Info.Agent, pilot);
-            var grants = AccessTools.Method(typeof(SiegeMachineStateReplicator), "EvaluateProximityCrewGrants");
-            var assign = AccessTools.Method(typeof(SiegeMachineStateReplicator), "AssignHostLoader");
-            var refresh = AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineGates");
             Agent loader = null;
             for (int poll = 0; poll < 2; poll++)
             {
-                grants.Invoke(host.Sut, new object[] { 0.25f });
-                assign.Invoke(host.Sut, null);
-                refresh.Invoke(host.Sut, null);
+                host.Sut.Tick(0.25f);
 
                 // Only count our assignment here. Vanilla can send more of the formation afterwards.
                 var assigned = Assert.Single(soldiers, soldier => soldier.Detachment == weapon);
@@ -200,7 +200,7 @@ public sealed partial class MangonelLoadReplicationTests
             }
 
             Stop(host.Info.Agent);
-            refresh.Invoke(host.Sut, null);
+            host.Sut.Tick(0.25f);
             Assert.Null(loader.Detachment);
             if (alreadyJoined) Assert.Same(formation, Assert.Single(weapon.UserFormations));
             else Assert.Empty(weapon.UserFormations);
