@@ -3,6 +3,7 @@ using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -17,6 +18,7 @@ using Helpers;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
@@ -208,28 +210,32 @@ public sealed class FamilyFeudTests : IDisposable
         var owner = scenario.ClientA;
         var localQuest = (Quest)scenario.QuestOf(owner);
         var serverQuest = (Quest)scenario.QuestOf(server);
-        if (full)
+        server.Call(() =>
         {
-            server.Call(() =>
-            {
-                var clan = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Clan;
-                var slots = clan.CompanionLimit - clan.Companions.Count;
-                for (var i = 0; i < slots; i++)
-                    AddCompanionAction.Apply(clan, GameObjectCreator.CreateInitializedObject<Hero>());
-                Assert.Equal(clan.CompanionLimit, clan.Companions.Count);
-                Assert.True(serverQuest.IsOngoing);
-            });
-        }
+            var clan = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).Clan;
+            var beforePickup = clan.CompanionLimit - (full ? 0 : 1);
+            var toAdd = beforePickup - clan.Companions.Count;
+            for (var i = 0; i < toAdd; i++)
+                AddCompanionAction.Apply(clan, GameObjectCreator.CreateInitializedObject<Hero>());
+            Assert.Equal(beforePickup, clan.Companions.Count);
+            Assert.True(serverQuest.IsOngoing);
+        });
 
         using var effects = new MethodCallRecorder(Priority.First,
             AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.SetCharacterProperties)),
             AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.ApplyByRemove)));
-        owner.Call(() => localQuest.CulpritJoinedPlayersArmy());
-        var request = Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
-        Assert.Equal((byte)FamilyFeudBranch.Recruit, request.Proof);
-        server.SimulateMessage(owner.NetPeer, request);
+        var router = owner.Resolve<TestNetworkRouter>();
+        router.PauseLink(owner.NetPeer, server.NetPeer);
+        owner.Call(() =>
+        {
+            localQuest.CulpritJoinedPlayersArmy();
+            localQuest.CulpritJoinedPlayersArmy();
+        });
+        router.ResumeLink(owner.NetPeer, server.NetPeer);
         environment.FlushCoalescer();
 
+        Assert.Equal(new[] { FamilyFeudBranch.Recruit, FamilyFeudBranch.Recruit },
+            owner.NetworkSentMessages.GetMessages<RequestQuestBranch>().Select(request => (FamilyFeudBranch)request.Proof));
         Assert.True(serverQuest._culpritJoinedPlayerParty);
         var endings = server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>();
         if (full)
@@ -276,8 +282,19 @@ public sealed class FamilyFeudTests : IDisposable
         var player = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
         var observer = server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
         var target = server.GetRegisteredObject<Hero>(notableId);
+        const string honor = "feud_honor";
+        foreach (var instance in Instances)
+            instance.Call(() =>
+            {
+                var handle = instance.Resolve<TestNetworkRouter>().GetOrCreateFixtureHandle(honor);
+                Assert.True(instance.ObjectManager.AddExisting(honor, DefaultTraits.Honor, handle));
+                Campaign.Current.PlayerTraitDeveloper = new PropertyOwner<PropertyObject>();
+            });
+        var xp = server.Resolve<ICoopSessionProvider>().CoopSession.PlayerTraitData.PlayerTraitXp;
+        xp[scenario.OwnerHeroId] = new Dictionary<string, int> { [honor] = 100 };
+        xp[scenario.OtherHeroId] = new Dictionary<string, int> { [honor] = 100 };
         var relation = 0;
-        server.Call(() => relation = player.GetRelation(target));
+        server.Call(() => relation = CharacterRelationManager.GetHeroRelation(player, target));
         var gold = player.Gold;
         var otherGold = observer.Gold;
         var localQuest = (Quest)scenario.QuestOf(owner);
@@ -300,7 +317,9 @@ public sealed class FamilyFeudTests : IDisposable
         Assert.Equal(outcome, Assert.Single(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Assert.Equal(gold + reward, player.Gold);
         Assert.Equal(otherGold, observer.Gold);
-        server.Call(() => Assert.Equal(relation + notableRelation, player.GetRelation(target)));
+        server.Call(() => Assert.Equal(relation + notableRelation, CharacterRelationManager.GetHeroRelation(player, target)));
+        Assert.Equal(branch == (byte)FamilyFeudBranch.CulpritBetrayed ? 50 : 100, xp[scenario.OwnerHeroId][honor]);
+        Assert.Equal(100, xp[scenario.OtherHeroId][honor]);
         var calls = effects.CallsFor(server);
         Assert.Single(calls, name => name == nameof(KillCharacterAction.ApplyByRemove));
         if (outcome == IssueOutcome.QuestSuccess)
@@ -331,6 +350,10 @@ public sealed class FamilyFeudTests : IDisposable
         var (culpritId, townId) = SetUpFeud(joined: true);
         var server = scenario.Server;
         var quest = (Quest)scenario.QuestOf(server);
+        // The harness still has the IssueFinalized prefix installed. The purge must remove the companion before it.
+        using var order = new MethodCallRecorder(Priority.First, true,
+            AccessTools.Method(typeof(IssueBase), nameof(IssueBase.IssueFinalized)),
+            AccessTools.Method(typeof(RemoveCompanionAction), nameof(RemoveCompanionAction.ApplyAfterQuest)));
         server.Call(() =>
         {
             var giver = server.GetRegisteredObject<Hero>(scenario.NotableId);
@@ -347,6 +370,9 @@ public sealed class FamilyFeudTests : IDisposable
             }
             else giver.Issue.IssueFinalized();
 
+            var detach = nameof(IssueBase.IssueFinalized);
+            var remove = nameof(RemoveCompanionAction.ApplyAfterQuest);
+            Assert.Equal(questsDisabled ? new[] { remove, detach } : new[] { detach, remove }, order.CallsFor(server));
             Assert.Null(giver.Issue);
             Assert.True(quest.IsFinalized);
             Assert.True(culprit.IsDead);
