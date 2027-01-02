@@ -293,6 +293,7 @@ public class MissionModule : Module
         // so it subscribes up front on both. The assignment store itself (ILocationHostRegistry) is
         // registered by GameInterfaceModule. Deliberately separate from BattleHostHandler — each ignores
         // departures for instance ids its own registry does not hold.
+        builder.RegisterType<LocationFightService>().As<ILocationFightService>().SingleInstance();
         builder.RegisterType<LocationHostHandler>()
             .AsSelf()
             .SingleInstance()
