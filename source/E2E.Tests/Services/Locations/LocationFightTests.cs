@@ -110,7 +110,7 @@ public class LocationFightTests : LocationHostTestEnvironment
         fightId = Guid.NewGuid();
         Send(LocationFightState.Start, thug, new LocationFighter(second, false, 100, 100, true));
         Assert.Equal(LocationFightState.Start, requests.Last().State);
-        Send(LocationFightState.Lost, new LocationFighter(first, false, 0, 100, true),
+        Send(LocationFightState.Lost, new LocationFighter(first, false, 0, 100, true, LocationDespawnReason.Unconscious),
             new LocationFighter(second, false, 34, 100, true));
         DepartBattle("A", instance);
         MakeLocationMissionReady(clients[1], instance);
@@ -122,7 +122,9 @@ public class LocationFightTests : LocationHostTestEnvironment
         Populate(1, freshFirst, freshSecond);
         Assert.Equal(2, snapshots.Count);
         var updated = snapshots.Last();
-        Assert.Equal(0f, Assert.Single(updated.Results, f => f.AgentId == freshFirst).Health);
+        var casualty = Assert.Single(updated.Results, f => f.AgentId == freshFirst);
+        Assert.Equal(0f, casualty.Health);
+        Assert.Equal(LocationDespawnReason.Unconscious, casualty.RemovalReason);
         Assert.Equal(34f, Assert.Single(updated.Results, f => f.AgentId == freshSecond).Health);
         Assert.Equal(2, updated.Results.Length);
     }

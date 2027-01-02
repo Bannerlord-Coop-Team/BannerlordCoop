@@ -4,6 +4,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
+using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
 using Missions.Locations;
 using Missions.Messages;
@@ -428,6 +429,102 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             var agent = Assert.Single(Mission.Current.Agents, candidate => candidate.Character == character);
             Assert.Same(entry.AgentOrigin, agent.Origin);
         });
+    }
+
+    [Theory]
+    [InlineData(AgentState.Killed, LocationDespawnReason.Died, true)]
+    [InlineData(AgentState.Killed, LocationDespawnReason.Died, false)]
+    [InlineData(AgentState.Unconscious, LocationDespawnReason.Unconscious, true)]
+    [InlineData(AgentState.Unconscious, LocationDespawnReason.Unconscious, false)]
+    public void FightCasualty_FallsOnceBeforeDeregistration(AgentState state, LocationDespawnReason reason, bool fightFirst)
+    {
+        var (owner, receiver, _, id, spawn) = SpawnBoundNpc();
+        var npc = GetAgentInfo(owner, id).Agent;
+        var mirror = GetAgentState(GetAgentInfo(receiver, id).Agent);
+        var removals = new List<(float Health, bool Killed)>();
+        receiver.Instance.Call(() => receiver.Instance.Resolve<global::Missions.INetworkAgentRegistry>().AgentRemoved += info =>
+        {
+            if (info.AgentId == id) removals.Add((mirror.Health, mirror.WasKilled));
+        });
+
+        void SendDespawn()
+        {
+            owner.Instance.Call(() => owner.Controller.OnAgentRemoved(npc, null, state, default));
+            owner.Tick(0f);
+            DrainNetwork();
+        }
+
+        // A joining spectator gets the latest progress as Start, including fighters already down.
+        var fight = new NetworkLocationFight(receiver.InstanceId, Guid.NewGuid(), owner.ControllerId,
+            new[] { new LocationFighter(id, false, 0, 100, true, reason) }, LocationFightState.Start);
+        var harmony = new Harmony($"{nameof(LocationNpcEntryIdTests)}.{Guid.NewGuid()}");
+        var die = AccessTools.Method(typeof(Agent), nameof(Agent.Die));
+        try
+        {
+            harmony.Patch(die, prefix: new HarmonyMethod(typeof(LocationNpcEntryIdTests), nameof(NativeDeath)));
+            using var calls = new MethodCallRecorder(Priority.First, true, die,
+                AccessTools.Method(typeof(Agent), nameof(Agent.FadeOut)));
+            if (fightFirst) receiver.Instance.SimulateMessage(this, fight);
+            else SendDespawn();
+            Assert.Equal((0f, state == AgentState.Killed), Assert.Single(removals));
+
+            if (fightFirst) SendDespawn();
+            else receiver.Instance.SimulateMessage(this, fight);
+            receiver.Instance.SimulateMessage(this, fight.WithState(LocationFightState.Won));
+            receiver.Instance.SimulateMessage(this, spawn);
+            receiver.Tick(0f);
+
+            Assert.False(receiver.Controller.Fight.Busy);
+            Assert.Equal(1, calls.Count);
+            Assert.Single(removals);
+            Assert.False(mirror.IsActive);
+            Assert.Empty(receiver.Mesh.NetworkSentMessages.OfType<NetworkDespawnLocationAgents>());
+            receiver.Instance.Call(() => Assert.False(receiver.Instance.Resolve<global::Missions.INetworkAgentRegistry>()
+                .TryGetAgentInfo(id, out _)));
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    // Substitute only the engine call. A second mortality roll or a missing outcome leaves the puppet alive.
+    private static bool NativeDeath(Agent __instance)
+    {
+        var state = AgentState.None;
+        if (!ReplicatedDeathAgentStatePatch.Prefix(__instance, ref state) &&
+            state is AgentState.Killed or AgentState.Unconscious)
+            __instance.MakeDead(state == AgentState.Killed, default);
+        return false;
+    }
+
+    [Fact]
+    public void PassageRemoval_MovesTheBoundEntryAndFadesThePuppet()
+    {
+        var destinationId = CreateRegisteredObject<Location>();
+        var (_, receiver, entry, id, _) = SpawnBoundNpc();
+        var mirror = GetAgentState(GetAgentInfo(receiver, id).Agent);
+        var health = mirror.Health;
+        using var deaths = new MethodCallRecorder(AccessTools.Method(typeof(Agent), nameof(Agent.Die)));
+        receiver.Instance.SimulateMessage(this, new NetworkDespawnLocationAgents(
+            new[] { id }, new[] { (byte)LocationDespawnReason.Removed }, new[] { destinationId }));
+
+        Assert.False(mirror.IsActive);
+        Assert.Equal(health, mirror.Health);
+        Assert.Equal(0, deaths.Count);
+        Assert.DoesNotContain(entry, receiver.Location.GetCharacterList());
+        Assert.Same(entry, Assert.Single(receiver.Instance.GetRegisteredObject<Location>(destinationId).GetCharacterList()));
+    }
+
+    private (SettlementClientFixture Owner, SettlementClientFixture Receiver, LocationCharacter Entry,
+        Guid Id, NetworkSpawnLocationAgents Spawn) SpawnBoundNpc()
+    {
+        var (owner, receiver, _, entry, _) = EnterWithUnsentSpawnOfLastNpc();
+        owner.Tick(0f);
+        DrainNetwork();
+        var spawn = Assert.Single(receiver.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(spawn, out var records));
+        return (owner, receiver, entry, Assert.Single(records).AgentId, spawn);
     }
 
     [Fact]

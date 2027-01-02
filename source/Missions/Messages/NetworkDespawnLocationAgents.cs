@@ -9,9 +9,11 @@ public enum LocationDespawnReason : byte
     /// <summary>The NPC left the scene (passage exit / native removal) — peers fade it out.</summary>
     Removed = 0,
 
-    /// <summary>The NPC died on the host. v1 peers still fade the body (SR-041 notes the blow-replay
-    /// follow-up); the reason is carried so that fidelity can be added without a wire change.</summary>
+    /// <summary>The owner reported AgentState.Killed.</summary>
     Died = 1,
+
+    /// <summary>The owner reported AgentState.Unconscious.</summary>
+    Unconscious = 2,
 }
 
 /// <summary>
