@@ -443,6 +443,22 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     }
 
     [Fact]
+    public void DeliveryTarget_CannotOfferAnIssueOnTheServerWhileTheQuestIsActive()
+    {
+        Server.Call(() => Assert.True(Object<Hero>(Server, targetId).CanHaveCampaignIssues()));
+
+        Accept(ClientA);
+        Server.Call(() =>
+        {
+            Assert.DoesNotContain(accepted[Server], Campaign.Current.QuestManager.Quests);
+            Assert.False(Object<Hero>(Server, targetId).CanHaveCampaignIssues());
+        });
+
+        ClientA.Call(() => accepted[ClientA].CompleteQuestWithCancel());
+        Server.Call(() => Assert.True(Object<Hero>(Server, targetId).CanHaveCampaignIssues()));
+    }
+
+    [Fact]
     public void TargetDeath_OnTheServerCancelsTheOwnersQuestAndCleansUpTheirHerd()
     {
         Accept(ClientA);
