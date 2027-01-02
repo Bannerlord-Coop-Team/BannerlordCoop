@@ -200,8 +200,11 @@ public class ChildEquipmentCloseTests : IDisposable
             father.CharacterObject._equipmentRoster = new MBEquipmentRoster();
             father.CharacterObject._equipmentRoster._equipments.Add(father.BattleEquipment);
             var neutral = GameObjectCreator.CreateInitializedObject<CultureObject>();
-            neutral.StringId = "neutral_culture";
-            MBObjectManager.Instance.RegisterObject(neutral);
+            // The StringId patch otherwise keeps the generated id and vanilla can't find the fallback.
+            using (new AllowedThread())
+                neutral.StringId = "neutral_culture";
+            Game.Current.ObjectManager.RegisterObject(neutral);
+            Assert.Same(neutral, Game.Current.ObjectManager.GetObject<CultureObject>("neutral_culture"));
             neutral.DefaultBattleEquipmentRoster = new MBEquipmentRoster();
             neutral.DefaultBattleEquipmentRoster._equipments.Add(new Equipment(Equipment.EquipmentType.Battle));
             neutral.DefaultCivilianEquipmentRoster = new MBEquipmentRoster();
