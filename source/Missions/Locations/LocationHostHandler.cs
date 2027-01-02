@@ -136,6 +136,8 @@ internal class LocationHostHandler : IHandler
                 if (!ready || active != null || fight.Fighters == null ||
                     !History(instanceId).CanStart(fight.Fighters))
                 {
+                    Logger.Warning("[LocationFight] Refused {FightId} in {InstanceId} from {Controller}, ready {Ready}, active {Active}",
+                        fight.FightId, instanceId, controllerId, ready, active != null);
                     network.Send(sender, fight.WithState(LocationFightState.Denied));
                     return;
                 }

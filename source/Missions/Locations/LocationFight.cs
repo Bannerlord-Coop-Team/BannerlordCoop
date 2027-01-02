@@ -229,7 +229,7 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             if (disposed || Mission.Current == null || !session.HasInstance || message.Fighters == null) return;
             if (message.State == LocationFightState.Denied)
             {
-                if (pending?.FightId == message.FightId) RefusePending();
+                if (pending?.FightId == message.FightId) RefusePending("Server refused");
                 return;
             }
 
@@ -337,8 +337,9 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         if (pending != null && endFight != null && finish == endFight) ClearRequest();
     }
 
-    private void RefusePending()
+    private void RefusePending(string reason)
     {
+        Logger.Warning("[LocationFight] {Reason} fight {FightId} in {InstanceId}", reason, pending.FightId, session.InstanceId);
         var callback = finish;
         ClearRequest();
         StartRefused?.Invoke(callback);
@@ -360,9 +361,13 @@ internal sealed class LocationFight : ILocationFight, IDisposable
             if (pending != null)
             {
                 network.SendAll(pending.WithState(LocationFightState.Cancelled));
-                RefusePending();
+                RefusePending("Timed out waiting for grant of");
             }
-            else ClearRequest();
+            else
+            {
+                Logger.Warning("[LocationFight] Timed out waiting for alley members in {InstanceId}", session.InstanceId);
+                ClearRequest();
+            }
         }
         if (waitingAlley != null) TryCollectAlley();
         if (active != null && session.IsOwn(active.StarterId))
